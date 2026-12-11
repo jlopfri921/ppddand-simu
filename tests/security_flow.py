@@ -356,7 +356,9 @@ call(corrector,detail_path,expected=404)
 # Composite assessment: verify version snapshots, custom points, weighting and normalization.
 open_bank=call(teacher,bankpath,"POST",{"subject_id":subject,"title":"Respuesta ponderada CI","prompt":"Explica dos ventajas de la lectura.","type":"open_text","rubric_version_id":rb["version_id"]},201)
 closed_vid=bq["version_id"]
-open_vid=open_bank["version_id"]
+# Add a teacher-only reference through the normal revision API.
+open_revision=call(teacher,bankpath+f"/{open_bank['id']}/versions","POST",{"title":"Respuesta ponderada CI","prompt":"Explica dos ventajas de la lectura.","type":"open_text","rubric_version_id":rb["version_id"],"expected_version":1,"revised_reference_answer":"CI_PRIVATE_REFERENCE_7391"},201)
+open_vid=open_revision["version_id"]
 composite_path="/api/teacher/exam-models/composite"
 units=[{"title":"Comprensión","question_version_ids":[closed_vid],"weight":"25","points_override":{str(closed_vid):"2"}},{"title":"Expresión","question_version_ids":[open_vid],"weight":"75","points_override":{str(open_vid):"10"}}]
 composite_body={"subject_id":subject,"code":"CI-WEIGHTED","title":"Prueba ponderada CI","units":units,"result_scale":500}
@@ -370,6 +372,7 @@ composite=call(teacher,composite_path,"POST",composite_body,201)
 assert composite["unit_count"]==2 and composite["question_count"]==2
 comp_snapshot=call(teacher,f"/api/teacher/exam-models/versions/{composite['version_id']}")["content"]
 assert [q["points"] for q in comp_snapshot["questions"]]==[2,10]
+assert comp_snapshot["questions"][1]["reference_answer"]=="CI_PRIVATE_REFERENCE_7391"
 assert [q["original_points"] for q in comp_snapshot["questions"]]==[1,5]
 assert [u["weight"] for u in comp_snapshot["units"]]==[25,75]
 assert comp_snapshot["result_scale"]==500
@@ -387,6 +390,10 @@ for pos in (1,2):
     call(pupil,"/api/student/login","POST",{"convocation":f"SIM-{pcid}","username":f"SIM{pcid}-{pos:02d}","password":ppw[pos-1]})
     px=call(pupil,"/api/student/exam")
     assert len(px["units"])==2 and len(px["questions"])==2
+    assert "CI_PRIVATE_REFERENCE_7391" not in json.dumps(px)
+    assert all("reference_answer" not in q and "previous_reference_answer" not in q and "ai_generation" not in q for q in px["questions"])
+    call(pupil,"/api/teacher/ai/configuration",expected=401)
+    call(pupil,bankpath+f"/{open_bank['id']}/versions",expected=401)
     assert all("weight" not in u for u in px["units"])
     assert all("points" not in q and "correct_index" not in q and "rubric" not in q for q in px["questions"])
     if pos==1:

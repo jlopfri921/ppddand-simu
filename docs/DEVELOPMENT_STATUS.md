@@ -346,3 +346,6 @@ Pruebas integradas en CI sin red ni modelos reales: desactivación, lista de mod
 
 ## D18.11.10b — Pruebas de persistencia IA
 CI incorpora comprobaciones HTTPS de permisos y desactivación, y prueba PostgreSQL con inferencia simulada: lote privado, ejecución idempotente, rechazo de duplicados, recuperación de intento interrumpido, persistencia de borradores y procedencia entre versiones. Las llamadas directas a funciones prueban transacciones, no sustituyen pruebas HTTP completas. Pendientes CI, protección específica de referencias escritas en examen, generación real, navegador y copia de procedencia.
+
+## D18.11.10c — Referencias privadas en modelos compuestos
+Conservación de referencia vigente y procedencia en instantánea docente del examen compuesto; no se copia referencia anterior obsoleta. Prueba HTTPS con referencia centinela en versión escrita y examen real de alumnado: ausencia de referencia y metadatos privados en respuesta pública, denegación de rutas docentes. Pendiente resultado CI y revisión de exposición en otros canales, interfaz de corrección y Ollama real. CI 48894551918 superada.
