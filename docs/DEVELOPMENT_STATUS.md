@@ -10,3 +10,6 @@ Migración 0001: institución, cursos académicos, materias/idiomas y grupos de 
 
 ## A4–A6 — Seguridad inicial
 Migración 0002, Argon2id, sesiones de dos horas con cookies Secure/HttpOnly/SameSite Strict, limitación global de intentos y revocación al salir. El bootstrap es exclusivamente por consola del servidor (`docker compose exec backend python bootstrap.py`): admin/admin no es una credencial web. La contraseña nueva se guarda como hash. **La cuenta permanece deshabilitada hasta completar la recuperación y el asistente.** No ejecutar el bootstrap todavía en una instalación definitiva. HTTPS y pruebas de seguridad pendientes. No se habilitan escrituras institucionales.
+
+## A7–A8 — Recuperación privada
+Migración 0003. En consola del servidor: `docker compose exec backend python recovery.py enroll --pdf /tmp/ppdd-recovery.pdf` después del bootstrap. Copiar mediante `docker compose cp backend:/tmp/ppdd-recovery.pdf ./ppdd-recovery.pdf`, custodiar fuera del servidor y eliminar la copia temporal. Nunca subir el PDF al repositorio. La regeneración exige contraseña vigente, invalida códigos anteriores y revoca sesiones. Recuperación con pregunta y código de un uso: `docker compose exec backend python recovery.py recover`. La pregunta no sirve como mecanismo único. Sin recuperación pública web. HTTPS y panel visual pendientes; no desplegar en red aún.
