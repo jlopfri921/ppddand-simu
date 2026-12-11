@@ -85,3 +85,6 @@ Amplía el flujo HTTPS con una segunda convocatoria escrita independiente: creac
 
 ## D13–D14 — Banco de preguntas
 Migración 0016: banco independiente de modelos, propiedad docente, versiones de contenido, clasificación local por materia, competencia, criterio, ámbito, dificultad, etiquetas y procedencia original. API protegida de creación, revisión, historial y búsqueda paginada. Validación de opciones y rúbricas, copia de rúbrica en versión escrita, conflicto de edición. Estado inicial borrador; flujo de revisión y editor visual pendientes. No se han importado preguntas oficiales ni añadido contenido permanente. CI integral anterior 48864077322 superada tras reejecución por incidencia Docker Hub; nueva CI pendiente.
+
+## D15 — Editor visual del banco
+Gestor crea preguntas originales reutilizables con selección única (2–8 opciones, solución y puntos) o respuesta textual con rúbrica versionada. Formulario de clasificación, etiquetas y procedencia, vista previa sin soluciones, filtros y paginación, edición propia como nueva versión, duplicación e historial. Los nuevos contenidos se guardan en borrador. Pendientes CI, navegador, revisión pedagógica, estímulos compartidos y constructor de pruebas. No se incluyen nuevas preguntas permanentes.
