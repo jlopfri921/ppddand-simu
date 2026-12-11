@@ -187,3 +187,6 @@ Tipo numeric, solución Decimal y tolerancia absoluta no negativa, hasta doce de
 
 ## D18.6.7 — Arrastrar y soltar
 Componente reutilizable SequenceInteraction en ordenación y emparejamiento: arrastre HTML5, selección táctil/teclado seguida de botón Colocar y desplegables. Reasignación intercambia elementos sin duplicados. Conserva respuesta y corrección existentes; no crea nuevo tipo persistente ni migración. Pendientes CI y pruebas de navegador, especialmente arrastre táctil nativo (la alternativa es pulsar y colocar).
+
+## D18.6.8 — Selección sobre imágenes
+Tipo hotspot de selección única, 2–8 zonas rectangulares relativas, sin solapamiento, etiquetas accesibles y descripción obligatoria. Imagen local de la misma materia, autorización por versión de examen, solución solo docente. Editor por coordenadas porcentuales y previsualización, alumno mediante botones superpuestos o alternativa textual. Sin migración. Pendientes CI y pruebas específicas, dibujo gráfico de zonas y revisión responsive.

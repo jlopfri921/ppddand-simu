@@ -90,6 +90,10 @@ def exam(request:Request,response:Response):
         # Explicit allowlist: never send answer keys, scores or teacher metadata.
         questions=[{"id":q["id"],"type":q["type"],"prompt":q["prompt"],"options":q.get("options",[])} for q in content["questions"]]
         for public,source in zip(questions,content["questions"]):
+            if source["type"]=="hotspot":
+                public["image_id"]=source["image_id"]
+                public["image_alt"]=source["image_alt"]
+                public["zones"]=[{k:z[k] for k in ("label","x","y","width","height")} for z in source["zones"]]
             if source["type"]=="cloze":public["gap_count"]=len(source["gaps"])
             if source["type"]=="matching":public["left_items"]=source["left_items"]
         if content.get("schema_version")==2:
@@ -141,7 +145,7 @@ def save_answer(question_id:str,body:Answer,request:Request):
                 if len(body.choices)!=n or any(v< -1 or v>=len(q["options"]) for v in body.choices) or len(set(assigned))!=len(assigned):raise HTTPException(422,"Correspondencias no válidas")
         elif q["type"]=="multiple_choice":
             if body.choice is not None or body.text is not None or (body.choices is not None and (len(set(body.choices))!=len(body.choices) or any(i<0 or i>=len(q["options"]) for i in body.choices))):raise HTTPException(422,"Selección múltiple no válida")
-        elif q["type"] in ("single_choice","true_false"):
+        elif q["type"] in ("single_choice","true_false","hotspot"):
             if body.text is not None or (body.choice is not None and body.choice>=len(q["options"])): raise HTTPException(422,"Respuesta no válida")
         elif q["type"] in ("open_text","short_text"):
             if body.choice is not None: raise HTTPException(422,"Respuesta textual requerida")
@@ -186,7 +190,8 @@ def listening_audio(mid:int,request:Request):
 def stimulus_image(mid:int,request:Request):
     with psycopg.connect() as conn:
         cid,pos,submitted,content=active_attempt(conn,request)
-        if submitted or mid not in {i["id"] for i in content["stimulus"].get("images",[])}:
+        allowed={i["id"] for i in content["stimulus"].get("images",[])}|{q["image_id"] for q in content["questions"] if q["type"]=="hotspot"}
+        if submitted or mid not in allowed:
             raise HTTPException(404,"Imagen no disponible")
         row=conn.execute("SELECT mime_type,payload FROM bank_media WHERE id=%s AND mime_type IN ('image/png','image/jpeg')",(mid,)).fetchone()
         if not row:raise HTTPException(404,"Imagen no disponible")

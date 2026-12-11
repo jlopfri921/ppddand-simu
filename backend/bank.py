@@ -10,13 +10,25 @@ from teachers import require_roles
 from rubrics import Rubric
 router=APIRouter(prefix="/api/teacher/bank/questions")
 manager=require_roles("manager")
+class Zone(BaseModel):
+    label:str=Field(min_length=1,max_length=160)
+    x:int=Field(ge=0,le=99)
+    y:int=Field(ge=0,le=99)
+    width:int=Field(ge=1,le=100)
+    height:int=Field(ge=1,le=100)
+    @model_validator(mode="after")
+    def bounds(self):
+        if self.x+self.width>100 or self.y+self.height>100 or not self.label.strip():raise ValueError("Zona fuera de imagen")
+        return self
 class Question(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     prompt:str=Field(min_length=1,max_length=4000)
     stimulus:str=Field(default="",max_length=12000)
     stimulus_version_id:int|None=Field(default=None,gt=0)
-    type:Literal["single_choice","multiple_choice","matching","ordering","cloze","numeric","true_false","open_text","short_text"]
+    type:Literal["single_choice","multiple_choice","matching","ordering","cloze","numeric","hotspot","true_false","open_text","short_text"]
     options:list[str]=Field(default_factory=list,max_length=8)
+    image_id:int|None=Field(default=None,gt=0)
+    zones:list[Zone]=Field(default_factory=list,max_length=8)
     numeric_value:Decimal|None=Field(default=None,ge=-1000000000000,le=1000000000000,decimal_places=12)
     numeric_tolerance:Decimal=Field(default=Decimal(0),ge=0,le=1000000000000,decimal_places=12)
     gaps:list[list[str]]=Field(default_factory=list,max_length=8)
@@ -37,11 +49,19 @@ class Question(BaseModel):
     def check_shape(self):
         if not self.title.strip() or not self.prompt.strip():raise ValueError("Título y enunciado obligatorios")
         if any(not t.strip() or len(t)>60 for t in self.tags):raise ValueError("Etiquetas no válidas")
+        if self.type!="hotspot" and (self.image_id is not None or self.zones):raise ValueError("Zonas incompatibles")
         if self.type!="numeric" and (self.numeric_value is not None or self.numeric_tolerance!=0):raise ValueError("Configuración numérica incompatible")
         if self.type!="cloze" and (self.gaps or self.case_sensitive):raise ValueError("Configuración de huecos incompatible")
         if self.type!="matching" and self.left_items:raise ValueError("Elementos de emparejamiento incompatibles")
         if self.type not in ("multiple_choice","matching","ordering","cloze") and (self.correct_indices or self.scoring!="exact"):raise ValueError("Configuración múltiple incompatible")
-        if self.type=="numeric":
+        if self.type=="hotspot":
+            if not self.image_id or not 2<=len(self.zones)<=8 or self.options not in ([],[z.label for z in self.zones]) or self.correct_index is None or self.correct_index>=len(self.zones) or self.rubric_version_id is not None:raise ValueError("Seleccione imagen, zonas y solución")
+            if len({z.label.strip().casefold() for z in self.zones})!=len(self.zones):raise ValueError("Etiquetas duplicadas")
+            for i,a in enumerate(self.zones):
+                for b in self.zones[i+1:]:
+                    if a.x<b.x+b.width and b.x<a.x+a.width and a.y<b.y+b.height and b.y<a.y+a.height:raise ValueError("Zonas solapadas")
+            self.options=[z.label for z in self.zones]
+        elif self.type=="numeric":
             if self.numeric_value is None or self.options or self.correct_index is not None or self.rubric_version_id is not None:raise ValueError("Resultado numérico requerido")
         elif self.type=="cloze":
             if not 1<=len(self.gaps)<=8 or self.prompt.count("___")!=len(self.gaps) or self.options or self.correct_indices or self.correct_index is not None or self.rubric_version_id is not None or any(not 1<=len(g)<=8 or any(not a.strip() or len(a)>200 for a in g) for g in self.gaps):raise ValueError("Use ___ para cada hueco y configure sus respuestas admitidas")
@@ -67,6 +87,10 @@ class Revise(Question):
 def snapshot(conn,body,subject):
     data=body.model_dump(mode="json",exclude={"subject_id","expected_version"})
     data["provenance"]="teacher_original"
+    if body.image_id:
+        img=conn.execute("SELECT description FROM bank_media WHERE id=%s AND subject_id=%s AND mime_type IN ('image/png','image/jpeg')",(body.image_id,subject)).fetchone()
+        if not img or not img[0].strip():raise HTTPException(422,"Imagen compatible con descripción requerida")
+        data["image_alt"]=img[0]
     if body.stimulus_version_id:
         row=conn.execute("SELECT v.content FROM bank_stimulus_versions v JOIN bank_stimuli s ON s.id=v.stimulus_id WHERE v.id=%s AND s.subject_id=%s",(body.stimulus_version_id,subject)).fetchone()
         if not row:raise HTTPException(422,"Estímulo incompatible con materia")

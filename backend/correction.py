@@ -94,7 +94,7 @@ def score_item(q,choice,text=None,choices=None):
         return ("partial" if score>0 else "incorrect"),score,maximum
     if q["type"] in ("open_text","short_text"):
         return ("pending",None,maximum) if text and text.strip() else ("omitted",Decimal(0),maximum)
-    if q["type"] not in ("single_choice","true_false"):return "pending",None,maximum
+    if q["type"] not in ("single_choice","true_false","hotspot"):return "pending",None,maximum
     if choice is None:return "omitted",Decimal(0),maximum
     if choice==q["correct_index"]:return "correct",maximum,maximum
     return "incorrect",Decimal(0),maximum
