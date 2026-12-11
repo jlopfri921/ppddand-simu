@@ -343,3 +343,6 @@ Editor docente muestra modelo, plantilla y perfil, y permite introducir una refe
 
 ## D18.11.10a — Pruebas deterministas del proveedor IA
 Pruebas integradas en CI sin red ni modelos reales: desactivación, lista de modelos, URL con credenciales rechazada, límites de entrada, exclusión simultánea, JSON inválido, validación de preguntas, unidades, rúbricas y planes de lote. Pendientes pruebas transaccionales y de autorización de endpoints, recuperación y no filtración de soluciones, además de inferencia real y navegador. No equivale al cierre integral del módulo.
+
+## D18.11.10b — Pruebas de persistencia IA
+CI incorpora comprobaciones HTTPS de permisos y desactivación, y prueba PostgreSQL con inferencia simulada: lote privado, ejecución idempotente, rechazo de duplicados, recuperación de intento interrumpido, persistencia de borradores y procedencia entre versiones. Las llamadas directas a funciones prueban transacciones, no sustituyen pruebas HTTP completas. Pendientes CI, protección específica de referencias escritas en examen, generación real, navegador y copia de procedencia.

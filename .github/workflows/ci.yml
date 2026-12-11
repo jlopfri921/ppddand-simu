@@ -81,6 +81,11 @@ jobs:
           docker compose exec -T -e CI_ADMIN_PASSWORD="$CI_ADMIN_PASSWORD" backend python -c "import os,psycopg; from security import hasher; c=psycopg.connect(); c.execute('INSERT INTO admin_credentials(id,password_hash,configured) VALUES (1,%s,true)',(hasher.hash(os.environ['CI_ADMIN_PASSWORD']),)); c.commit(); c.close()"
           python -m pip install pypdf==5.4.0
           python tests/security_flow.py https://localhost:8443 /tmp/ppdd-ci-ca.crt "$CI_ADMIN_PASSWORD"
+      - name: Verify AI persistence with deterministic inference
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose exec -T backend python - < tests/ai_persistence.py
+
       - name: Logs
         if: always()
         run: docker compose -f compose.yml -f compose.https.yml logs

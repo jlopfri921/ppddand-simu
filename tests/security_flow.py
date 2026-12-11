@@ -652,6 +652,12 @@ blockedpath=vp+str(blocked["version_id"])+"/publication"
 assert call(teacher,blockedpath)["blockers"]
 be=call(teacher,blockedpath,"POST",{"status":"in_review","note":"CI"},201)
 call(reviewer,blockedpath,"POST",{"status":"approved","note":"CI","expected_event_id":be["id"]},422)
+# AI endpoints remain protected and disabled by default.
+call(anonymous,"/api/teacher/ai/configuration",expected=401)
+call(corrector,"/api/teacher/ai/configuration",expected=403)
+assert call(teacher,"/api/teacher/ai/configuration")["enabled"] is False
+call(teacher,"/api/teacher/ai/connection",expected=503)
+call(anonymous,"/api/teacher/ai/batches",expected=401)
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)
