@@ -178,3 +178,6 @@ Correspondencias uno a uno de 2–8 elementos, orden independiente de columnas, 
 
 ## D18.6.4 — Ordenación de elementos
 Tipo ordering de 2–8 textos distintos, solución como permutación, corrección exacta o proporcional por posición. Reutiliza choices con orden preservado y huecos -1, valida longitud e índices únicos, omisión total sin selección. Editor y selectores alumno; vista previa docente. Sin migración adicional. Pendientes CI y pruebas específicas, arrastre y revisión de usabilidad. El orden inicial lo fija el autor, no se aleatoriza.
+
+## D18.6.5 — Completar huecos
+Tipo cloze con 1–8 marcadores ___, hasta 8 alternativas de 200 caracteres por hueco. Editor docente, respuesta inline, guardado explícito, recuperación, corrección exacta o proporcional con NFC y recorte exterior; mayúsculas configurables, tildes significativas. Se almacena JSON en answer_text para este tipo, sin nueva migración; las soluciones no salen por API alumno. Pendientes CI y pruebas específicas, revisión de vista previa integral, validación de navegador.

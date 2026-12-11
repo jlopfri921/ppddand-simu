@@ -1,3 +1,4 @@
+import json
 import secrets
 import hmac
 from datetime import datetime,timezone
@@ -73,6 +74,7 @@ def active_attempt(conn,request):
     return cid,pos,p[0],content
 
 class Answer(BaseModel):
+    gaps:list[str]|None=Field(default=None,max_length=8)
     choices:list[int]|None=Field(default=None,max_length=8)
     choice:int|None=Field(default=None,ge=0)
     review:bool=False
@@ -87,6 +89,7 @@ def exam(request:Request,response:Response):
         # Explicit allowlist: never send answer keys, scores or teacher metadata.
         questions=[{"id":q["id"],"type":q["type"],"prompt":q["prompt"],"options":q.get("options",[])} for q in content["questions"]]
         for public,source in zip(questions,content["questions"]):
+            if source["type"]=="cloze":public["gap_count"]=len(source["gaps"])
             if source["type"]=="matching":public["left_items"]=source["left_items"]
         if content.get("schema_version")==2:
             for public,source in zip(questions,content["questions"]):
@@ -101,7 +104,9 @@ def exam(request:Request,response:Response):
         if listening:
             public_listening={k:listening[k] for k in ("mode","repetitions","reading_seconds","pause_seconds")}
             if listening["mode"]=="individual":public_listening["media_ids"]=listening["media_ids"]
-        return {"units":units,"listening":public_listening,"timer":timer,"stimulus":{"type":"text","text":content["stimulus"]["text"],"geometries":[{k:g[k] for k in ("title","kind","a","b","c","unit","show_dimensions","alt")} for g in content["stimulus"].get("geometries",[])],"expressions":[{k:e[k] for k in ("kind","a","b")} for e in content["stimulus"].get("expressions",[])],"charts":[{k:c[k] for k in ("title","kind","unit","labels","values")} for c in content["stimulus"].get("charts",[])],"tables":[{"caption":t["caption"],"headers":t["headers"],"rows":t["rows"]} for t in content["stimulus"].get("tables",[])],"images":[{"id":i["id"],"alt":i["alt"]} for i in content["stimulus"].get("images",[])]},"questions":questions,"answers":{q:{"choice":a,"review":r,**({"text":t} if t is not None else {}),**({"choices":cs} if cs is not None else {})} for q,a,r,t,cs in answers},"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
+        cloze_ids={q["id"] for q in content["questions"] if q["type"]=="cloze"}
+        public_answers={q:{"choice":a,"review":r,**({"gaps":json.loads(t)} if q in cloze_ids and t is not None else {"text":t} if t is not None else {}),**({"choices":cs} if cs is not None else {})} for q,a,r,t,cs in answers}
+        return {"units":units,"listening":public_listening,"timer":timer,"stimulus":{"type":"text","text":content["stimulus"]["text"],"geometries":[{k:g[k] for k in ("title","kind","a","b","c","unit","show_dimensions","alt")} for g in content["stimulus"].get("geometries",[])],"expressions":[{k:e[k] for k in ("kind","a","b")} for e in content["stimulus"].get("expressions",[])],"charts":[{k:c[k] for k in ("title","kind","unit","labels","values")} for c in content["stimulus"].get("charts",[])],"tables":[{"caption":t["caption"],"headers":t["headers"],"rows":t["rows"]} for t in content["stimulus"].get("tables",[])],"images":[{"id":i["id"],"alt":i["alt"]} for i in content["stimulus"].get("images",[])]},"questions":questions,"answers":public_answers,"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
 
 @router.put("/answers/{question_id}")
 def save_answer(question_id:str,body:Answer,request:Request):
@@ -110,8 +115,12 @@ def save_answer(question_id:str,body:Answer,request:Request):
         if submitted: raise HTTPException(409,"Prueba entregada")
         q=next((q for q in content["questions"] if q["id"]==question_id),None)
         if not q: raise HTTPException(422,"Pregunta no válida")
+        if q["type"]!="cloze" and body.gaps is not None:raise HTTPException(422,"Huecos incompatibles")
         if q["type"] not in ("multiple_choice","matching","ordering") and body.choices is not None:raise HTTPException(422,"Selección múltiple incompatible")
-        if q["type"]=="ordering":
+        if q["type"]=="cloze":
+            if body.choice is not None or body.text is not None or body.choices is not None or (body.gaps is not None and (len(body.gaps)!=len(q["gaps"]) or any(len(v)>200 for v in body.gaps))):raise HTTPException(422,"Respuesta de huecos no válida")
+            body.text=json.dumps(body.gaps,ensure_ascii=False) if body.gaps and any(v.strip() for v in body.gaps) else None
+        elif q["type"]=="ordering":
             if body.choice is not None or body.text is not None:raise HTTPException(422,"Ordenación no válida")
             if body.choices is not None:
                 n=len(q["options"])

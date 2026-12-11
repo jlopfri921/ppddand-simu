@@ -1,4 +1,6 @@
 from decimal import Decimal, ROUND_HALF_UP
+import json
+import unicodedata
 import psycopg
 from psycopg.rows import dict_row
 from fastapi import APIRouter,Depends,HTTPException,Response
@@ -58,6 +60,17 @@ def list_assigned(response:Response,user=Depends(reader)):
 
 def score_item(q,choice,text=None,choices=None):
     maximum=Decimal(str(q["points"]))
+    if q["type"]=="cloze":
+        if not text:return "omitted",Decimal(0),maximum
+        answers=json.loads(text)
+        def normalize(v):
+            v=unicodedata.normalize("NFC",v.strip())
+            return v if q.get("case_sensitive") else v.casefold()
+        hits=sum(normalize(v) in {normalize(a) for a in accepted} for v,accepted in zip(answers,q["gaps"]))
+        if hits==len(q["gaps"]):return "correct",maximum,maximum
+        if q.get("scoring")!="partial":return "incorrect",Decimal(0),maximum
+        score=(maximum*Decimal(hits)/Decimal(len(q["gaps"]))).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP)
+        return ("partial" if score>0 else "incorrect"),score,maximum
     if q["type"] in ("matching","ordering"):
         if not choices or all(v<0 for v in choices):return "omitted",Decimal(0),maximum
         hits=sum(a==b for a,b in zip(choices,q["correct_indices"]))
