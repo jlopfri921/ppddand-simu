@@ -103,8 +103,9 @@ class Create(Question):
     subject_id:int=Field(gt=0)
 class Revise(Question):
     expected_version:int=Field(gt=0)
+    revised_reference_answer:str|None=Field(default=None,max_length=4000)
 def snapshot(conn,body,subject):
-    data=body.model_dump(mode="json",exclude={"subject_id","expected_version"})
+    data=body.model_dump(mode="json",exclude={"subject_id","expected_version","revised_reference_answer"})
     data["provenance"]="teacher_original"
     if body.image_id:
         img=conn.execute("SELECT description FROM bank_media WHERE id=%s AND subject_id=%s AND mime_type IN ('image/png','image/jpeg')",(body.image_id,subject)).fetchone()
@@ -170,6 +171,14 @@ def revise(qid:int,body:Revise,user=Depends(manager)):
             elif previous[1].get("previous_reference_answer"):
                 data["previous_reference_answer"]=previous[1]["previous_reference_answer"]
                 data["reference_requires_review"]=True
+        if body.revised_reference_answer is not None:
+            if body.type not in ("short_text","open_text") or not body.revised_reference_answer.strip():raise HTTPException(422,"Respuesta escrita de referencia no válida")
+            data["reference_answer"]=body.revised_reference_answer.strip()
+            data.pop("previous_reference_answer",None)
+            data["reference_requires_review"]=False
+        elif body.type not in ("short_text","open_text"):
+            data.pop("previous_reference_answer",None)
+            data.pop("reference_requires_review",None)
         vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content,stimulus_version_id) VALUES (%s,%s,%s,%s) RETURNING id",(qid,current+1,Jsonb(data),body.stimulus_version_id)).fetchone()[0]
         audit(conn,qid,user)
     return {"id":qid,"version":current+1,"version_id":vid}

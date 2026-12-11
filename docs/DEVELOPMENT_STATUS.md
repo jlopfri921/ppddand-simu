@@ -337,3 +337,6 @@ Planificación por temas, selección común de materia, tipo, dificultad y model
 
 ## D18.11.9a — Procedencia en revisiones
 Conservación de metadatos de generación y enlace a versión precedente al revisar preguntas, estímulos y rúbricas. La respuesta escrita anterior se conserva marcada como pendiente de revisión, no como solución vigente. Pendientes editor explícito de referencia, presentación docente, revisión de filtración a alumnado y pruebas de regresión. Las versiones históricas permanecen intactas.
+
+## D18.11.9b — Referencia escrita y trazabilidad visual
+Editor docente muestra modelo, plantilla y perfil, y permite introducir una referencia revisada en una nueva versión escrita. Se mantiene la referencia anterior pendiente si no se introduce otra. Pendientes revisión de copias, protección de respuestas y pruebas de regresión.
