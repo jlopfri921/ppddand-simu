@@ -184,3 +184,6 @@ Tipo cloze con 1–8 marcadores ___, hasta 8 alternativas de 200 caracteres por 
 
 ## D18.6.6 — Respuesta numérica
 Tipo numeric, solución Decimal y tolerancia absoluta no negativa, hasta doce decimales; acepta coma/punto decimal y signo, no separador de miles, notación científica ni fracciones. Reutiliza answer_text, validación servidor y corrección exacta/tolerante sin float. Editor docente, vista previa básica y alumno con guardado explícito. Solución y tolerancia solo en snapshot docente. Pendientes CI y pruebas específicas, revisión de formatos y unidades de medida. Sin migración.
+
+## D18.6.7 — Arrastrar y soltar
+Componente reutilizable SequenceInteraction en ordenación y emparejamiento: arrastre HTML5, selección táctil/teclado seguida de botón Colocar y desplegables. Reasignación intercambia elementos sin duplicados. Conserva respuesta y corrección existentes; no crea nuevo tipo persistente ni migración. Pendientes CI y pruebas de navegador, especialmente arrastre táctil nativo (la alternativa es pulsar y colocar).
