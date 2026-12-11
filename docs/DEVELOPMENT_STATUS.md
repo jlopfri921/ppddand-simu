@@ -58,3 +58,6 @@ Migración 0011: actividad reciente por heartbeat, progreso sin soluciones, bloq
 
 ## C14 — Caducidad y recorrido integral
 Worker de cierre cada 5 s, idempotente mediante bloqueo de filas PostgreSQL. Conserva respuestas, consolida participantes iniciados, distingue entrega voluntaria, cierre docente y tiempo agotado, revoca sesiones. CI amplía pruebas con credenciales extraídas del PDF real, reconexión, persistencia, bloqueo/desbloqueo, incidencias, entrega irreversible, ausencia de soluciones y expiración acelerada en BD desechable. Pendiente resultado CI; no constituye prueba de navegador, carga o auditoría. 
+
+## C14.1 — Corrección de cookie de sesión
+CI 48860490499 falló en el primer login positivo del alumnado: Starlette exige datetime con timezone.utc para serializar Expires en GMT; psycopg devuelve un objeto de zona distinto aunque su desplazamiento sea cero. Normalización explícita a timezone.utc antes de emitir la cookie. Se conserva la prueba positiva y se mejora el diagnóstico de errores HTTP no JSON sin imprimir secretos. Pendiente nueva CI.

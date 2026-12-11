@@ -24,7 +24,10 @@ def call(c,path,method="GET",body=None,expected=200):
             result=json.load(r)
     except urllib.error.HTTPError as e:
         status=e.code
-        result=json.load(e)
+        try:
+            result=json.load(e)
+        except (ValueError, UnicodeError):
+            raise AssertionError(f"{method} {path}: HTTP {status}, respuesta no JSON") from None
     assert status==expected,(path,status,expected)
     return result
 

@@ -31,7 +31,7 @@ def login(body:Login,response:Response):
         conn.execute("UPDATE participants SET started_at=COALESCE(started_at,now()),last_seen=now() WHERE convocation_id=%s AND position=%s",(cid,pos))
         conn.execute("DELETE FROM student_sessions WHERE convocation_id=%s AND position=%s",(cid,pos))
         conn.execute("INSERT INTO student_sessions(token_hash,convocation_id,position,expires_at) VALUES (%s,%s,%s,%s)",(digest(token),cid,pos,c[0]))
-    response.set_cookie(COOKIE,token,httponly=True,secure=True,samesite="strict",path="/api/student",expires=c[0])
+    response.set_cookie(COOKIE,token,httponly=True,secure=True,samesite="strict",path="/api/student",expires=c[0].astimezone(timezone.utc))
     response.headers["Cache-Control"]="no-store"
     return {"authenticated":True}
 
