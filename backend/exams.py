@@ -15,7 +15,7 @@ class SelectVersion(BaseModel):
 def models(response:Response,subject_id:int|None=None,user=Depends(manager)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
-        return {"models":conn.execute("SELECT m.id,m.subject_id,m.code,m.title,v.id AS version_id,v.version,v.content->>'review_status' AS review_status,jsonb_array_length(v.content->'questions') AS question_count FROM exam_models m JOIN exam_versions v ON v.model_id=m.id WHERE (%s::integer IS NULL OR m.subject_id=%s::integer) ORDER BY m.code,v.version DESC",(subject_id,subject_id)).fetchall()}
+        return {"models":conn.execute("SELECT m.id,m.subject_id,m.code,m.title,v.id AS version_id,v.version,v.content->>'review_status' AS review_status,v.content->'evaluation'->>'mode' AS evaluation_mode,(v.content->'evaluation'->>'duration_minutes')::integer AS duration_minutes,v.content->'listening'->>'mode' AS listening_mode,jsonb_array_length(v.content->'questions') AS question_count FROM exam_models m JOIN exam_versions v ON v.model_id=m.id WHERE (%s::integer IS NULL OR m.subject_id=%s::integer) ORDER BY m.code,v.version DESC",(subject_id,subject_id)).fetchall()}
 
 @router.get("/exam-models/versions/{version_id}")
 def preview(version_id:int,response:Response,user=Depends(manager)):
