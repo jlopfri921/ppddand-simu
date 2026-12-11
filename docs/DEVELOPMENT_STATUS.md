@@ -241,3 +241,6 @@ Comprobación local de teclado, tono y legibilidad, indicadores de respuesta por
 
 ## D18.8.3 — Entrenamiento del aplicador
 Cinco casos ficticios autocorregidos sobre desconexión, audio, bloqueo, reproducción externa y cierre temporal. Explicaciones y resultado local, accesible desde selector de modelos. Sin escrituras ni datos reales. Pendiente CI, acceso directo desde espacio del aplicador y laboratorio operativo de supervisión.
+
+## D18.8.4 — Entrenamiento del corrector
+Cuatro casos originales de Lengua, Matemáticas, Inglés y Francés. Aplicación de rúbricas por criterio, comparación con referencia ilustrativa, retroalimentación y coincidencia de niveles. Estado local sin escrituras. Acceso desde selector de modelos; pendiente acceso directo desde espacio corrector, casos editables y CI/navegador. CI 48883767116 superada.
