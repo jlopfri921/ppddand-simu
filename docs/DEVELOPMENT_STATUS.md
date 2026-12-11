@@ -73,3 +73,6 @@ Migración 0013: respuesta corta/abierta de hasta 8000 caracteres, separación d
 
 ## D5–D6 — Biblioteca de rúbricas
 Migración 0014: rúbricas por materia con propietario, versiones inmutables mediante API, edición optimista con versión esperada, criterios y niveles con descriptores y puntuación decimal creciente desde cero. Total máximo 100 puntos. Gestores consultan biblioteca, duplican y editan únicamente rúbricas propias. Editor visual e historial. Pendiente asociar versión a ítems, corrección manual, modelos de ejemplo y pruebas de navegador. CI amplía pruebas de creación, historial y conflicto de versión.
+
+## D4.2 — Vinculación y corrección manual
+API de creación de modelos originales de una pregunta abierta/corta vinculada a versión de rúbrica compatible con materia. Copia de rúbrica en versión de examen. Migración 0015: niveles seleccionados, puntuación parcial, autor, fecha y revisión optimista. API de detalle y corrección manual con cálculo de puntos en servidor; omisiones no se corrigen manualmente. Pendientes interfaz de autoría y corrección manual, prueba integral textual, códigos configurables y revisión pedagógica. No se incluyen modelos adicionales precargados.

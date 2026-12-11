@@ -102,3 +102,43 @@ def results(cid:int,response:Response,user=Depends(reader)):
         complete=corrected and submitted and bool(records) and all(i["score"] is not None for i in records)
         rows.append({"position":p,"submitted":submitted,"finish_reason":reason,"items":records,"score":sum(i["score"] for i in records) if complete else None,"max_score":sum(i["max_score"] for i in records) if records else None})
     return {"corrected":corrected,"corrector_ids":assigned,"participants":rows}
+
+
+from psycopg.types.json import Jsonb
+from rubrics import Rubric
+
+class ManualInput(BaseModel):
+    levels:list[int]=Field(min_length=1,max_length=20)
+    expected_revision:int=Field(ge=0)
+
+def manual_question(conn,cid,pos,qid,user):
+    row=access(conn,cid,user)
+    if row[1]!="closed":raise HTTPException(409,"Convocatoria no cerrada")
+    q=next((q for q in conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]["questions"] if q["id"]==qid),None)
+    if not q or q["type"] not in ("open_text","short_text") or not q.get("rubric"):raise HTTPException(404,"Pregunta con rúbrica no disponible")
+    item=conn.execute("SELECT status,manual_levels,revision FROM correction_items WHERE convocation_id=%s AND position=%s AND question_id=%s FOR UPDATE",(cid,pos,qid)).fetchone()
+    if not item or item[0]=="omitted":raise HTTPException(404,"Respuesta corregible no disponible")
+    answer=conn.execute("SELECT answer_text FROM student_answers WHERE convocation_id=%s AND position=%s AND question_id=%s",(cid,pos,qid)).fetchone()
+    if not answer or not answer[0] or not answer[0].strip():raise HTTPException(404,"Respuesta no disponible")
+    return q,item,answer[0]
+
+@router.get("/convocations/{cid}/correction/{pos}/{qid}")
+def manual_detail(cid:int,pos:int,qid:str,response:Response,user=Depends(reader)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        q,item,text=manual_question(conn,cid,pos,qid,user)
+    return {"prompt":q["prompt"],"answer":text,"rubric":q["rubric"],"levels":item[1],"revision":item[2]}
+
+@router.put("/convocations/{cid}/correction/{pos}/{qid}")
+def manual_save(cid:int,pos:int,qid:str,body:ManualInput,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        q,item,_=manual_question(conn,cid,pos,qid,user)
+        if item[2]!=body.expected_revision:raise HTTPException(409,"Otra corrección ha modificado la respuesta")
+        rubric=Rubric.model_validate(q["rubric"])
+        if len(body.levels)!=len(rubric.criteria) or any(not 0<=n<len(c.levels) for n,c in zip(body.levels,rubric.criteria)):raise HTTPException(422,"Niveles no válidos")
+        score=sum(c.levels[n].points for n,c in zip(body.levels,rubric.criteria))
+        maximum=sum(c.levels[-1].points for c in rubric.criteria)
+        status="correct" if score==maximum else "incorrect" if score==0 else "partial"
+        conn.execute("UPDATE correction_items SET status=%s,score=%s,manual_levels=%s,corrected_by=%s,corrected_at=now(),revision=revision+1 WHERE convocation_id=%s AND position=%s AND question_id=%s",(status,score,Jsonb(body.levels),user["id"],cid,pos,qid))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"manual_correction:{cid}:{pos}:{qid}:teacher:{user['id']}",))
+    return {"score":float(score),"max_score":float(maximum),"revision":item[2]+1}

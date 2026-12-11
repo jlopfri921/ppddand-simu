@@ -1,4 +1,5 @@
 import psycopg
+from typing import Literal
 from psycopg.rows import dict_row
 from fastapi import APIRouter,Depends,HTTPException,Response
 from pydantic import BaseModel,Field
@@ -33,3 +34,32 @@ def bind(cid:int,body:SelectVersion,user=Depends(manager)):
         conn.execute("UPDATE convocations SET exam_version_id=%s WHERE id=%s",(body.exam_version_id,cid))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"exam_version_selected:{cid}:teacher:{user['id']}",))
     return {"ok":True}
+
+
+from decimal import Decimal
+from psycopg.types.json import Jsonb
+from rubrics import Rubric
+
+class OpenModel(BaseModel):
+    subject_id:int=Field(gt=0)
+    code:str=Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{2,39}$")
+    title:str=Field(min_length=1,max_length=160)
+    stimulus:str=Field(min_length=1,max_length=12000)
+    prompt:str=Field(min_length=1,max_length=4000)
+    rubric_version_id:int=Field(gt=0)
+    question_type:Literal["open_text","short_text"]="open_text"
+
+@router.post("/exam-models/open",status_code=201)
+def create_open_model(body:OpenModel,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        rv=conn.execute("""SELECT v.content FROM rubric_versions v JOIN rubrics r ON r.id=v.rubric_id
+           JOIN subjects s ON s.id=r.subject_id WHERE v.id=%s AND r.subject_id=%s AND s.active""",(body.rubric_version_id,body.subject_id)).fetchone()
+        if not rv:raise HTTPException(422,"Rúbrica incompatible con la materia")
+        rubric=Rubric.model_validate(rv[0])
+        maximum=sum(c.levels[-1].points for c in rubric.criteria)
+        model=conn.execute("INSERT INTO exam_models(subject_id,code,title) VALUES (%s,%s,%s) ON CONFLICT(code) DO NOTHING RETURNING id",(body.subject_id,body.code,body.title)).fetchone()
+        if not model:raise HTTPException(409,"Código de modelo existente")
+        content={"schema_version":1,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.stimulus},"questions":[{"id":"q1","type":body.question_type,"prompt":body.prompt,"options":[],"points":float(maximum),"rubric_version_id":body.rubric_version_id,"rubric":rubric.model_dump(mode="json")}]}
+        vid=conn.execute("INSERT INTO exam_versions(model_id,version,content) VALUES (%s,1,%s) RETURNING id",(model[0],Jsonb(content))).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"open_model_created:{model[0]}:teacher:{user['id']}",))
+    return {"id":model[0],"version_id":vid}
