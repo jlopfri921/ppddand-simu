@@ -1,6 +1,5 @@
 """Server-authorized playback starts. Caller holds the convocation lock."""
-import io
-import wave
+from audio_codec import duration_seconds
 from datetime import timedelta
 from fastapi import HTTPException,Response
 
@@ -18,12 +17,11 @@ def authorize_play(conn,cid,pos,mid,policy,teacher_id=None):
     state=next(x for x in scope_state(conn,cid,pos,policy)["items"] if x["media_id"]==mid)
     if state["remaining"]<=0:raise HTTPException(409,"Reproducciones agotadas")
     if state["wait_seconds"]>0:raise HTTPException(409,"Espere el tiempo de lectura o pausa")
-    row=conn.execute("SELECT payload FROM bank_media WHERE id=%s AND mime_type='audio/wav'",(mid,)).fetchone()
+    row=conn.execute("SELECT payload,mime_type FROM bank_media WHERE id=%s AND mime_type IN ('audio/wav','audio/mpeg','audio/ogg')",(mid,)).fetchone()
     if not row:raise HTTPException(404,"Audio no disponible")
     payload=bytes(row[0])
-    with wave.open(io.BytesIO(payload),"rb") as w:
-        duration=w.getnframes()/w.getframerate()
+    duration=duration_seconds(row[1],payload)
     now,deadline=conn.execute("SELECT clock_timestamp(),opened_at+duration_minutes*interval '1 minute' FROM convocations WHERE id=%s",(cid,)).fetchone()
     if now+timedelta(seconds=duration)>deadline:raise HTTPException(409,"Tiempo insuficiente para escuchar el audio")
     conn.execute("INSERT INTO listening_plays(convocation_id,position,media_id,started_at,next_allowed_at,teacher_id) VALUES (%s,%s,%s,%s,%s,%s)",(cid,pos,mid,now,now+timedelta(seconds=duration+policy["pause_seconds"]),teacher_id))
-    return Response(content=payload,media_type="audio/wav",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":"inline"})
+    return Response(content=payload,media_type=row[1],headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":"inline"})

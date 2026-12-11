@@ -11,6 +11,7 @@ from fastapi import APIRouter,Depends,HTTPException,Response,Query
 from pydantic import BaseModel,Field
 from PIL import Image,UnidentifiedImageError
 from teachers import require_roles
+from audio_codec import normalize_compressed
 router=APIRouter(prefix="/api/teacher/bank/media")
 manager=require_roles("manager")
 MAX_BYTES=10*1024*1024
@@ -37,6 +38,8 @@ def normalize(raw):
             return "audio/wav",out.getvalue()
         except (wave.Error,EOFError,ValueError,OverflowError):
             raise HTTPException(422,"WAV PCM no válido")
+    if raw.startswith((b"OggS",b"ID3")) or (len(raw)>2 and raw[0]==255 and raw[1]&224==224 and not raw.startswith(b"\xff\xd8")):
+        return normalize_compressed(raw)
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error",Image.DecompressionBombWarning)
@@ -50,7 +53,7 @@ def normalize(raw):
                 cleaned.save(out,format=fmt)
                 return ("image/png" if fmt=="PNG" else "image/jpeg"),out.getvalue()
     except (UnidentifiedImageError,OSError,ValueError,Image.DecompressionBombError,Image.DecompressionBombWarning):
-        raise HTTPException(422,"Solo PNG, JPEG y WAV PCM válidos")
+        raise HTTPException(422,"Solo PNG, JPEG, WAV PCM, MP3 y OGG válidos")
 @router.post("",status_code=201)
 def upload(body:Upload,user=Depends(manager)):
     if not all(s.strip() for s in (body.title,body.description,body.source_note)):raise HTTPException(422,"Complete título, descripción y procedencia")
@@ -58,7 +61,7 @@ def upload(body:Upload,user=Depends(manager)):
     except (ValueError,binascii.Error):raise HTTPException(422,"Archivo no válido")
     mime,payload=normalize(raw)
     if len(payload)>MAX_BYTES:raise HTTPException(422,"Recurso normalizado demasiado grande")
-    if mime=="audio/wav" and not body.transcript.strip():raise HTTPException(422,"El audio requiere transcripción")
+    if mime.startswith("audio/") and not body.transcript.strip():raise HTTPException(422,"El audio requiere transcripción")
     digest=hashlib.sha256(payload).hexdigest()
     with psycopg.connect() as conn:
         if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")

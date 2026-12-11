@@ -96,7 +96,7 @@ def create_open_model(body:OpenModel,user=Depends(manager)):
            JOIN subjects s ON s.id=r.subject_id WHERE v.id=%s AND r.subject_id=%s AND s.active""",(body.rubric_version_id,body.subject_id)).fetchone()
         if not rv:raise HTTPException(422,"Rúbrica incompatible con la materia")
         if body.listening:
-            count=conn.execute("SELECT count(*) FROM bank_media WHERE subject_id=%s AND mime_type=\'audio/wav\' AND id=ANY(%s)",(body.subject_id,body.listening.media_ids)).fetchone()[0]
+            count=conn.execute("SELECT count(*) FROM bank_media WHERE subject_id=%s AND mime_type IN ('audio/wav','audio/mpeg','audio/ogg') AND id=ANY(%s)",(body.subject_id,body.listening.media_ids)).fetchone()[0]
             if count!=len(body.listening.media_ids):raise HTTPException(422,"Audios incompatibles con la materia")
         rubric=Rubric.model_validate(rv[0])
         maximum=sum(c.levels[-1].points for c in rubric.criteria)
