@@ -151,3 +151,6 @@ Alumno: estímulo común y específico de pregunta, navegación por unidades con
 
 ## D18.3 — Constructor visual inicial
 Gestor puede crear modelos compuestos, seleccionar materia, código, título, instrucciones y condiciones, añadir/reordenar unidades y preguntas, buscar banco paginado, seleccionar estímulo común y consultar recuento y puntuación. Persistencia mediante API composite. Pendientes CI, prueba de navegador, persistencia de borradores, revisión pedagógica, recursos multimedia por unidad y paginación de estímulos (primeros 100). La CI anterior seguía en ejecución al iniciar.
+
+## D18.4 — Reorganización de preguntas
+Traslado entre unidades conservando ID de versión, orden de las restantes y puntuación. Prevención de incompatibilidad del estímulo común; selector de destino accesible por teclado. Paginación de estímulos (50 por página) con conservación de selecciones previas. CI y prueba de navegador pendientes. Una unidad vacía impide guardar el modelo. Sin migración.
