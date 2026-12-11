@@ -162,10 +162,12 @@ def revise(qid:int,body:Revise,user=Depends(manager)):
         audit(conn,qid,user)
     return {"id":qid,"version":current+1,"version_id":vid}
 
+REVIEW_CRITERIA={"curriculum":"Adecuación curricular a 2.º ESO","competency":"Correspondencia con la competencia","difficulty":"Dificultad adecuada","clarity":"Claridad del enunciado","language":"Corrección lingüística","ambiguity":"Ausencia de ambigüedades","solutions":"Validez de soluciones","rubric":"Adecuación de rúbrica (si procede)","media":"Calidad multimedia (si procede)","accessibility":"Accesibilidad","rights":"Originalidad y derechos de uso","bias":"Ausencia de sesgos injustificados"}
 class ReviewTransition(BaseModel):
     expected_status:Literal["draft","in_review","validated","archived"]
     next_status:Literal["draft","in_review","validated","archived"]
     note:str=Field(default="",max_length=4000)
+    checklist:dict[str,Literal["pass","fail","na"]]=Field(default_factory=dict,max_length=12)
 
 @router.get("/versions/{vid}/review")
 def review_history(vid:int,response:Response,user=Depends(manager)):
@@ -173,9 +175,9 @@ def review_history(vid:int,response:Response,user=Depends(manager)):
     with psycopg.connect(row_factory=dict_row) as conn:
         row=conn.execute("SELECT v.id,v.review_status,q.owner_id FROM bank_question_versions v JOIN bank_questions q ON q.id=v.question_id WHERE v.id=%s",(vid,)).fetchone()
         if not row:raise HTTPException(404,"Versión no disponible")
-        events=conn.execute("SELECT actor_id,previous_status,next_status,note,created_at FROM question_review_events WHERE version_id=%s ORDER BY id DESC",(vid,)).fetchall()
+        events=conn.execute("SELECT actor_id,previous_status,next_status,note,created_at,checklist FROM question_review_events WHERE version_id=%s ORDER BY id DESC",(vid,)).fetchall()
         assignment=conn.execute("SELECT a.reviewer_id,t.idea_id,a.assigned_at FROM question_review_assignments a JOIN teachers t ON t.id=a.reviewer_id WHERE a.version_id=%s",(vid,)).fetchone()
-    return {"version":row,"events":events,"user_id":user["id"],"assignment":assignment}
+    return {"version":row,"events":events,"user_id":user["id"],"assignment":assignment,"criteria":REVIEW_CRITERIA}
 
 @router.post("/versions/{vid}/review")
 def transition_review(vid:int,body:ReviewTransition,user=Depends(manager)):
@@ -192,8 +194,16 @@ def transition_review(vid:int,body:ReviewTransition,user=Depends(manager)):
         if not own and assigned and assigned[0]!=user["id"]:raise HTTPException(403,"La revisión corresponde al gestor asignado")
         note=body.note.strip()
         if next_status in ("validated","draft","archived") and not note:raise HTTPException(422,"Justificación obligatoria")
+        checks=body.checklist
+        if set(checks)-set(REVIEW_CRITERIA) or any(v=="na" and k not in ("rubric","media") for k,v in checks.items()):raise HTTPException(422,"Lista de comprobación no válida")
+        if next_status=="validated":
+            if set(checks)!=set(REVIEW_CRITERIA) or "fail" in checks.values():raise HTTPException(422,"Complete favorablemente todas las comprobaciones")
+            content=conn.execute("SELECT content FROM bank_question_versions WHERE id=%s",(vid,)).fetchone()[0]
+            if content.get("type") in ("short_text","open_text") and checks["rubric"]!="pass":raise HTTPException(422,"Debe comprobar la rúbrica")
+            if content.get("image_id") and checks["media"]!="pass":raise HTTPException(422,"Debe comprobar el recurso visual")
+        elif next_status!="draft" and checks:raise HTTPException(422,"Lista reservada a decisiones de revisión")
         conn.execute("UPDATE bank_question_versions SET review_status=%s WHERE id=%s",(next_status,vid))
-        conn.execute("INSERT INTO question_review_events(version_id,actor_id,previous_status,next_status,note) VALUES (%s,%s,%s,%s,%s)",(vid,user["id"],status,next_status,note))
+        conn.execute("INSERT INTO question_review_events(version_id,actor_id,previous_status,next_status,note,checklist) VALUES (%s,%s,%s,%s,%s,%s)",(vid,user["id"],status,next_status,note,Jsonb(checks)))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"question_review:{vid}:{status}:{next_status}:teacher:{user['id']}",))
     return {"version_id":vid,"review_status":next_status}
 

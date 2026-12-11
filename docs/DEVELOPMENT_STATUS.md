@@ -274,3 +274,6 @@ Migración 0028, asignación/reasignación por autor de versión en revisión a 
 
 ## D18.10.4 — Bandeja personal de revisión
 Cola de asignaciones por materia, consulta de la versión exacta (incluidas históricas), clasificación curricular, procedencia, previsualización con soluciones y rúbrica, decisión y observaciones mediante panel existente, actualización de cola. Rúbrica mostrada como JSON provisional; pendientes presentación visual, listas de control, comentarios estructurados y CI. CI 48886830606 superada.
+
+## D18.10.5 — Lista de comprobación pedagógica
+Migración 0029: checklist JSONB en cada decisión. Doce dimensiones, validación requiere todas conformes o no aplicables solo para rúbrica/media; el servidor exige rúbrica en abiertas y media en hotspot. Devolución admite comprobaciones parciales. Formulario e historial por versión. No equivale a evaluación oficial. Pendiente CI, pruebas específicas y validación multimedia ampliada. CI 48887181480 superada.
