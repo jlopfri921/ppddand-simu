@@ -247,3 +247,6 @@ Cuatro casos originales de Lengua, Matemáticas, Inglés y Francés. Aplicación
 
 ## D18.9.1 — Borradores persistentes del constructor
 Migración 0026 y API privada por gestor, guardado de documentos incompletos hasta 512 KiB, cuota 100, revisiones optimistas, recuperación y borrado. Finalización transaccional mediante validación CompositeModel y snapshot inmutable de versión inicial; no cambia convocatorias ni implica aprobación pedagógica. Pendientes CI, pruebas específicas, interfaz/autoguardado y creación de versiones sucesivas de un modelo existente. CI 48884179599 superada.
+
+## D18.9.2 — Autoguardado del constructor
+Activación explícita mediante creación de borrador, guardado manual y automático tras 1,5 s, revisión optimista, estado de guardado, aviso de salida y bloqueo ante errores para evitar sobrescritura. Materia fija mientras se edita. Pendientes recuperación desde listado, finalización por API de borrador, pruebas de navegador y CI. La copia independiente requiere confirmación y guardado manual.
