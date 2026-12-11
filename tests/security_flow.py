@@ -59,6 +59,15 @@ call(anonymous,"/api/teacher/convocations","POST",payload,401)
 cid=call(teacher,"/api/teacher/convocations","POST",payload,201)["id"]
 assert call(teacher,"/api/teacher/convocations")["convocations"][0]["id"]==cid
 call(teacher,f"/api/teacher/convocations/{cid}","PUT",{**payload,"duration_minutes":75})
+# Generate cards through the authenticated HTTPS client without logging secrets.
+req=urllib.request.Request(base+f"/api/teacher/convocations/{cid}/credentials",data=b'{"count":33}',method="POST",headers={"Content-Type":"application/json"})
+with teacher.open(req,timeout=15) as result:
+    assert result.headers.get_content_type()=="application/pdf"
+    assert result.read().startswith(b"%PDF")
+assert len(call(teacher,f"/api/teacher/convocations/{cid}/participants")["participants"])==33
+call(teacher,f"/api/teacher/convocations/{cid}/participants/1/distributed","PUT",{"distributed":True})
+call(teacher,f"/api/teacher/convocations/{cid}/credentials","POST",{"count":33},409)
+call(anonymous,f"/api/teacher/convocations/{cid}/participants",expected=401)
 call(teacher,f"/api/teacher/convocations/{cid}/cancel","POST",{})
 call(teacher,f"/api/teacher/convocations/{cid}","PUT",payload,404)
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})

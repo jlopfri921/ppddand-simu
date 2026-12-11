@@ -34,3 +34,6 @@ Migración 0006. API para crear, listar, editar y cancelar borradores propios de
 
 ## B1–B3 — Interfaz de convocatorias
 El gestor dispone de catálogo activo, formulario de alta/edición, listado propio y cancelación confirmada. La fecha se convierte desde la zona local del dispositivo a ISO y se muestra en hora peninsular. No se asignan todavía aplicadores ni modelos. Pendientes pruebas de interfaz en navegador, selección de modelo y credenciales.
+
+## B5–B7 — Preparación de credenciales
+Migración 0007. Asignación de aplicadores activos, acceso restringido por convocatoria, generación de hasta 33 credenciales aleatorias de 128 bits con hash SHA-256, PDF privado en memoria y control de reparto. Regeneración invalida claves anteriores y se bloquea mientras haya tarjetas marcadas como repartidas. Sin login de alumnado ni apertura de prueba todavía. Interfaz pendiente. No incluir PDFs de tarjetas en GitHub ni datos reales. 
