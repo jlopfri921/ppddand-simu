@@ -232,3 +232,6 @@ Espera compartida por convocatoria y posición, incluso entre audios/unidades; l
 
 ## D18.7.11 — Pruebas multimedia integrales
 Escenario HTTPS con dos unidades que comparten audio, exportación MP3/ZIP/PDF anticipada, control de roles, recursos visuales y ocultación de identificadores colectivos al alumno, escucha externa, bloqueo y pausa transversal, reproducción interna y restitución aislada por unidad. Pruebas registradas; CI pendiente. No prueba dispositivo físico ni navegador.
+
+## D18.8.1 — Ensayo docente de examen completo
+Vista navegable local desde selector de modelos, reloj orientativo, marcado para revisión, conservación de respuestas en memoria mientras se navega, recursos por unidad y muestras de audio docentes, finalización y reinicio sin convocatoria ni escrituras. No simula autorización real de escucha ni temporizador servidor. Pendientes CI y navegador. CI 48882997444 superada; integración multimedia pendiente.
