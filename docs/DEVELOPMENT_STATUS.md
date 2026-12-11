@@ -238,3 +238,6 @@ Vista navegable local desde selector de modelos, reloj orientativo, marcado para
 
 ## D18.8.2 — Experiencia de ensayo del alumnado
 Comprobación local de teclado, tono y legibilidad, indicadores de respuesta por pregunta, progreso y resumen previo a entrega con retorno a cada actividad. Sin persistencia ni resultados reales. CI 48883319905 de integración multimedia superada; nueva CI pendiente. Comprobación técnica orientativa, no certificación física ni prueba de navegador.
+
+## D18.8.3 — Entrenamiento del aplicador
+Cinco casos ficticios autocorregidos sobre desconexión, audio, bloqueo, reproducción externa y cierre temporal. Explicaciones y resultado local, accesible desde selector de modelos. Sin escrituras ni datos reales. Pendiente CI, acceso directo desde espacio del aplicador y laboratorio operativo de supervisión.

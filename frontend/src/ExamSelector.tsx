@@ -1,4 +1,5 @@
 import {useEffect,useState} from "react";
+import ApplicatorRehearsal from "./ApplicatorRehearsal";
 import ExamRehearsal,{type RehearsalModel} from "./ExamRehearsal";
 import {VisualView,type VisualStimulus} from "./UnitResources";
 import QuestionPreview,{type PreviewQuestion} from "./QuestionPreview";
@@ -12,10 +13,10 @@ async function api(path:string,method="GET",body?:unknown){
  const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Operación no disponible ("+r.status+")");return d;
 }
 export default function ExamSelector({cid,subjectId,current,onSaved}:{cid:number;subjectId:number;current:number|null;onSaved:()=>Promise<void>}){
- const [models,setModels]=useState<Model[]>([]),[selected,setSelected]=useState(current??0),[preview,setPreview]=useState<Preview|null>(null),[solutions,setSolutions]=useState(false),[rehearsal,setRehearsal]=useState(false),[busy,setBusy]=useState(false),[loaded,setLoaded]=useState(false),[message,setMessage]=useState("");
+ const [models,setModels]=useState<Model[]>([]),[selected,setSelected]=useState(current??0),[preview,setPreview]=useState<Preview|null>(null),[solutions,setSolutions]=useState(false),[rehearsal,setRehearsal]=useState(false),[applicatorTraining,setApplicatorTraining]=useState(false),[busy,setBusy]=useState(false),[loaded,setLoaded]=useState(false),[message,setMessage]=useState("");
  useEffect(()=>{let active=true;setLoaded(false);setPreview(null);setRehearsal(false);setSelected(current??0);api("exam-models?subject_id="+subjectId).then(d=>{if(active){setModels(d.models);setLoaded(true)}}).catch(e=>{if(active)setMessage(e.message)});return()=>{active=false}},[cid,subjectId,current]);
  async function act(fn:()=>Promise<void>){setBusy(true);setMessage("");try{await fn()}catch(e){setMessage(e instanceof Error?e.message:"Error inesperado")}finally{setBusy(false)}}
- return <div><h4>Modelo de prueba</h4><p role="status">{message}</p><p>Los modelos iniciales son originales de demostración, no oficiales ni validados pedagógicamente.</p>
+ return <div><h4>Modelo de prueba</h4><p role="status">{message}</p><button type="button" onClick={()=>setApplicatorTraining(v=>!v)}>{applicatorTraining?"Cerrar entrenamiento":"Entrenar aplicación"}</button>{applicatorTraining&&<ApplicatorRehearsal/>}<p>Los modelos iniciales son originales de demostración, no oficiales ni validados pedagógicamente.</p>
  {!loaded?<p>Consultando modelos…</p>:<><label>Modelo y versión<select disabled={busy} value={selected} onChange={e=>{setSelected(Number(e.target.value));setPreview(null);setRehearsal(false);setSolutions(false)}}><option value={0}>Seleccione un modelo</option>{models.map(m=><option key={m.version_id} value={m.version_id}>{m.code} · {m.title} · v{m.version} · {m.question_count} preguntas</option>)}</select></label>
  {!models.length&&<p>No hay modelos de esta materia.</p>}
  <button disabled={busy||!selected} onClick={()=>void act(async()=>{setPreview(await api("exam-models/versions/"+selected));setSolutions(false)})}>Previsualizar</button> <button disabled={busy||!selected||selected===current} onClick={()=>void act(async()=>{await api("convocations/"+cid+"/exam-version","PUT",{exam_version_id:selected});await onSaved();setMessage("Versión vinculada a la convocatoria")})}>Vincular versión</button>
