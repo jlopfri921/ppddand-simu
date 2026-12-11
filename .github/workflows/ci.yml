@@ -48,6 +48,11 @@ jobs:
         run: |
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/admin/teachers)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"code":"invalid-code-000000000000000000000000","password":"ci-test-password-2026"}' http://127.0.0.1:8080/api/teacher/activate)" = 400
+      - name: Check teacher access guards
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/teacher/me)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/teacher/spaces/manager)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"idea_id":"missing","password":"invalid"}' http://127.0.0.1:8080/api/teacher/login)" = 401
       - name: Logs
         if: always()
         run: docker compose logs

@@ -19,3 +19,6 @@ Panel visual con login, aviso de instalación por consola, edición de centro, c
 
 ## A9 — Registro docente (backend inicial)
 Migración 0004. Alta protegida, roles, activación por código aleatorio de un uso válido 24 horas, contraseña independiente Argon2id, reemisión previa a activación, deshabilitación y revocación de sesiones. No se integra IdEA. Pendientes: login docente, aplicación efectiva de roles a módulos, interfaz, SMTP opcional, pruebas positivas y HTTPS. No usar datos reales aún.
+
+## A9 — Acceso docente
+Migración 0005, login, sesiones de dos horas, revocación, protección de espacios por roles, pantalla de activación e identificación. Los espacios aún son marcadores sin operaciones funcionales. Limitación global de intentos provisional (riesgo de bloqueo colectivo); pendiente limitar por cuenta y origen, pruebas positivas, panel de altas, HTTPS y validación de seguridad.
