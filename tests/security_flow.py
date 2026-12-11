@@ -148,6 +148,9 @@ call(corrector,"/api/teacher/activate","POST",{"code":cor["activation_code"],"pa
 call(corrector,"/api/teacher/login","POST",{"idea_id":"ci_corrector","password":cor_pw})
 call(corrector,f"/api/teacher/convocations/{cid}/correction",expected=404)
 call(teacher,f"/api/teacher/convocations/{cid}/correctors","PUT",{"teacher_ids":[cor["id"]]})
+assert call(teacher,f"/api/teacher/convocations/{cid}/correctors")["teacher_ids"]==[cor["id"]]
+call(corrector,f"/api/teacher/convocations/{cid}/correctors",expected=403)
+assert call(corrector,"/api/teacher/spaces/corrector")["available"]
 call(applicator,f"/api/teacher/convocations/{cid}/correction",expected=403)
 assert call(corrector,"/api/teacher/correction/convocations")["convocations"][0]["id"]==cid
 call(corrector,f"/api/teacher/convocations/{cid}/correction/run","POST",{})

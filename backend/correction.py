@@ -26,6 +26,13 @@ def correctors(user=Depends(manager)):
     with psycopg.connect(row_factory=dict_row) as conn:
         return {"teachers":conn.execute("SELECT id,idea_id FROM teachers WHERE enabled AND password_hash IS NOT NULL AND 'corrector'=ANY(roles) ORDER BY idea_id").fetchall()}
 
+@router.get("/convocations/{cid}/correctors")
+def assigned_correctors(cid:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        access(conn,cid,user,True)
+        return {"teacher_ids":[r[0] for r in conn.execute("SELECT teacher_id FROM convocation_correctors WHERE convocation_id=%s ORDER BY teacher_id",(cid,)).fetchall()]}
+
 @router.put("/convocations/{cid}/correctors")
 def assign(cid:int,body:Assignment,user=Depends(manager)):
     with psycopg.connect() as conn:

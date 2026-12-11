@@ -64,3 +64,6 @@ CI 48860490499 falló en el primer login positivo del alumnado: Starlette exige 
 
 ## D1–D3 — Corrección automática inicial
 Migración 0012: asignación de correctores, ejecución idempotente sobre convocatoria cerrada y versión vinculada, puntuación de selección única, omisiones diferenciadas de errores y ausencias sin nota. Ítems no soportados quedan pendientes sin puntuación. Persistencia por ítem y auditoría. API protegida para gestor propietario y corrector asignado; CI amplía pruebas de puntuación y aislamiento. Pendientes: interfaz, corrección manual, rúbricas, puntuación parcial real, consolidación y eliminación de datos individuales tras generar agregados. No usar para calificación oficial.
+
+## D8–D9 — Escritorio de corrección
+Interfaz de asignación de correctores activos, consulta de asignaciones existentes, escritorio de convocatorias cerradas, ejecución confirmada, filtros de resultados y detalle de puntuaciones por ítem. Gestor propietario y corrector asignado; permisos en servidor. Pendientes CI y navegador, rúbricas, manual y agregación con purga.
