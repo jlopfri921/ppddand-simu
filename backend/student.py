@@ -106,6 +106,11 @@ def exam(request:Request,response:Response):
                 public["stimulus_text"]=source.get("stimulus_text","")
         units=[{"id":u["id"],"title":u["title"],"stimulus":{"type":"text","text":u["stimulus"]["text"],**{k:u["stimulus"].get(k,[]) for k in ("images","geometries","expressions","charts","tables")}},"question_ids":u["question_ids"]} for u in content.get("units",[])]
 
+        for public,source in zip(units,content.get("units",[])):
+            lp=source.get("listening")
+            if lp:
+                public["listening"]={k:lp[k] for k in ("mode","repetitions","reading_seconds","pause_seconds")}
+                if lp["mode"]=="individual":public["listening"]["media_ids"]=lp["media_ids"]
         policy=content.get("evaluation",{})
         timer={"show_timer":policy.get("show_timer",True),"show_progress":policy.get("show_progress",True),"warning_minutes":policy.get("warning_minutes",[10,5,1])}
         listening=content.get("listening")
@@ -210,3 +215,22 @@ def stimulus_image(mid:int,request:Request):
         row=conn.execute("SELECT mime_type,payload FROM bank_media WHERE id=%s AND mime_type IN ('image/png','image/jpeg')",(mid,)).fetchone()
         if not row:raise HTTPException(404,"Imagen no disponible")
     return Response(content=bytes(row[1]),media_type=row[0],headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":"inline"})
+
+def unit_listening_policy(content,uid,mode):
+    policy=next((u.get("listening") for u in content.get("units",[]) if u["id"]==uid),None)
+    if not policy or policy["mode"]!=mode:raise HTTPException(404,"Audio de unidad no disponible")
+    return policy
+
+@router.get("/units/{uid}/listening/status")
+def unit_audio_status(uid:str,request:Request):
+    with psycopg.connect() as conn:
+        cid,pos,submitted,content=active_attempt(conn,request)
+        if submitted:raise HTTPException(404,"Audio no disponible")
+        return scope_state(conn,cid,pos,unit_listening_policy(content,uid,"individual"),uid)
+
+@router.post("/units/{uid}/listening/{mid}/content")
+def unit_audio_content(uid:str,mid:int,request:Request):
+    with psycopg.connect() as conn:
+        cid,pos,submitted,content=active_attempt(conn,request)
+        if submitted:raise HTTPException(404,"Audio no disponible")
+        return authorize_play(conn,cid,pos,mid,unit_listening_policy(content,uid,"individual"),unit_id=uid)

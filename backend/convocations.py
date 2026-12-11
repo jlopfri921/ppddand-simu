@@ -296,3 +296,20 @@ def recover_listening(cid:int,body:ListeningRecovery,user=Depends(reader)):
         conn.execute("UPDATE application_incidents SET resolved_at=clock_timestamp() WHERE id=%s",(body.incident_id,))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"listening_recovered:{cid}:play:{body.play_id}:incident:{body.incident_id}:teacher:{user['id']}",))
     return {"ok":True}
+
+def collective_unit_policy(conn,cid,uid,user):
+    if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Prueba cerrada")
+    row=conn.execute("SELECT v.content FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id WHERE c.id=%s AND c.opened_at+c.duration_minutes*interval '1 minute'>clock_timestamp()",(cid,)).fetchone()
+    policy=next((u.get("listening") for u in row[0].get("units",[]) if u["id"]==uid),None) if row else None
+    if not policy or policy["mode"]!="collective":raise HTTPException(404,"Audio de unidad no disponible")
+    return policy
+
+@router.get("/{cid}/units/{uid}/listening/status")
+def collective_unit_status(cid:int,uid:str,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        return scope_state(conn,cid,0,collective_unit_policy(conn,cid,uid,user),uid)
+
+@router.post("/{cid}/units/{uid}/listening/{mid}/content")
+def collective_unit_audio(cid:int,uid:str,mid:int,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        return authorize_play(conn,cid,0,mid,collective_unit_policy(conn,cid,uid,user),user["id"],uid)

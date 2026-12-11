@@ -178,6 +178,7 @@ def create_open_model(body:OpenModel,user=Depends(manager)):
 
 # D18: immutable composition of existing question versions into ordered units.
 class UnitInput(BaseModel):
+    listening:ListeningPolicy|None=None
     geometries:list[Geometry]=Field(default_factory=list,max_length=10)
     expressions:list[MathExpression]=Field(default_factory=list,max_length=20)
     charts:list[DataChart]=Field(default_factory=list,max_length=5)
@@ -207,6 +208,7 @@ class CompositeModel(BaseModel):
     evaluation:EvaluationPolicy=Field(default_factory=EvaluationPolicy)
     @model_validator(mode="after")
     def unique_questions(self):
+        if self.evaluation.mode=="faithful" and any(u.listening and u.listening.mode!="collective" for u in self.units):raise ValueError("El perfil fiel requiere escucha colectiva")
         weights=[u.weight for u in self.units]
         if any(w is not None for w in weights) and (any(w is None for w in weights) or sum(w for w in weights if w is not None)!=100):
             raise ValueError("Los pesos de todas las unidades deben sumar 100")
@@ -227,6 +229,10 @@ def compose_units(conn,body):
             if not row:raise HTTPException(422,"Estímulo de unidad incompatible")
             common=row[0]["text"]
         unit={"id":uid,"title":u.title,"stimulus_version_id":u.stimulus_version_id,"stimulus":{"type":"text","text":common or ""},"question_ids":[]}
+        if u.listening:
+            count=conn.execute("SELECT count(*) FROM bank_media WHERE subject_id=%s AND mime_type IN ('audio/wav','audio/mpeg','audio/ogg') AND id=ANY(%s)",(body.subject_id,u.listening.media_ids)).fetchone()[0]
+            if count!=len(u.listening.media_ids):raise HTTPException(422,"Audios de unidad incompatibles")
+            unit["listening"]=u.listening.model_dump(mode="json")
         images=[]
         for mid in u.image_ids:
             img=conn.execute("SELECT id,description FROM bank_media WHERE id=%s AND subject_id=%s AND mime_type IN ('image/png','image/jpeg')",(mid,body.subject_id)).fetchone()

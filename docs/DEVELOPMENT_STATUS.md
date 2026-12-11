@@ -205,3 +205,6 @@ CI 48878918369 satisfactoria: resuelto empaquetado numérico y comprobaciones de
 
 ## D18.7.1 — Recursos visuales por unidad
 CI integral objetiva 48879222949 superada. Unidades compuestas admiten imágenes locales de materia, tablas, gráficos, geometrías y expresiones con límites existentes. Snapshot y entrega al alumno, autorización de imágenes por examen y editor reutilizado. Pendientes CI y pruebas específicas. Audio por unidad queda separado por requerir ámbito de reproducción propio.
+
+## D18.7.2 — Audio por unidad: servidor
+Migración 0024 añade ámbito unit_id a reproducciones (vacío para modelos históricos). Política inmutable por unidad, restricción colectiva fiel, validación de medios de materia, rutas específicas individual/colectiva y contador por unidad; alumno visualiza reproductor correspondiente. Pendientes selector docente, panel colectivo, pruebas de aislamiento y temporización de lectura desde apertura global (no inicio de unidad). CI pendiente.
