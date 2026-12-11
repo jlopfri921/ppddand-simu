@@ -30,6 +30,11 @@ jobs:
             sleep 2
           done
           curl -fsS http://127.0.0.1:8080/api/catalog/subjects | python -c 'import json,sys; assert len(json.load(sys.stdin)["subjects"])==4'
+      - name: Check admin locked by default
+        run: |
+          curl -fsS http://127.0.0.1:8080/api/admin/status | python -c 'import json,sys; assert not json.load(sys.stdin)["configured"]'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin"}' http://127.0.0.1:8080/api/admin/login)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/admin/me)" = 401
       - name: Logs
         if: always()
         run: docker compose logs

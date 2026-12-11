@@ -36,3 +36,6 @@ def subjects():
                 return {"subjects":[{"code":c,"name":n,"language":l} for c,n,l in cur.fetchall()]}
     except psycopg.Error:
         raise HTTPException(status_code=503, detail="Catálogo no disponible")
+
+from security import router as admin_router
+app.include_router(admin_router)

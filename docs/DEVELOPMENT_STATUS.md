@@ -7,3 +7,6 @@ Migraciones Alembic, configuración institucional, bootstrap admin restringido, 
 
 ## A2 — Persistencia
 Migración 0001: institución, cursos académicos, materias/idiomas y grupos de hasta 33 plazas. Catálogo precargado LEN/MAT/ENG/FRA. Sin datos reales ni endpoints públicos de escritura. La administración editable queda bloqueada hasta implementar autenticación y bootstrap seguro. CI pendiente de validación.
+
+## A4–A6 — Seguridad inicial
+Migración 0002, Argon2id, sesiones de dos horas con cookies Secure/HttpOnly/SameSite Strict, limitación global de intentos y revocación al salir. El bootstrap es exclusivamente por consola del servidor (`docker compose exec backend python bootstrap.py`): admin/admin no es una credencial web. La contraseña nueva se guarda como hash. **La cuenta permanece deshabilitada hasta completar la recuperación y el asistente.** No ejecutar el bootstrap todavía en una instalación definitiva. HTTPS y pruebas de seguridad pendientes. No se habilitan escrituras institucionales.
