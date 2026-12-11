@@ -329,3 +329,37 @@ def audio_scripts(response:Response,user=Depends(manager)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
         return {"scripts":conn.execute("SELECT id,subject_id,content,created_at FROM ai_audio_scripts WHERE owner_id=%s ORDER BY id DESC LIMIT 100",(user["id"],)).fetchall()}
+
+class BatchPlan(BaseModel):
+    title:str=Field(min_length=1,max_length=160)
+    items:list[GenerateQuestion]=Field(min_length=1,max_length=50)
+    @model_validator(mode="after")
+    def consistent(self):
+        if not self.title.strip() or len({(i.subject_id,i.model,i.expected_template_version) for i in self.items})!=1:raise ValueError("Un lote debe compartir materia, modelo y versión de plantilla")
+        if len({(i.topic.strip().casefold(),i.kind,i.difficulty,i.competency,i.criterion,i.content_area) for i in self.items})!=len(self.items):raise ValueError("Entradas de generación duplicadas")
+        return self
+@router.post("/batches",status_code=201)
+def create_batch(body:BatchPlan,user=Depends(manager)):
+    first=body.items[0]
+    with psycopg.connect() as conn:
+        template=template_for(conn,first.subject_id)
+        if template["version"]!=first.expected_template_version:raise HTTPException(409,"La plantilla ha cambiado")
+        config=configuration()
+        if not config or first.model not in config["models"]:raise HTTPException(422,"Modelo no autorizado o IA desactivada")
+        bid=conn.execute("INSERT INTO ai_batches(owner_id,subject_id,plan) VALUES (%s,%s,%s) RETURNING id",(user["id"],first.subject_id,Jsonb({"title":body.title.strip(),"model":first.model,"template_version":first.expected_template_version,"profile":template["profile"]}))).fetchone()[0]
+        for position,item in enumerate(body.items,1):
+            conn.execute("INSERT INTO ai_batch_items(batch_id,position,request) VALUES (%s,%s,%s)",(bid,position,Jsonb(item.model_dump(mode="json"))))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"ai_batch_created:{bid}:teacher:{user['id']}",))
+    return {"id":bid,"total":len(body.items)}
+@router.get("/batches")
+def list_batches(response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return {"batches":conn.execute("""SELECT b.id,b.subject_id,b.plan,b.created_at, count(i.id) AS total,count(i.id) FILTER (WHERE i.status='done') AS done,count(i.id) FILTER (WHERE i.status='failed') AS failed,count(i.id) FILTER (WHERE i.status='running') AS running FROM ai_batches b JOIN ai_batch_items i ON i.batch_id=b.id WHERE b.owner_id=%s GROUP BY b.id ORDER BY b.id DESC LIMIT 100""",(user["id"],)).fetchall()}
+@router.get("/batches/{bid}")
+def get_batch(bid:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        batch=conn.execute("SELECT id,subject_id,plan,created_at FROM ai_batches WHERE id=%s AND owner_id=%s",(bid,user["id"])).fetchone()
+        if not batch:raise HTTPException(404,"Lote propio no disponible")
+        return {**batch,"items":conn.execute("SELECT id,position,request,status,attempts,question_id,error FROM ai_batch_items WHERE batch_id=%s ORDER BY position",(bid,)).fetchall()}

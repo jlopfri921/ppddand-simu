@@ -325,3 +325,6 @@ Migración 0033 y generación de guiones privados como borradores, diálogos/nar
 
 ## D18.11.7b — Interfaz de guiones
 Formulario y biblioteca personal de guiones en recursos multimedia, exportación TXT/JSON con turnos y ambiente. Pendientes edición versionada, síntesis externa, CI y navegador.
+
+## D18.11.8a — Planificación persistente de lotes IA
+Migración 0034, creación de planes privados de 1–50 actividades, validación de materia/modelo/plantilla comunes, rechazo de entradas idénticas, consulta de progreso y detalle por actividad. La creación del plan no ejecuta inferencia. Pendientes ejecución individual recuperable y transaccional, deduplicación del contenido, interfaz y pruebas. No se generan preguntas automáticamente al crear lotes.
