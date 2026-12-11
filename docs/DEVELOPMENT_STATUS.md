@@ -226,3 +226,6 @@ Opción application=true del ZIP autorizado: MP3 ordenados y PDF de instruccione
 
 ## D18.7.9 — Escucha externa declarada
 Migración 0025, inicio/finalización por aplicador autorizado, contador común, una escucha externa pendiente por convocatoria, bloqueo de nuevos inicios colectivos mientras esté pendiente, auditoría y finalización previa a restitución. No verifica el dispositivo físico. Pendientes CI y pruebas; la pausa se conserva desde autorización original, pendiente ajuste desde finalización real.
+
+## D18.7.10 — Consolidación de pausas y auditoría
+Espera compartida por convocatoria y posición, incluso entre audios/unidades; la finalización externa conserva el límite original y añade como mínimo la pausa desde el final declarado. Auditoría de autorizaciones internas. Pendientes CI y pruebas específicas. Lectura previa sigue referida a la apertura general.

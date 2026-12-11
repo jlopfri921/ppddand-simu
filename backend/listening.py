@@ -6,10 +6,11 @@ from fastapi import HTTPException,Response
 def scope_state(conn,cid,pos,policy,unit_id=""):
     opened,now=conn.execute("SELECT opened_at,clock_timestamp() FROM convocations WHERE id=%s",(cid,)).fetchone()
     initial=opened+timedelta(seconds=policy["reading_seconds"])
+    shared=conn.execute("SELECT max(next_allowed_at) FROM listening_plays WHERE convocation_id=%s AND position=%s",(cid,pos)).fetchone()[0]
     result=[]
     for mid in policy["media_ids"]:
         count,last=conn.execute("SELECT count(*) FILTER (WHERE r.play_id IS NULL),max(p.next_allowed_at) FROM listening_plays p LEFT JOIN listening_recoveries r ON r.play_id=p.id WHERE p.convocation_id=%s AND p.position=%s AND p.media_id=%s AND p.unit_id=%s",(cid,pos,mid,unit_id)).fetchone()
-        result.append({"media_id":mid,"used":count,"remaining":max(0,policy["repetitions"]-count),"wait_seconds":max(0,__import__("math").ceil((max(initial,last or initial)-now).total_seconds()))})
+        result.append({"media_id":mid,"used":count,"remaining":max(0,policy["repetitions"]-count),"wait_seconds":max(0,__import__("math").ceil((max(initial,last or initial,shared or initial)-now).total_seconds()))})
     pending=conn.execute("SELECT id,unit_id,media_id FROM listening_plays WHERE convocation_id=%s AND external AND finished_at IS NULL",(cid,)).fetchone() if pos==0 else None
     return {"items":result,**({"external_pending":{"id":pending[0],"unit_id":pending[1],"media_id":pending[2]}} if pending else {})}
 
@@ -30,4 +31,5 @@ def authorize_play(conn,cid,pos,mid,policy,teacher_id=None,unit_id="",external=F
     if external:
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"external_listening_started:{cid}:{play_id}:teacher:{teacher_id}",))
         return {"play_id":play_id,"ok":True}
+    conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"listening_authorized:{cid}:position:{pos}:unit:{unit_id}:play:{play_id}",))
     return Response(content=payload,media_type=row[1],headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":"inline"})

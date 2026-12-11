@@ -450,7 +450,12 @@ def start_external_unit(cid:int,uid:str,mid:int,user=Depends(reader)):
 def finish_external(cid:int,play_id:int,user=Depends(reader)):
     with psycopg.connect() as conn:
         supervision_access(conn,cid,user)
-        row=conn.execute("UPDATE listening_plays SET finished_at=clock_timestamp(),next_allowed_at=GREATEST(next_allowed_at,clock_timestamp()) WHERE id=%s AND convocation_id=%s AND external AND finished_at IS NULL RETURNING id",(play_id,cid)).fetchone()
+        pending=conn.execute("SELECT p.unit_id,v.content FROM listening_plays p JOIN convocations c ON c.id=p.convocation_id JOIN exam_versions v ON v.id=c.exam_version_id WHERE p.id=%s AND p.convocation_id=%s AND p.external AND p.finished_at IS NULL",(play_id,cid)).fetchone()
+        if not pending:raise HTTPException(404,"Escucha externa pendiente no disponible")
+        uid,content=pending
+        policy=next((u.get("listening") for u in content.get("units",[]) if u["id"]==uid),None) if uid else content.get("listening")
+        if not policy:raise HTTPException(409,"Política de escucha no disponible")
+        row=conn.execute("UPDATE listening_plays SET finished_at=clock_timestamp(),next_allowed_at=GREATEST(next_allowed_at,clock_timestamp()+%s*interval '1 second') WHERE id=%s AND convocation_id=%s AND external AND finished_at IS NULL RETURNING id",(policy["pause_seconds"],play_id,cid)).fetchone()
         if not row:raise HTTPException(404,"Escucha externa pendiente no disponible")
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"external_listening_finished:{cid}:{play_id}:teacher:{user['id']}",))
     return {"ok":True}
