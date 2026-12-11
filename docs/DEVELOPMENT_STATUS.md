@@ -250,3 +250,6 @@ Migración 0026 y API privada por gestor, guardado de documentos incompletos has
 
 ## D18.9.2 — Autoguardado del constructor
 Activación explícita mediante creación de borrador, guardado manual y automático tras 1,5 s, revisión optimista, estado de guardado, aviso de salida y bloqueo ante errores para evitar sobrescritura. Materia fija mientras se edita. Pendientes recuperación desde listado, finalización por API de borrador, pruebas de navegador y CI. La copia independiente requiere confirmación y guardado manual.
+
+## D18.9.3 — Recuperación de borradores
+Listado privado con fecha, materia y revisión; restauración de estructura, identificadores de versiones, audios, recursos, pesos y puntuaciones; eliminación con revisión y confirmación, excepto borrador activo. Recuperación desde servidor y aviso de descarte. Pendiente hidratación de metadatos de versiones fuera de la página del banco, normalización estable del snapshot y pruebas. CI 48885175078 superada.
