@@ -244,3 +244,6 @@ Cinco casos ficticios autocorregidos sobre desconexión, audio, bloqueo, reprodu
 
 ## D18.8.4 — Entrenamiento del corrector
 Cuatro casos originales de Lengua, Matemáticas, Inglés y Francés. Aplicación de rúbricas por criterio, comparación con referencia ilustrativa, retroalimentación y coincidencia de niveles. Estado local sin escrituras. Acceso desde selector de modelos; pendiente acceso directo desde espacio corrector, casos editables y CI/navegador. CI 48883767116 superada.
+
+## D18.9.1 — Borradores persistentes del constructor
+Migración 0026 y API privada por gestor, guardado de documentos incompletos hasta 512 KiB, cuota 100, revisiones optimistas, recuperación y borrado. Finalización transaccional mediante validación CompositeModel y snapshot inmutable de versión inicial; no cambia convocatorias ni implica aprobación pedagógica. Pendientes CI, pruebas específicas, interfaz/autoguardado y creación de versiones sucesivas de un modelo existente. CI 48884179599 superada.

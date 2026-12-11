@@ -276,3 +276,77 @@ def create_composite(body:CompositeModel,user=Depends(manager)):
         vid=conn.execute("INSERT INTO exam_versions(model_id,version,content) VALUES (%s,1,%s) RETURNING id",(model[0],Jsonb(content))).fetchone()[0]
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"composite_model_created:{model[0]}:teacher:{user['id']}",))
     return {"id":model[0],"version_id":vid,"unit_count":len(content["units"]),"question_count":len(content["questions"])}
+
+# Incomplete working documents are deliberately separate from immutable exam versions.
+class WorkingDraft(BaseModel):
+    subject_id:int=Field(gt=0)
+    title:str=Field(default="Sin título",max_length=160)
+    payload:dict
+    expected_revision:int|None=Field(default=None,ge=1)
+    @model_validator(mode="after")
+    def bounded(self):
+        import json
+        if len(json.dumps(self.payload,ensure_ascii=False).encode("utf-8"))>512*1024:raise ValueError("Borrador demasiado grande")
+        return self
+
+@router.get("/exam-drafts")
+def list_working_drafts(response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return {"drafts":conn.execute("SELECT id,subject_id,title,revision,updated_at FROM exam_drafts WHERE owner_id=%s ORDER BY updated_at DESC LIMIT 100",(user["id"],)).fetchall()}
+
+@router.post("/exam-drafts",status_code=201)
+def create_working_draft(body:WorkingDraft,user=Depends(manager)):
+    if body.expected_revision is not None:raise HTTPException(422,"No indique revisión al crear")
+    with psycopg.connect() as conn:
+        if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
+        # Serialize per owner to enforce storage quota even for concurrent requests.
+        conn.execute("SELECT id FROM teachers WHERE id=%s FOR UPDATE",(user["id"],))
+        if conn.execute("SELECT count(*) FROM exam_drafts WHERE owner_id=%s",(user["id"],)).fetchone()[0]>=100:raise HTTPException(409,"Límite de 100 borradores")
+        did=conn.execute("INSERT INTO exam_drafts(owner_id,subject_id,title,payload) VALUES (%s,%s,%s,%s) RETURNING id",(user["id"],body.subject_id,body.title.strip() or "Sin título",Jsonb(body.payload))).fetchone()[0]
+    return {"id":did,"revision":1}
+
+@router.get("/exam-drafts/{did}")
+def read_working_draft(did:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        row=conn.execute("SELECT id,subject_id,title,payload,revision,updated_at FROM exam_drafts WHERE id=%s AND owner_id=%s",(did,user["id"])).fetchone()
+        if not row:raise HTTPException(404,"Borrador no disponible")
+        return row
+
+@router.put("/exam-drafts/{did}")
+def update_working_draft(did:int,body:WorkingDraft,user=Depends(manager)):
+    if body.expected_revision is None:raise HTTPException(422,"Revisión requerida")
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT revision,subject_id FROM exam_drafts WHERE id=%s AND owner_id=%s FOR UPDATE",(did,user["id"])).fetchone()
+        if not row:raise HTTPException(404,"Borrador no disponible")
+        if row[0]!=body.expected_revision:raise HTTPException(409,"El borrador ha cambiado; recargue antes de editar")
+        if row[1]!=body.subject_id:raise HTTPException(422,"La materia del borrador es fija")
+        rev=conn.execute("UPDATE exam_drafts SET title=%s,payload=%s,revision=revision+1,updated_at=clock_timestamp() WHERE id=%s RETURNING revision",(body.title.strip() or "Sin título",Jsonb(body.payload),did)).fetchone()[0]
+    return {"id":did,"revision":rev}
+
+@router.delete("/exam-drafts/{did}")
+def delete_working_draft(did:int,expected_revision:int,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT revision FROM exam_drafts WHERE id=%s AND owner_id=%s FOR UPDATE",(did,user["id"])).fetchone()
+        if not row:raise HTTPException(404,"Borrador no disponible")
+        if row[0]!=expected_revision:raise HTTPException(409,"El borrador ha cambiado")
+        conn.execute("DELETE FROM exam_drafts WHERE id=%s",(did,))
+    return {"ok":True}
+
+@router.post("/exam-drafts/{did}/publish",status_code=201)
+def finalize_working_draft(did:int,expected_revision:int,user=Depends(manager)):
+    from pydantic import ValidationError
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT revision,subject_id,payload FROM exam_drafts WHERE id=%s AND owner_id=%s FOR UPDATE",(did,user["id"])).fetchone()
+        if not row:raise HTTPException(404,"Borrador no disponible")
+        if row[0]!=expected_revision:raise HTTPException(409,"El borrador ha cambiado")
+        try:body=CompositeModel.model_validate(row[2])
+        except ValidationError:raise HTTPException(422,"Complete y valide todos los campos antes de crear el modelo")
+        if body.subject_id!=row[1] or not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia incompatible")
+        content=compose_units(conn,body)
+        model=conn.execute("INSERT INTO exam_models(subject_id,code,title) VALUES (%s,%s,%s) ON CONFLICT(code) DO NOTHING RETURNING id",(body.subject_id,body.code,body.title)).fetchone()
+        if not model:raise HTTPException(409,"Código de modelo existente")
+        vid=conn.execute("INSERT INTO exam_versions(model_id,version,content) VALUES (%s,1,%s) RETURNING id",(model[0],Jsonb(content))).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"exam_draft_finalized:{did}:version:{vid}:teacher:{user['id']}",))
+    return {"id":model[0],"version_id":vid}
