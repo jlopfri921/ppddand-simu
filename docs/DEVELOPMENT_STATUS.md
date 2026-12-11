@@ -280,3 +280,6 @@ Migración 0029: checklist JSONB en cada decisión. Doce dimensiones, validació
 
 ## D18.10.6 — Revisión lingüística y multimedia
 Migración 0030, evaluación humana independiente por recurso inmutable, once comprobaciones de audio y seis de imagen, historial, bloqueo optimista y justificación. Panel en biblioteca multimedia junto a reproducción y transcripción. No genera audios ni certifica automáticamente el idioma; pendiente CI, pruebas y exigencia de recursos validados para publicación interna. CI 48887437907 superada.
+
+## D18.10.7a — Publicación interna por versión
+Migración 0031 y API de diagnóstico y decisiones auditadas. Requiere validación vigente de preguntas del banco y medios asociados para aprobar/publicar; decisión independiente del solicitante. No modifica snapshots ni convocatorias. Pendientes interfaz, filtro de catálogo publicado, comprobación de autoría del modelo (distinción solicitante/autor), bloqueo coordinado de cambios en dependencias y pruebas específicas. Los modelos técnicos permanecen disponibles para ensayos.

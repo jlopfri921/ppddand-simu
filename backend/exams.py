@@ -378,3 +378,56 @@ def model_history(model_id:int,response:Response,user=Depends(manager)):
         if not model:raise HTTPException(404,"Modelo inexistente")
         versions=conn.execute("SELECT id AS version_id,version,content->>'review_status' AS review_status,jsonb_array_length(content->'questions') AS question_count FROM exam_versions WHERE model_id=%s ORDER BY version DESC",(model_id,)).fetchall()
     return {"model":model,"versions":versions}
+
+def publication_blockers(conn,content):
+    blockers=[]
+    questions=content.get("questions",[])
+    if not questions:blockers.append("Examen sin preguntas")
+    mids=set()
+    for q in questions:
+        vid=q.get("bank_question_version_id")
+        row=conn.execute("SELECT review_status FROM bank_question_versions WHERE id=%s",(vid,)).fetchone() if vid else None
+        if not row or row[0]!="validated":blockers.append("Pregunta "+str(q.get("id","?"))+" sin validación vigente")
+        if q.get("image_id"):mids.add(q["image_id"])
+    for scope in [content,*content.get("units",[])]:
+        mids.update(i["id"] for i in scope.get("stimulus",{}).get("images",[]))
+        mids.update((scope.get("listening") or {}).get("media_ids",[]))
+    for mid in sorted(mids):
+        row=conn.execute("SELECT decision FROM media_reviews WHERE media_id=%s ORDER BY id DESC LIMIT 1",(mid,)).fetchone()
+        if not row or row[0]!="validated":blockers.append("Recurso "+str(mid)+" sin validación vigente")
+    return blockers
+
+class PublicationDecision(BaseModel):
+    expected_event_id:int|None=Field(default=None,gt=0)
+    status:Literal["in_review","approved","published","returned","archived"]
+    note:str=Field(min_length=1,max_length=4000)
+
+@router.get("/exam-models/versions/{vid}/publication")
+def publication_status(vid:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(vid,)).fetchone()
+        if not row:raise HTTPException(404,"Versión inexistente")
+        blockers=publication_blockers(conn,row[0])
+        events=conn.execute("SELECT id,actor_id,status,note,created_at FROM exam_publication_events WHERE version_id=%s ORDER BY id DESC LIMIT 100",(vid,)).fetchall()
+    return {"status":events[0][2] if events else "technical_only","blockers":blockers,"events":[dict(zip(("id","actor_id","status","note","created_at"),e)) for e in events],"user_id":user["id"]}
+
+@router.post("/exam-models/versions/{vid}/publication",status_code=201)
+def publication_decision(vid:int,body:PublicationDecision,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT content FROM exam_versions WHERE id=%s FOR UPDATE",(vid,)).fetchone()
+        if not row:raise HTTPException(404,"Versión inexistente")
+        latest=conn.execute("SELECT id,actor_id,status FROM exam_publication_events WHERE version_id=%s ORDER BY id DESC LIMIT 1",(vid,)).fetchone()
+        if (latest[0] if latest else None)!=body.expected_event_id:raise HTTPException(409,"La decisión ha cambiado")
+        old=latest[2] if latest else "technical_only"
+        new=body.status
+        allowed={"technical_only":{"in_review"},"returned":{"in_review","archived"},"in_review":{"approved","returned"},"approved":{"published","returned","archived"},"published":{"archived"},"archived":set()}
+        if new not in allowed[old]:raise HTTPException(409,"Transición no permitida")
+        if new in ("approved","returned") and old=="in_review" and latest[1]==user["id"]:raise HTTPException(403,"La decisión requiere un gestor distinto del solicitante")
+        if not body.note.strip():raise HTTPException(422,"Justificación obligatoria")
+        if new in ("approved","published"):
+            blockers=publication_blockers(conn,row[0])
+            if blockers:raise HTTPException(422,{"message":"Existen contenidos sin validar","blockers":blockers})
+        eid=conn.execute("INSERT INTO exam_publication_events(version_id,actor_id,status,note) VALUES (%s,%s,%s,%s) RETURNING id",(vid,user["id"],new,body.note.strip())).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"exam_publication:{vid}:{old}:{new}:teacher:{user['id']}",))
+    return {"id":eid,"status":new}
