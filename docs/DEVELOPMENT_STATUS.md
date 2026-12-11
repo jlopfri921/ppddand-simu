@@ -163,3 +163,6 @@ Ponderación opcional, todos los pesos positivos con hasta dos decimales y suma 
 
 ## D18.5.3 — Escalas internas normalizadas
 Escala lineal opcional 0–10, 0–100, 0–500 o 0–1000, almacenada en versión compuesta. Se aplica a proporción bruta o ponderada según configuración, únicamente con corrección completa y denominador positivo. Se conserva puntuación bruta y ponderada, redondeo a cuatro decimales en backend y presentación a dos. Constructor y corrector muestran escala interna explícita, no oficial ni psicométrica. Pendientes CI y pruebas específicas de puntuaciones y escalas. Sin migración.
+
+## D18.5.4 — Pruebas de puntuación compuesta
+CI ampliada con creación de modelo de dos unidades, pesos 25/75, máximos personalizados 2/10, escala 500, validación de entradas inválidas, protección de soluciones, respuestas completas, omitidas y no realizadas, corrección manual proporcional y comprobaciones de puntuación bruta, ponderada y normalizada. Pendiente ejecución de nueva CI. No cubre todavía todas las escalas ni navegador. Sin migración.

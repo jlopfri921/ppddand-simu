@@ -353,6 +353,63 @@ call(corrector,detail_path,"PUT",{"levels":[2,1],"expected_revision":1})
 assert call(corrector,wpath+"/correction")["participants"][0]["score"]==5
 call(teacher,wpath+"/correctors","PUT",{"teacher_ids":[]})
 call(corrector,detail_path,expected=404)
+# Composite assessment: verify version snapshots, custom points, weighting and normalization.
+open_bank=call(teacher,bankpath,"POST",{"subject_id":subject,"title":"Respuesta ponderada CI","prompt":"Explica dos ventajas de la lectura.","type":"open_text","rubric_version_id":rb["version_id"]},201)
+closed_vid=bq["version_id"]
+open_vid=open_bank["version_id"]
+composite_path="/api/teacher/exam-models/composite"
+units=[{"title":"Comprensión","question_version_ids":[closed_vid],"weight":"25","points_override":{str(closed_vid):"2"}},{"title":"Expresión","question_version_ids":[open_vid],"weight":"75","points_override":{str(open_vid):"10"}}]
+composite_body={"subject_id":subject,"code":"CI-WEIGHTED","title":"Prueba ponderada CI","units":units,"result_scale":500}
+call(anonymous,composite_path,"POST",composite_body,401)
+call(teacher,composite_path,"POST",{**composite_body,"units":[{**units[0],"weight":"20"},units[1]]},422)
+call(teacher,composite_path,"POST",{**composite_body,"units":[{**units[0],"weight":None},units[1]]},422)
+call(teacher,composite_path,"POST",{**composite_body,"units":[{**units[0],"points_override":{str(closed_vid):"0"}},units[1]]},422)
+call(teacher,composite_path,"POST",{**composite_body,"units":[{**units[0],"points_override":{str(closed_vid):"1.001"}},units[1]]},422)
+call(teacher,composite_path,"POST",{**composite_body,"result_scale":42},422)
+composite=call(teacher,composite_path,"POST",composite_body,201)
+assert composite["unit_count"]==2 and composite["question_count"]==2
+comp_snapshot=call(teacher,f"/api/teacher/exam-models/versions/{composite['version_id']}")["content"]
+assert [q["points"] for q in comp_snapshot["questions"]]==[2,10]
+assert [q["original_points"] for q in comp_snapshot["questions"]]==[1,5]
+assert [u["weight"] for u in comp_snapshot["units"]]==[25,75]
+assert comp_snapshot["result_scale"]==500
+pcid=call(teacher,"/api/teacher/convocations","POST",{**payload,"title":"Simulacro ponderado CI"},201)["id"]
+ppath=f"/api/teacher/convocations/{pcid}"
+call(teacher,ppath+"/exam-version","PUT",{"exam_version_id":composite["version_id"]})
+call(teacher,ppath+"/applicators","PUT",{"teacher_ids":[app["id"]]})
+call(teacher,ppath+"/correctors","PUT",{"teacher_ids":[cor["id"]]})
+req=urllib.request.Request(base+ppath+"/credentials",data=b'{"count":3}',method="POST",headers={"Content-Type":"application/json"})
+with teacher.open(req,timeout=15) as result:
+    ppw=re.findall(r"Clave: ([A-Za-z0-9_-]+)",PdfReader(BytesIO(result.read())).pages[0].extract_text())
+call(applicator,ppath+"/open","POST",{})
+for pos in (1,2):
+    pupil=client()
+    call(pupil,"/api/student/login","POST",{"convocation":f"SIM-{pcid}","username":f"SIM{pcid}-{pos:02d}","password":ppw[pos-1]})
+    px=call(pupil,"/api/student/exam")
+    assert len(px["units"])==2 and len(px["questions"])==2
+    assert all("weight" not in u for u in px["units"])
+    assert all("points" not in q and "correct_index" not in q and "rubric" not in q for q in px["questions"])
+    if pos==1:
+        call(pupil,"/api/student/answers/q1","PUT",{"choice":0})
+        call(pupil,"/api/student/answers/q2","PUT",{"text":text_answer})
+    call(pupil,"/api/student/submit","POST",{})
+call(applicator,ppath+"/close","POST",{})
+call(corrector,ppath+"/correction/run","POST",{})
+pr=call(corrector,ppath+"/correction")
+assert pr["weighted"] and pr["result_scale"]==500
+assert pr["participants"][0]["score"] is None and pr["participants"][0]["normalized_score"] is None
+assert pr["participants"][1]["score"]==0 and pr["participants"][1]["normalized_score"]==0
+assert pr["participants"][2]["normalized_score"] is None
+pdetail=ppath+"/correction/1/q2"
+assert call(corrector,pdetail)["max_score"]==10
+assert call(corrector,pdetail,"PUT",{"levels":[1,1],"expected_revision":0})["score"]==7
+pr=call(corrector,ppath+"/correction")["participants"][0]
+assert pr["score"]==9 and pr["max_score"]==12
+assert pr["weighted_score"]==77.5 and pr["normalized_score"]==387.5
+assert [u["weighted_points"] for u in pr["unit_results"]]==[25,52.5]
+call(corrector,pdetail,"PUT",{"levels":[2,1],"expected_revision":1})
+pr=call(corrector,ppath+"/correction")["participants"][0]
+assert pr["score"]==12 and pr["weighted_score"]==100 and pr["normalized_score"]==500
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)
