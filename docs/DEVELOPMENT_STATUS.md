@@ -256,3 +256,6 @@ Listado privado con fecha, materia y revisión; restauración de estructura, ide
 
 ## D18.9.4 — Versiones sucesivas
 API de creación de versiones compuestas sucesivas con bloqueo por modelo y comprobación de versión esperada, historial de versiones y auditoría. Banco compartido entre gestores; materia, código y título fijos, copia para cambiarlos. Solo inserta snapshots nuevos; conserva versiones y convocatorias previas. Pendientes interfaz de edición, duplicación, pruebas específicas y CI.
+
+## D18.9.5 — Historial visual y duplicación
+Constructor con listado de versiones, apertura de modelos compuestos, edición sucesiva desde la última versión y duplicación histórica con código independiente. Conserva referencias, recursos, pesos y puntuaciones. Autoguardado desactivado durante edición sucesiva hasta incorporar destino persistente. Pendientes hidratación de metadatos, pruebas y CI.
