@@ -250,6 +250,13 @@ with teacher.open(req,timeout=15) as result:
     passwords=re.findall(r"Clave: ([A-Za-z0-9_-]+)",PdfReader(BytesIO(result.read())).pages[0].extract_text())
 assert len(passwords)==3
 call(applicator,wpath+"/open","POST",{})
+listenpath=wpath+"/listening/"
+assert call(applicator,listenpath+"status")["items"][0]["remaining"]==2
+call(applicator,listenpath+str(asset["id"])+"/content","POST",{},409)
+call(anonymous,listenpath+"status",expected=401)
+call(corrector,listenpath+"status",expected=403)
+call(applicator,listenpath+"recover","POST",{"incident_id":2147483647,"play_id":2147483647},404)
+
 call(corrector,wpath+"/correction/run","POST",{},409)
 written=client()
 written_login={"convocation":f"SIM-{wid}","username":f"SIM{wid}-01","password":passwords[0]}

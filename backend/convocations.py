@@ -264,3 +264,35 @@ def collective_status(cid:int,user=Depends(reader)):
 def collective_audio(cid:int,mid:int,user=Depends(reader)):
     with psycopg.connect() as conn:
         return authorize_play(conn,cid,0,mid,collective_policy(conn,cid,user),user["id"])
+
+class ListeningRecovery(BaseModel):
+    incident_id:int=Field(gt=0)
+    play_id:int=Field(gt=0)
+
+@router.get("/{cid}/listening/recoverable")
+def recoverable_listening(cid:int,user=Depends(reader)):
+    with psycopg.connect(row_factory=dict_row) as conn:
+        # Use a tuple connection for the existing access helper.
+        with conn.cursor(row_factory=psycopg.rows.tuple_row) as cur:
+            row=cur.execute("SELECT id FROM convocations c WHERE id=%s AND status='open' AND opened_at+duration_minutes*interval '1 minute'>clock_timestamp() AND ((%s AND created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) FOR UPDATE",(cid,"manager" in user["roles"],user["id"],"applicator" in user["roles"],user["id"])).fetchone()
+        if not row:raise HTTPException(404,"Convocatoria no disponible")
+        return {"plays":conn.execute("""SELECT p.id,p.position,p.media_id,p.started_at,m.title
+            FROM listening_plays p JOIN bank_media m ON m.id=p.media_id LEFT JOIN listening_recoveries r ON r.play_id=p.id
+            WHERE p.convocation_id=%s AND r.play_id IS NULL AND (p.position=0 OR EXISTS (SELECT 1 FROM participants t WHERE t.convocation_id=p.convocation_id AND t.position=p.position AND t.submitted_at IS NULL))
+            ORDER BY p.id DESC LIMIT 200""",(cid,)).fetchall()}
+
+@router.post("/{cid}/listening/recover",status_code=201)
+def recover_listening(cid:int,body:ListeningRecovery,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Prueba cerrada")
+        if not conn.execute("SELECT 1 FROM convocations WHERE id=%s AND opened_at+duration_minutes*interval '1 minute'>clock_timestamp()",(cid,)).fetchone():raise HTTPException(409,"Tiempo agotado")
+        p=conn.execute("SELECT position,started_at FROM listening_plays WHERE id=%s AND convocation_id=%s",(body.play_id,cid)).fetchone()
+        if not p:raise HTTPException(404,"Reproducción no disponible")
+        if p[0] and not conn.execute("SELECT 1 FROM participants WHERE convocation_id=%s AND position=%s AND submitted_at IS NULL",(cid,p[0])).fetchone():raise HTTPException(409,"Participante no disponible")
+        incident=conn.execute("SELECT position,created_at FROM application_incidents WHERE id=%s AND convocation_id=%s AND category='audio' AND resolved_at IS NULL",(body.incident_id,cid)).fetchone()
+        if not incident or incident[0]!=(p[0] or None) or incident[1]<p[1]:raise HTTPException(422,"Se requiere incidencia de audio posterior a la reproducción y del mismo ámbito")
+        row=conn.execute("INSERT INTO listening_recoveries(play_id,incident_id,teacher_id) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING RETURNING play_id",(body.play_id,body.incident_id,user["id"])).fetchone()
+        if not row:raise HTTPException(409,"Reproducción o incidencia ya utilizada")
+        conn.execute("UPDATE application_incidents SET resolved_at=clock_timestamp() WHERE id=%s",(body.incident_id,))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"listening_recovered:{cid}:play:{body.play_id}:incident:{body.incident_id}:teacher:{user['id']}",))
+    return {"ok":True}

@@ -9,7 +9,7 @@ def scope_state(conn,cid,pos,policy):
     initial=opened+timedelta(seconds=policy["reading_seconds"])
     result=[]
     for mid in policy["media_ids"]:
-        count,last=conn.execute("SELECT count(*),max(next_allowed_at) FROM listening_plays WHERE convocation_id=%s AND position=%s AND media_id=%s",(cid,pos,mid)).fetchone()
+        count,last=conn.execute("SELECT count(*) FILTER (WHERE r.play_id IS NULL),max(p.next_allowed_at) FROM listening_plays p LEFT JOIN listening_recoveries r ON r.play_id=p.id WHERE p.convocation_id=%s AND p.position=%s AND p.media_id=%s",(cid,pos,mid)).fetchone()
         result.append({"media_id":mid,"used":count,"remaining":max(0,policy["repetitions"]-count),"wait_seconds":max(0,__import__("math").ceil((max(initial,last or initial)-now).total_seconds()))})
     return {"items":result}
 
