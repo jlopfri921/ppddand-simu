@@ -196,3 +196,6 @@ Tipo table_fill con 2–8 columnas, 1–12 filas y 1–8 celdas de respuesta, te
 
 ## D18.6.10.1 — Empaquetado y pruebas de puntuación
 Corregida la omisión de numeric_answers.py del Dockerfile, causa de ModuleNotFoundError en CI 48876971837 y 48877253714. Se añade paso CI dentro de la imagen para comprobar importaciones, corrección de todos los tipos persistentes y formatos numéricos. Pendiente ejecución CI y pruebas de API/navegador.
+
+## D18.6.10.2 — Integración de preguntas objetivas
+Añadido escenario HTTPS con ocho tipos nuevos, banco, composición, convocatoria, respuestas inválidas, persistencia tras nuevo inicio de sesión, ausencia de claves, imagen autorizada, supervisión y corrección total/normalizada. Pendiente ejecución CI; no equivale a prueba de navegador.

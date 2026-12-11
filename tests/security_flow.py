@@ -410,6 +410,63 @@ assert [u["weighted_points"] for u in pr["unit_results"]]==[25,52.5]
 call(corrector,pdetail,"PUT",{"levels":[2,1],"expected_revision":1})
 pr=call(corrector,ppath+"/correction")["participants"][0]
 assert pr["score"]==12 and pr["weighted_score"]==100 and pr["normalized_score"]==500
+# All newly implemented objective question types: actual API and PostgreSQL round trip.
+fixtures=[
+    ({"type":"multiple_choice","options":["A","B","C"],"correct_indices":[0,2],"scoring":"partial"},{"choices":[0]},{"choices":[0,0]},2),
+    ({"type":"true_false","correct_index":1},{"choice":1},{"choice":2},4),
+    ({"type":"matching","left_items":["Uno","Dos"],"options":["Deux","Un"],"correct_indices":[1,0],"scoring":"partial"},{"choices":[1,-1]},{"choices":[1,1]},2),
+    ({"type":"ordering","options":["Segundo","Primero"],"correct_indices":[1,0]},{"choices":[1,0]},{"choices":[0,2]},4),
+    ({"type":"cloze","prompt":"Je suis ___ et tu es ___.","gaps":[["ici"],["là","la"]],"scoring":"partial"},{"gaps":["ICI","ailleurs"]},{"gaps":["ici"]},2),
+    ({"type":"numeric","numeric_value":"2.5","numeric_tolerance":"0.1"},{"text":"2,6"},{"text":"NaN"},4),
+    ({"type":"hotspot","image_id":image_asset["id"],"zones":[{"label":"A","x":0,"y":0,"width":40,"height":40},{"label":"B","x":50,"y":50,"width":40,"height":40}],"correct_index":1},{"choice":1},{"choice":2},4),
+    ({"type":"table_fill","table_headers":["A","B"],"table_rows":[[{"answers":["Paris"]},{"numeric_value":"2.5","tolerance":"0.1"}]],"scoring":"partial"},{"gaps":["paris","3"]},{"gaps":["Paris","NaN"]},2),
+]
+versions=[]
+for i,(spec,valid,invalid,score) in enumerate(fixtures):
+    question={"subject_id":subject,"title":f"Actividad objetiva CI {i}","prompt":"Responde a la actividad.","points":"4",**spec}
+    versions.append(call(teacher,bankpath,"POST",question,201)["version_id"])
+model=call(teacher,composite_path,"POST",{"subject_id":subject,"code":"CI-OBJECTIVE","title":"Tipos objetivos CI","units":[{"title":"Actividades","question_version_ids":versions}],"result_scale":100},201)
+ocid=call(teacher,"/api/teacher/convocations","POST",{**payload,"title":"Simulacro objetivo CI"},201)["id"]
+opath=f"/api/teacher/convocations/{ocid}"
+call(teacher,opath+"/exam-version","PUT",{"exam_version_id":model["version_id"]})
+call(teacher,opath+"/applicators","PUT",{"teacher_ids":[app["id"]]})
+call(teacher,opath+"/correctors","PUT",{"teacher_ids":[cor["id"]]})
+req=urllib.request.Request(base+opath+"/credentials",data=b'{"count":3}',method="POST",headers={"Content-Type":"application/json"})
+with teacher.open(req,timeout=15) as result:
+    opw=re.findall(r"Clave: ([A-Za-z0-9_-]+)",PdfReader(BytesIO(result.read())).pages[0].extract_text())
+call(applicator,opath+"/open","POST",{})
+objective=client()
+ologin={"convocation":f"SIM-{ocid}","username":f"SIM{ocid}-01","password":opw[0]}
+call(objective,"/api/student/login","POST",ologin)
+ox=call(objective,"/api/student/exam")
+assert len(ox["questions"])==len(fixtures)
+for q,(spec,valid,invalid,score) in zip(ox["questions"],fixtures):
+    assert q["type"]==spec["type"]
+    assert not ({"correct_index","correct_indices","numeric_value","numeric_tolerance","gaps","scoring","points","rubric"} & set(q))
+    if q["type"]=="table_fill":
+        assert all(set(c)=={"text","editable","numeric"} for r in q["table_rows"] for c in r)
+    if q["type"]=="hotspot":
+        with objective.open(base+"/api/student/images/"+str(q["image_id"])+"/content",timeout=15) as result:
+            assert result.headers.get_content_type()=="image/png"
+    answerpath="/api/student/answers/"+q["id"]
+    call(objective,answerpath,"PUT",invalid,422)
+    call(objective,answerpath,"PUT",{**valid,"review":True})
+call(objective,"/api/student/logout","POST",{})
+call(objective,"/api/student/login","POST",ologin)
+ox2=call(objective,"/api/student/exam")
+for q,(_,valid,_,_) in zip(ox2["questions"],fixtures):
+    saved=ox2["answers"][q["id"]]
+    assert saved["review"]
+    for k,v in valid.items():assert saved[k]==v,(q["type"],saved,k,v)
+assert call(applicator,opath+"/supervision")["participants"][0]["answered"]==len(fixtures)
+call(objective,"/api/student/submit","POST",{})
+call(applicator,opath+"/close","POST",{})
+call(corrector,opath+"/correction/run","POST",{})
+ores=call(corrector,opath+"/correction")["participants"][0]
+assert ores["score"]==sum(f[3] for f in fixtures)
+assert ores["max_score"]==4*len(fixtures)
+assert ores["normalized_score"]==75
+assert {i["question_id"]:i["score"] for i in ores["items"]}=={q["id"]:f[3] for q,f in zip(ox2["questions"],fixtures)}
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)
