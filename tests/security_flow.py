@@ -224,6 +224,17 @@ training=call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"code
 assert call(teacher,f"/api/teacher/exam-models/versions/{training['version_id']}")["content"]["evaluation"]["duration_minutes"]==45
 written_model=call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"listening":policy},201)
 assert call(teacher,f"/api/teacher/exam-models/versions/{written_model['version_id']}")["content"]["evaluation"]["mode"]=="faithful"
+campaign_body={"title":"Campaña ficticia CI","exam_version_id":written_model["version_id"],"groups":[{"group_id":group,"scheduled_at":"2027-01-15T10:00:00+01:00"}]}
+call(anonymous,"/api/teacher/campaigns",expected=401)
+call(teacher,"/api/teacher/campaigns","POST",{**campaign_body,"groups":campaign_body["groups"]*2},422)
+campaign=call(teacher,"/api/teacher/campaigns","POST",campaign_body,201)
+assert campaign["duration_minutes"]==60 and campaign["mode"]=="faithful"
+campaign_detail=call(teacher,f"/api/teacher/campaigns/{campaign['id']}")
+ccid=campaign["convocation_ids"][0]
+assert campaign_detail["convocations"][0]["exam_version_id"]==written_model["version_id"]
+call(teacher,f"/api/teacher/convocations/{ccid}/exam-version","PUT",{"exam_version_id":training["version_id"]},409)
+call(teacher,f"/api/teacher/convocations/{ccid}","PUT",{**payload,"duration_minutes":45},409)
+
 assert call(teacher,f"/api/teacher/exam-models/versions/{written_model['version_id']}")["content"]["listening"]==policy
 call(teacher,"/api/teacher/exam-models/open","POST",model_body,409)
 call(teacher,f"/api/teacher/rubrics/{rb['id']}/versions","POST",{**open_rubric,"title":"Versión posterior","expected_version":1},201)

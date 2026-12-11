@@ -82,3 +82,6 @@ app.include_router(stimuli_router)
 
 from media import router as media_router
 app.include_router(media_router)
+
+from campaigns import router as campaigns_router
+app.include_router(campaigns_router)

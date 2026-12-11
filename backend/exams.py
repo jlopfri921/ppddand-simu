@@ -29,6 +29,8 @@ def preview(version_id:int,response:Response,user=Depends(manager)):
 def bind(cid:int,body:SelectVersion,user=Depends(manager)):
     with psycopg.connect() as conn:
         owned_draft(conn,cid,user)
+        if conn.execute("SELECT campaign_id FROM convocations WHERE id=%s",(cid,)).fetchone()[0] is not None:
+            raise HTTPException(409,"La campaña fija la versión común del modelo")
         if not conn.execute("SELECT 1 FROM convocations c JOIN exam_models m ON m.subject_id=c.subject_id JOIN exam_versions v ON v.model_id=m.id WHERE c.id=%s AND v.id=%s",(cid,body.exam_version_id)).fetchone():
             raise HTTPException(422,"Modelo incompatible con la materia")
         conn.execute("UPDATE convocations SET exam_version_id=%s,duration_minutes=COALESCE((SELECT (content->\'evaluation\'->>\'duration_minutes\')::integer FROM exam_versions WHERE id=%s),duration_minutes) WHERE id=%s",(body.exam_version_id,body.exam_version_id,cid))

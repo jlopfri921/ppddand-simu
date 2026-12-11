@@ -62,6 +62,9 @@ def create(body:ConvocationInput,user=Depends(manager)):
 @router.put("/{convocation_id}")
 def edit(convocation_id:int,body:ConvocationInput,user=Depends(manager)):
     with psycopg.connect() as conn:
+        owned_draft(conn,convocation_id,user)
+        if conn.execute("SELECT campaign_id FROM convocations WHERE id=%s",(convocation_id,)).fetchone()[0] is not None:
+            raise HTTPException(409,"La convocatoria pertenece a una campaña con condiciones comunes")
         check_catalog(conn,body)
         row=conn.execute("UPDATE convocations SET exam_version_id=NULL,group_id=%s,subject_id=%s,title=%s,part=%s,scheduled_at=%s,duration_minutes=%s WHERE id=%s AND created_by=%s AND status='draft' AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.convocation_id=convocations.id) RETURNING id",(body.group_id,body.subject_id,body.title,body.part,body.scheduled_at,body.duration_minutes,convocation_id,user["id"])).fetchone()
         if not row: raise HTTPException(404,"Borrador no disponible")
