@@ -22,3 +22,6 @@ Migración 0004. Alta protegida, roles, activación por código aleatorio de un 
 
 ## A9 — Acceso docente
 Migración 0005, login, sesiones de dos horas, revocación, protección de espacios por roles, pantalla de activación e identificación. Los espacios aún son marcadores sin operaciones funcionales. Limitación global de intentos provisional (riesgo de bloqueo colectivo); pendiente limitar por cuenta y origen, pruebas positivas, panel de altas, HTTPS y validación de seguridad.
+
+## A9 — Panel administrativo docente
+Alta por identificador y correo, selección de perfiles, listado, estado de activación, habilitación/deshabilitación, edición de permisos y regeneración de códigos pendientes. Código visible temporalmente, sin almacenamiento local en navegador. Entrega manual; SMTP y recuperación docente pendientes. No usar datos reales hasta HTTPS y validación integral.
