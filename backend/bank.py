@@ -15,7 +15,7 @@ class Question(BaseModel):
     prompt:str=Field(min_length=1,max_length=4000)
     stimulus:str=Field(default="",max_length=12000)
     stimulus_version_id:int|None=Field(default=None,gt=0)
-    type:Literal["single_choice","multiple_choice","matching","true_false","open_text","short_text"]
+    type:Literal["single_choice","multiple_choice","matching","ordering","true_false","open_text","short_text"]
     options:list[str]=Field(default_factory=list,max_length=8)
     left_items:list[str]=Field(default_factory=list,max_length=8)
     correct_indices:list[int]=Field(default_factory=list,max_length=8)
@@ -34,8 +34,11 @@ class Question(BaseModel):
         if not self.title.strip() or not self.prompt.strip():raise ValueError("Título y enunciado obligatorios")
         if any(not t.strip() or len(t)>60 for t in self.tags):raise ValueError("Etiquetas no válidas")
         if self.type!="matching" and self.left_items:raise ValueError("Elementos de emparejamiento incompatibles")
-        if self.type not in ("multiple_choice","matching") and (self.correct_indices or self.scoring!="exact"):raise ValueError("Configuración múltiple incompatible")
-        if self.type=="matching":
+        if self.type not in ("multiple_choice","matching","ordering") and (self.correct_indices or self.scoring!="exact"):raise ValueError("Configuración múltiple incompatible")
+        if self.type=="ordering":
+            n=len(self.options)
+            if not 2<=n<=8 or any(not x.strip() or len(x)>1000 for x in self.options) or len({x.strip().casefold() for x in self.options})!=n or sorted(self.correct_indices)!=list(range(n)) or self.correct_index is not None or self.rubric_version_id is not None:raise ValueError("Ordenación requiere una permutación completa")
+        elif self.type=="matching":
             n=len(self.left_items)
             if not 2<=n<=8 or len(self.options)!=n or any(not x.strip() or len(x)>1000 for x in self.left_items+self.options) or len({x.strip().casefold() for x in self.left_items})!=n or len({x.strip().casefold() for x in self.options})!=n or sorted(self.correct_indices)!=list(range(n)) or self.correct_index is not None or self.rubric_version_id is not None:raise ValueError("Emparejamiento requiere correspondencia uno a uno")
         elif self.type=="multiple_choice":

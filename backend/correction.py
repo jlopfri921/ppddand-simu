@@ -58,7 +58,7 @@ def list_assigned(response:Response,user=Depends(reader)):
 
 def score_item(q,choice,text=None,choices=None):
     maximum=Decimal(str(q["points"]))
-    if q["type"]=="matching":
+    if q["type"] in ("matching","ordering"):
         if not choices or all(v<0 for v in choices):return "omitted",Decimal(0),maximum
         hits=sum(a==b for a,b in zip(choices,q["correct_indices"]))
         if hits==len(q["correct_indices"]):return "correct",maximum,maximum

@@ -175,3 +175,6 @@ Tipo explícito true_false, opciones fijas Verdadero/Falso, solución binaria, e
 
 ## D18.6.3 — Emparejamiento textual
 Correspondencias uno a uno de 2–8 elementos, orden independiente de columnas, solución por permutación, corrección exacta o proporcional. Reutiliza array choices de migración 0023 preservando orden y -1 para huecos; validación de índices únicos y omisión total. Editor docente y selectores alumno accesibles; snapshot y vista previa. Pendientes CI y pruebas específicas, imágenes, arrastre y revisión de usabilidad. Sin migración adicional.
+
+## D18.6.4 — Ordenación de elementos
+Tipo ordering de 2–8 textos distintos, solución como permutación, corrección exacta o proporcional por posición. Reutiliza choices con orden preservado y huecos -1, valida longitud e índices únicos, omisión total sin selección. Editor y selectores alumno; vista previa docente. Sin migración adicional. Pendientes CI y pruebas específicas, arrastre y revisión de usabilidad. El orden inicial lo fija el autor, no se aleatoriza.
