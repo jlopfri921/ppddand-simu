@@ -85,7 +85,9 @@ def exam(request:Request,response:Response):
         answers=conn.execute("SELECT question_id,choice,review,answer_text FROM student_answers WHERE convocation_id=%s AND position=%s",(cid,pos)).fetchall()
         # Explicit allowlist: never send answer keys, scores or teacher metadata.
         questions=[{"id":q["id"],"type":q["type"],"prompt":q["prompt"],"options":q.get("options",[])} for q in content["questions"]]
-        return {"stimulus":{"type":"text","text":content["stimulus"]["text"]},"questions":questions,"answers":{q:{"choice":a,"review":r,**({"text":t} if t is not None else {})} for q,a,r,t in answers},"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
+        policy=content.get("evaluation",{})
+        timer={"show_timer":policy.get("show_timer",True),"show_progress":policy.get("show_progress",True),"warning_minutes":policy.get("warning_minutes",[10,5,1])}
+        return {"timer":timer,"stimulus":{"type":"text","text":content["stimulus"]["text"]},"questions":questions,"answers":{q:{"choice":a,"review":r,**({"text":t} if t is not None else {})} for q,a,r,t in answers},"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
 
 @router.put("/answers/{question_id}")
 def save_answer(question_id:str,body:Answer,request:Request):
@@ -115,4 +117,4 @@ def submit(request:Request):
 def heartbeat(request:Request):
     with psycopg.connect() as conn:
         active_attempt(conn,request)
-    return {"ok":True}
+    return {"ok":True,"server_now":datetime.now(timezone.utc)}

@@ -199,13 +199,14 @@ def supervision(cid:int,response:Response,user=Depends(reader)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect() as conn:
         status=supervision_access(conn,cid,user)
+        clock=conn.execute("SELECT title,duration_minutes,opened_at+duration_minutes*interval '1 minute',clock_timestamp(),closed_at FROM convocations WHERE id=%s",(cid,)).fetchone()
         rows=conn.execute("""SELECT p.position,p.distributed,p.locked,p.started_at,p.submitted_at,p.finish_reason,
             (p.last_seen>now()-interval '30 seconds' AND EXISTS (SELECT 1 FROM student_sessions s WHERE s.convocation_id=p.convocation_id AND s.position=p.position AND s.expires_at>now())) IS TRUE,
             (SELECT count(*) FROM student_answers a WHERE a.convocation_id=p.convocation_id AND a.position=p.position AND (a.choice IS NOT NULL OR NULLIF(btrim(a.answer_text),\'\') IS NOT NULL))
             FROM participants p WHERE p.convocation_id=%s ORDER BY p.position""",(cid,)).fetchall()
         total=conn.execute("SELECT jsonb_array_length(v.content->'questions') FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id WHERE c.id=%s",(cid,)).fetchone()[0]
         incidents=conn.execute("SELECT id,position,category,created_at,resolved_at FROM application_incidents WHERE convocation_id=%s ORDER BY id DESC",(cid,)).fetchall()
-    return {"status":status,"total_questions":total,"participants":[{"position":p,"distributed":d,"locked":l,"started":s is not None,"submitted":t is not None,"finish_reason":r,"recent_activity":a,"answered":n} for p,d,l,s,t,r,a,n in rows],"incidents":[{"id":i,"position":p,"category":c,"created_at":t,"resolved_at":r} for i,p,c,t,r in incidents]}
+    return {"clock":{"title":clock[0],"duration_minutes":clock[1],"deadline":clock[2],"server_now":clock[3],"closed_at":clock[4]},"status":status,"total_questions":total,"participants":[{"position":p,"distributed":d,"locked":l,"started":s is not None,"submitted":t is not None,"finish_reason":r,"recent_activity":a,"answered":n} for p,d,l,s,t,r,a,n in rows],"incidents":[{"id":i,"position":p,"category":c,"created_at":t,"resolved_at":r} for i,p,c,t,r in incidents]}
 
 class LockInput(BaseModel):
     locked:bool
