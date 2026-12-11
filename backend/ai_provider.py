@@ -288,3 +288,44 @@ def generate_written(body:GenerateWritten,user=Depends(manager)):
         audit(conn,qid,user)
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"ai_written_generated:{qid}:rubric:{rv}:teacher:{user['id']}",))
     return {"id":qid,"version_id":vid,"review_status":"draft","rubric_id":rid,"rubric_version_id":rv,"content":data}
+
+class ScriptRequest(BaseModel):
+    subject_id:int=Field(gt=0)
+    model:str=Field(min_length=1,max_length=160)
+    topic:str=Field(min_length=1,max_length=1000)
+    genre:Literal["dialogue","narration","announcement"]
+    speakers:int=Field(ge=1,le=4)
+    target_seconds:int=Field(ge=20,le=180)
+    expected_template_version:int=Field(ge=0)
+class ScriptTurn(BaseModel):
+    speaker:int=Field(ge=1,le=4)
+    text:str=Field(min_length=1,max_length=1500)
+    direction:str=Field(default="",max_length=300)
+class AudioScript(BaseModel):
+    title:str=Field(min_length=1,max_length=160)
+    turns:list[ScriptTurn]=Field(min_length=1,max_length=40)
+    ambience:str=Field(default="",max_length=500)
+@router.post("/generate-audio-script",status_code=201)
+def generate_audio_script(body:ScriptRequest,user=Depends(manager)):
+    if not body.topic.strip():raise HTTPException(422,"Tema requerido")
+    with psycopg.connect() as conn:template=template_for(conn,body.subject_id)
+    if template["version"]!=body.expected_template_version:raise HTTPException(409,"La plantilla ha cambiado")
+    context={"materia":template["subject"],"idioma":template["language"],"orientaciones":template["instructions"],"tema":body.topic,"genero":body.genre,"locutores":body.speakers,"duracion_objetivo":body.target_seconds}
+    output=generate_json(body.model,COMMON_SYSTEM,"Crea un guion original de comprensión oral. Usa exactamente los locutores numerados solicitados. Separa texto pronunciado, indicaciones interpretativas y ambiente. No incluyas soluciones ni datos personales. La duración es orientativa. Contexto: "+json.dumps(context,ensure_ascii=False),AudioScript.model_json_schema())
+    try:script=AudioScript.model_validate(output)
+    except ValidationError:raise HTTPException(422,"Guion no válido")
+    if not script.title.strip() or any(not t.text.strip() for t in script.turns) or {t.speaker for t in script.turns}!=set(range(1,body.speakers+1)) or sum(len(t.text) for t in script.turns)>12000:raise HTTPException(422,"Guion incompatible con la configuración")
+    data=script.model_dump(mode="json")
+    data.update(status="draft",language=template["language"],genre=body.genre,target_seconds=body.target_seconds,transcript="\n".join(f"Locutor {t.speaker}: {t.text}" for t in script.turns),ai_generation={"provider":"ollama","model":body.model,"template_id":template["id"],"template_version":template["version"],"profile":template["profile"]})
+    with psycopg.connect() as conn:
+        if not conn.execute("SELECT id FROM teachers WHERE id=%s AND enabled AND 'manager'=ANY(roles) FOR UPDATE",(user["id"],)).fetchone():raise HTTPException(403,"Permiso revocado")
+        if not conn.execute("SELECT id FROM subjects WHERE id=%s AND active FOR UPDATE",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
+        if template_for(conn,body.subject_id)["version"]!=body.expected_template_version:raise HTTPException(409,"La plantilla cambió")
+        sid=conn.execute("INSERT INTO ai_audio_scripts(subject_id,owner_id,content) VALUES (%s,%s,%s) RETURNING id",(body.subject_id,user["id"],Jsonb(data))).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"ai_audio_script_generated:{sid}:teacher:{user['id']}",))
+    return {"id":sid,"content":data}
+@router.get("/audio-scripts")
+def audio_scripts(response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return {"scripts":conn.execute("SELECT id,subject_id,content,created_at FROM ai_audio_scripts WHERE owner_id=%s ORDER BY id DESC LIMIT 100",(user["id"],)).fetchall()}

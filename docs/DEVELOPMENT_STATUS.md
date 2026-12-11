@@ -319,3 +319,6 @@ API de respuesta corta/abierta con respuesta de referencia y rúbrica analítica
 
 ## D18.11.6b — Interfaz de actividades escritas IA
 Generación individual de respuesta corta y abierta, presentación docente de respuesta de referencia y rúbrica analítica en tablas con puntuación máxima. Las unidades mixtas siguen limitadas a tipos objetivos. Edición posterior mediante bibliotecas existentes y vinculación explícita de nueva versión de rúbrica. Pendientes CI, navegador, conservación de procedencia y referencia al revisar, y pruebas de no filtración. CI 48892344391 superada.
+
+## D18.11.7a — Guiones de comprensión oral
+Migración 0033 y generación de guiones privados como borradores, diálogos/narraciones/avisos, 1–4 locutores, duración objetivo 20–180 segundos, texto separado de dirección y ambiente, transcripción y procedencia. No sintetiza audio ni verifica duración real. Pendientes interfaz, edición, exportación, CI y pruebas de inferencia.
