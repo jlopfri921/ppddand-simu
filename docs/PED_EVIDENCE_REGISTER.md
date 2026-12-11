@@ -32,3 +32,21 @@ Comparación funcional de la referencia PED-07 con frontend/src/Student.tsx (rev
 | Mensajes de error y estados de acceso | Mensajes del backend | No verificado |
 
 Requisitos del perfil configurable: etiquetas, orden de campos, instrucciones, estilo de controles, textos de estado y navegación por teclado. Separar configuración visual de autenticación; ningún perfil puede cambiar el origen local de credenciales, activar autenticación real IdEA ni eliminar el aviso de simulación. Contrastar fotogramas públicos o capturas anonimizadas autorizadas antes de declarar fidelidad visual. No se han inspeccionado fotogramas ni capturas oficiales en esta revisión.
+
+## D18.12.3 — Interfaz de realización
+Contraste público 12/12/2026:
+- PED-05, [Instrucciones firmadas 26/01/2026, página 6/12](https://www.juntadeandalucia.es/sites/default/files/2026-01/INSTRUCCIONES%20PRUEBAS%20DE%20DIAGNOSTICO%202026%28F%29.pdf#page=6), instrucción duodécima apartados 5 y 7, página inspeccionada visualmente. Confirma reproducción colectiva MP3, comprobación previa de equipos y conectividad, instrucciones del docente, usuario/clave IdEA y código de examen, familiarización previa. Esto completa la evidencia funcional del acceso de D18.12.2, no su apariencia.
+- PED-02, página pública de videotutoriales: cuatro vídeos sobre convocatorias, plataforma del alumnado, incidencias y corrección. La página menciona prácticas en Formación de Séneca con perfil de comisión. No se han visualizado los fotogramas.
+- PED-03, aviso público: manuales actualizados distribuidos a dirección; no se han obtenido ni inspeccionado los manuales internos.
+
+| Componente | Estado del simulador | Correspondencia oficial |
+|---|---|---|
+| Cabecera, identidad de sesión | Student.tsx, título y participante ficticio | Apariencia no verificada |
+| Estímulo común y actividades | Motor compuesto, recursos visuales y pregunta activa | Distribución exacta no verificada |
+| Panel de navegación y revisión | Índice local y marcas de revisión | Aproximación funcional |
+| Tiempo y progreso | ExamClock, reloj servidor | Apariencia y controles no verificados |
+| Audio colectivo | Reproducción docente, MP3 y registro | Procedimiento respaldado por PED-05 p.6 apartado 5 |
+| Familiarización | Rehearsal docente | Necesidad respaldada por PED-05 p.6 apartado 7; acceso directo alumnado pendiente |
+| Comprobación técnica | Ensayo docente, instrucciones básicas estudiante | Necesidad respaldada por PED-05 p.6 apartado 7; flujo estudiante incompleto |
+
+Requisitos D18.13: perfiles declarativos para cabecera, columnas estímulo/actividad, anchuras adaptativas, panel de navegación, iconos, textos, controles y estados, con contraste accesible y teclado. No atribuir diseño oficial a la propuesta de dos columnas hasta disponer de fotogramas o capturas autorizadas. Separar configuración visual de reglas de sesión, puntuación y exposición de soluciones. El modo de familiarización debe ser independiente de convocatoria evaluada.
