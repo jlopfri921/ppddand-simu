@@ -1,0 +1,14 @@
+{
+    auto_https disable_redirects
+}
+https://{$PPDD_SITE:localhost} {
+    tls internal
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        X-Frame-Options DENY
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        -Server
+    }
+    reverse_proxy frontend:80
+}

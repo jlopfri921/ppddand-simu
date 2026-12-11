@@ -25,3 +25,6 @@ Migración 0005, login, sesiones de dos horas, revocación, protección de espac
 
 ## A9 — Panel administrativo docente
 Alta por identificador y correo, selección de perfiles, listado, estado de activación, habilitación/deshabilitación, edición de permisos y regeneración de códigos pendientes. Código visible temporalmente, sin almacenamiento local en navegador. Entrega manual; SMTP y recuperación docente pendientes. No usar datos reales hasta HTTPS y validación integral.
+
+## A11–A12 — HTTPS y pruebas positivas
+Perfil opcional local: `docker compose -f compose.yml -f compose.https.yml up --build -d`. Requiere Compose compatible con !reset. Caddy usa CA interna, publica 8443 en localhost y retira el puerto HTTP directo del frontend. Importar únicamente el certificado raíz de la instalación autorizada en clientes de prueba; no compartir su clave privada. Acceder por https://localhost:8443. Para red institucional hace falta configurar nombre DNS, certificado de confianza y autorización del centro. CI añade pruebas positivas de login, alta, activación de un uso, aislamiento de roles y revocación por cambios y deshabilitación. Pendientes: verificación CI, protección por cuenta/origen, recuperación integral y revisión de seguridad. No producción.

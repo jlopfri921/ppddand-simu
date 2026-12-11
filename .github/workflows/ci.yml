@@ -58,13 +58,27 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"idea_id":"test","email":"test@example.invalid","roles":["corrector"]}' http://127.0.0.1:8080/api/admin/teachers)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{"enabled":false,"roles":["corrector"]}' http://127.0.0.1:8080/api/admin/teachers/1/permissions)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/admin/teachers/1/activation)" = 401
+      - name: HTTPS and positive security flow
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: |
+          docker compose -f compose.yml -f compose.https.yml up -d --build
+          for i in $(seq 1 60); do
+            if docker compose -f compose.yml -f compose.https.yml cp gateway:/data/caddy/pki/authorities/local/root.crt /tmp/ppdd-ci-ca.crt && curl -fsS --cacert /tmp/ppdd-ci-ca.crt https://localhost:8443/api/health; then break; fi
+            sleep 2
+          done
+          curl -fsS --cacert /tmp/ppdd-ci-ca.crt https://localhost:8443/api/health
+          # Seed an administrator only inside the disposable CI database.
+          CI_ADMIN_PASSWORD=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')
+          docker compose exec -T -e CI_ADMIN_PASSWORD="$CI_ADMIN_PASSWORD" backend python -c "import os,psycopg; from security import hasher; c=psycopg.connect(); c.execute('INSERT INTO admin_credentials(id,password_hash,configured) VALUES (1,%s,true)',(hasher.hash(os.environ['CI_ADMIN_PASSWORD']),)); c.commit(); c.close()"
+          python tests/security_flow.py https://localhost:8443 /tmp/ppdd-ci-ca.crt "$CI_ADMIN_PASSWORD"
       - name: Logs
         if: always()
-        run: docker compose logs
+        run: docker compose -f compose.yml -f compose.https.yml logs
         env:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
       - name: Cleanup
         if: always()
-        run: docker compose down -v
+        run: docker compose -f compose.yml -f compose.https.yml down -v
         env:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
