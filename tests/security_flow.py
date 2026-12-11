@@ -141,6 +141,24 @@ assert stats["participants"][1]["finish_reason"]=="timeout"
 assert stats["participants"][1]["answered"]==1
 assert not stats["participants"][2]["submitted"]
 call(second,"/api/student/exam",expected=401)
+corrector=client()
+cor_pw=secrets.token_urlsafe(24)
+cor=call(admin,"/api/admin/teachers","POST",{"idea_id":"ci_corrector","email":"cor@example.invalid","roles":["corrector"]},201)
+call(corrector,"/api/teacher/activate","POST",{"code":cor["activation_code"],"password":cor_pw})
+call(corrector,"/api/teacher/login","POST",{"idea_id":"ci_corrector","password":cor_pw})
+call(corrector,f"/api/teacher/convocations/{cid}/correction",expected=404)
+call(teacher,f"/api/teacher/convocations/{cid}/correctors","PUT",{"teacher_ids":[cor["id"]]})
+call(applicator,f"/api/teacher/convocations/{cid}/correction",expected=403)
+assert call(corrector,"/api/teacher/correction/convocations")["convocations"][0]["id"]==cid
+call(corrector,f"/api/teacher/convocations/{cid}/correction/run","POST",{})
+result=call(corrector,f"/api/teacher/convocations/{cid}/correction")
+assert result["corrected"]
+assert result["participants"][0]["score"]==1
+assert result["participants"][1]["score"]==0
+assert result["participants"][2]["score"] is None
+assert {i["status"] for i in result["participants"][0]["items"]}=={"correct","omitted"}
+assert {i["status"] for i in result["participants"][1]["items"]}=={"incorrect","omitted"}
+assert call(corrector,f"/api/teacher/convocations/{cid}/correction/run","POST",{})["already_exists"]
 call(teacher,f"/api/teacher/convocations/{cid}/cancel","POST",{},404)
 call(teacher,f"/api/teacher/convocations/{cid}","PUT",payload,404)
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})

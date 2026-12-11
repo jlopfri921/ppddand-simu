@@ -67,3 +67,6 @@ app.include_router(exams_router)
 
 from student import router as student_router
 app.include_router(student_router)
+
+from correction import router as correction_router
+app.include_router(correction_router)

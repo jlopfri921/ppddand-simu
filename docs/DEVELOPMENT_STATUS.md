@@ -61,3 +61,6 @@ Worker de cierre cada 5 s, idempotente mediante bloqueo de filas PostgreSQL. Con
 
 ## C14.1 — Corrección de cookie de sesión
 CI 48860490499 falló en el primer login positivo del alumnado: Starlette exige datetime con timezone.utc para serializar Expires en GMT; psycopg devuelve un objeto de zona distinto aunque su desplazamiento sea cero. Normalización explícita a timezone.utc antes de emitir la cookie. Se conserva la prueba positiva y se mejora el diagnóstico de errores HTTP no JSON sin imprimir secretos. Pendiente nueva CI.
+
+## D1–D3 — Corrección automática inicial
+Migración 0012: asignación de correctores, ejecución idempotente sobre convocatoria cerrada y versión vinculada, puntuación de selección única, omisiones diferenciadas de errores y ausencias sin nota. Ítems no soportados quedan pendientes sin puntuación. Persistencia por ítem y auditoría. API protegida para gestor propietario y corrector asignado; CI amplía pruebas de puntuación y aislamiento. Pendientes: interfaz, corrección manual, rúbricas, puntuación parcial real, consolidación y eliminación de datos individuales tras generar agregados. No usar para calificación oficial.
