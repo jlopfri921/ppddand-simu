@@ -49,3 +49,6 @@ Selección filtrada por materia, versión, número de preguntas, previsualizaci�
 
 ## B8/C1 — Apertura y acceso ficticio
 Migración 0009. Apertura manual autorizada con modelo, participantes y aplicador activo obligatorios. Cierre revoca sesiones. Login del alumnado por convocatoria, usuario y clave aleatoria de tarjeta; cookie independiente, una sesión por plaza, caducidad común desde apertura. No se sirve aún contenido al alumnado. La fecha programada es informativa y la apertura manual define el plazo. Pendientes: limitación de intentos/origen, navegador, comprobación técnica, respuestas, supervisión y cierre automático. No despliegue en producción.
+
+## C1–C10 — Primer motor de examen de selección única
+Migración 0010: respuestas y marcas de revisión persistentes, entrega definitiva, acceso de estudiante sin soluciones mediante lista explícita de campos. Interfaz de login, instrucciones básicas, estímulo, navegación, guardado confirmado, contador sincronizado inicialmente con servidor y entrega. Gestor y aplicador pueden abrir/cerrar desde interfaz. El tiempo expirado bloquea escrituras; falta cierre automático y consolidación de entregas por expiración. No hay cola offline, audio, otros tipos de ítem, ni comprobación técnica real. Pendientes CI, pruebas positivas de alumno, navegador y seguridad de producción.

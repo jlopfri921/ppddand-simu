@@ -52,3 +52,53 @@ def logout(request:Request,response:Response):
             conn.execute("DELETE FROM student_sessions WHERE token_hash=%s",(digest(token),))
     response.delete_cookie(COOKIE,path="/api/student",secure=True,httponly=True,samesite="strict")
     return {"authenticated":False}
+
+
+def active_attempt(conn,request):
+    token=request.cookies.get(COOKIE)
+    if not token or len(token)>128: raise HTTPException(401,"Sesión requerida")
+    # Lock the convocation first, matching login and close operations.
+    session=conn.execute("SELECT convocation_id,position FROM student_sessions WHERE token_hash=%s",(digest(token),)).fetchone()
+    if not session: raise HTTPException(401,"Sesión no disponible")
+    cid,pos=session
+    c=conn.execute("SELECT exam_version_id FROM convocations WHERE id=%s AND status='open' AND opened_at+duration_minutes*interval '1 minute'>clock_timestamp() FOR UPDATE",(cid,)).fetchone()
+    if not c: raise HTTPException(401,"Prueba no disponible")
+    if not conn.execute("SELECT 1 FROM student_sessions WHERE token_hash=%s AND expires_at>clock_timestamp()",(digest(token),)).fetchone():
+        raise HTTPException(401,"Sesión no disponible")
+    p=conn.execute("SELECT submitted_at FROM participants WHERE convocation_id=%s AND position=%s FOR UPDATE",(cid,pos)).fetchone()
+    if not p: raise HTTPException(401,"Participante no disponible")
+    content=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(c[0],)).fetchone()[0]
+    return cid,pos,p[0],content
+
+class Answer(BaseModel):
+    choice:int|None=Field(default=None,ge=0)
+    review:bool=False
+
+@router.get("/exam")
+def exam(request:Request,response:Response):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        cid,pos,submitted,content=active_attempt(conn,request)
+        answers=conn.execute("SELECT question_id,choice,review FROM student_answers WHERE convocation_id=%s AND position=%s",(cid,pos)).fetchall()
+        # Explicit allowlist: never send answer keys, scores or teacher metadata.
+        questions=[{"id":q["id"],"type":q["type"],"prompt":q["prompt"],"options":q["options"]} for q in content["questions"]]
+        return {"stimulus":{"type":"text","text":content["stimulus"]["text"]},"questions":questions,"answers":{q:{"choice":a,"review":r} for q,a,r in answers},"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
+
+@router.put("/answers/{question_id}")
+def save_answer(question_id:str,body:Answer,request:Request):
+    with psycopg.connect() as conn:
+        cid,pos,submitted,content=active_attempt(conn,request)
+        if submitted: raise HTTPException(409,"Prueba entregada")
+        q=next((q for q in content["questions"] if q["id"]==question_id),None)
+        if not q or q["type"]!="single_choice" or (body.choice is not None and body.choice>=len(q["options"])):
+            raise HTTPException(422,"Respuesta no válida")
+        conn.execute("INSERT INTO student_answers(convocation_id,position,question_id,choice,review) VALUES (%s,%s,%s,%s,%s) ON CONFLICT(convocation_id,position,question_id) DO UPDATE SET choice=excluded.choice,review=excluded.review,updated_at=now()",(cid,pos,question_id,body.choice,body.review))
+    return {"saved":True}
+
+@router.post("/submit")
+def submit(request:Request):
+    with psycopg.connect() as conn:
+        cid,pos,submitted,_=active_attempt(conn,request)
+        if not submitted:
+            conn.execute("UPDATE participants SET submitted_at=now() WHERE convocation_id=%s AND position=%s",(cid,pos))
+    return {"submitted":True}
