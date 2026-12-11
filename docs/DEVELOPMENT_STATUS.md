@@ -298,3 +298,6 @@ Adaptador Ollama controlado por configuración del servidor, desactivado por def
 
 ## D18.11.2 — Configuración e interfaz Ollama
 Overlay Compose opcional, variables de despliegue, guía de configuración segura y panel docente de conectividad y modelos autorizados. No modifica la configuración desde navegador ni genera preguntas todavía. Pendientes CI, prueba real con Ollama y conexión con generación de contenidos.
+
+## D18.11.3 — Plantillas por materia y perfil
+Migración 0032, plantillas iniciales LEN/MAT/ENG/FRA y alternativa genérica, API de consulta, historial y revisión optimista por gestor. Perfil inicial 2025/26, sin afirmar alineación oficial verificada. Instrucciones comunes de seguridad separadas. Pendientes interfaz de edición, generación efectiva, pruebas y perfiles dinámicos. CI 48890773815 superada.
