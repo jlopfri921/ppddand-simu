@@ -112,3 +112,6 @@ Migración 0019, creación atómica de convocatorias por grupos seleccionados de
 
 ## D17.7.2 — Escritorio de campañas
 Creación visual por materia y modelo con política versionada, modo, duración y modalidad de escucha visibles, selección masiva o individual de grupos, horarios comunes o independientes, confirmación, listado y detalle. Convocatorias de campaña ocultan los controles de cambio de modelo y duración. CI 48868568767 superada; nueva CI y pruebas de navegador pendientes. No existe aún filtro de nivel en catálogo de grupos ni edición de horarios de campañas ya creadas.
+
+## D17.8 — Interfaz multimedia y política de escucha
+Biblioteca visual con importación PNG/JPEG/WAV PCM, límites de tamaño, descripción, procedencia, transcripción, filtros, paginación y vista previa docente con imagen/audio nativos. Selector de audio y condiciones de escucha en creación de actividad escrita, modo fiel colectivo y entrenamiento configurable. Selector inicial limitado a los primeros 100 recursos de materia; pendiente búsqueda/paginación específica de audios, MP3/OGG, asociación de imágenes, reproductores de pruebas, cuotas y validación de navegador. CI pendiente.
