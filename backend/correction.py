@@ -91,11 +91,11 @@ def results(cid:int,response:Response,user=Depends(reader)):
         if row[1]!="closed":raise HTTPException(409,"Convocatoria no cerrada")
         corrected=bool(conn.execute("SELECT 1 FROM correction_runs WHERE convocation_id=%s",(cid,)).fetchone())
         participants=conn.execute("SELECT position,submitted_at IS NOT NULL,finish_reason FROM participants WHERE convocation_id=%s ORDER BY position",(cid,)).fetchall()
-        items=conn.execute("SELECT position,question_id,status,score,max_score FROM correction_items WHERE convocation_id=%s ORDER BY position,question_id",(cid,)).fetchall()
+        items=conn.execute("SELECT position,question_id,status,score,max_score,manual_levels IS NOT NULL FROM correction_items WHERE convocation_id=%s ORDER BY position,question_id",(cid,)).fetchall()
         assigned=[r[0] for r in conn.execute("SELECT teacher_id FROM convocation_correctors WHERE convocation_id=%s ORDER BY teacher_id",(cid,)).fetchall()]
     by_position={}
-    for p,q,s,v,m in items:
-        by_position.setdefault(p,[]).append({"question_id":q,"status":s,"score":float(v) if v is not None else None,"max_score":float(m)})
+    for p,q,s,v,m,manual in items:
+        by_position.setdefault(p,[]).append({"question_id":q,"status":s,"score":float(v) if v is not None else None,"max_score":float(m),"manual":manual or s=="pending"})
     rows=[]
     for p,submitted,reason in participants:
         records=by_position.get(p,[])

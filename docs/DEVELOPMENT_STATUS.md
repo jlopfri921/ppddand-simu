@@ -76,3 +76,6 @@ Migración 0014: rúbricas por materia con propietario, versiones inmutables med
 
 ## D4.2 — Vinculación y corrección manual
 API de creación de modelos originales de una pregunta abierta/corta vinculada a versión de rúbrica compatible con materia. Copia de rúbrica en versión de examen. Migración 0015: niveles seleccionados, puntuación parcial, autor, fecha y revisión optimista. API de detalle y corrección manual con cálculo de puntos en servidor; omisiones no se corrigen manualmente. Pendientes interfaz de autoría y corrección manual, prueba integral textual, códigos configurables y revisión pedagógica. No se incluyen modelos adicionales precargados.
+
+## D4.3 — Interfaz de autoría y corrección manual
+Gestor crea modelo de un ítem escrito y selecciona última versión disponible de rúbrica por materia. Corrector consulta texto, descriptores y selecciona niveles por participante o pregunta; puntuación provisional en interfaz, definitiva calculada en servidor. Recarga para conflictos de revisión, revisión manual identificada en resultados. Pendiente CI, prueba integral de respuesta escrita, navegación real, códigos configurables y autoría de múltiples ítems.
