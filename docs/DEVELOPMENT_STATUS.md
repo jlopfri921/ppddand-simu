@@ -262,3 +262,6 @@ Constructor con listado de versiones, apertura de modelos compuestos, edición s
 
 ## D18.9.6 — Pruebas de borradores y versiones
 Escenario HTTPS para documentos incompletos, recuperación, roles, revisiones obsoletas, finalización validada, versiones sucesivas, historial, copia independiente y eliminación sin alterar snapshots. CI 48885602653 y 48885776640 superadas. Nueva CI pendiente; no sustituye pruebas de navegador ni concurrencia paralela real.
+
+## D18.10.1 — Motor de revisión pedagógica de preguntas
+Migración 0027, historial por versión y transiciones transaccionales con estado esperado. Autor solicita revisión; otro gestor valida o devuelve con justificación; autor archiva borrador o validada con motivo. No cambia contenido ni snapshots previos. La validación no equivale a aprobación oficial. Pendientes asignación de revisores, listas de control, interfaz, pruebas y revisión de modelos. CI 48886098303 superada.

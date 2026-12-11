@@ -161,3 +161,35 @@ def revise(qid:int,body:Revise,user=Depends(manager)):
         vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content,stimulus_version_id) VALUES (%s,%s,%s,%s) RETURNING id",(qid,current+1,Jsonb(data),body.stimulus_version_id)).fetchone()[0]
         audit(conn,qid,user)
     return {"id":qid,"version":current+1,"version_id":vid}
+
+class ReviewTransition(BaseModel):
+    expected_status:Literal["draft","in_review","validated","archived"]
+    next_status:Literal["draft","in_review","validated","archived"]
+    note:str=Field(default="",max_length=4000)
+
+@router.get("/versions/{vid}/review")
+def review_history(vid:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        row=conn.execute("SELECT v.id,v.review_status,q.owner_id FROM bank_question_versions v JOIN bank_questions q ON q.id=v.question_id WHERE v.id=%s",(vid,)).fetchone()
+        if not row:raise HTTPException(404,"Versión no disponible")
+        events=conn.execute("SELECT actor_id,previous_status,next_status,note,created_at FROM question_review_events WHERE version_id=%s ORDER BY id DESC",(vid,)).fetchall()
+    return {"version":row,"events":events,"user_id":user["id"]}
+
+@router.post("/versions/{vid}/review")
+def transition_review(vid:int,body:ReviewTransition,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT v.review_status,q.owner_id FROM bank_question_versions v JOIN bank_questions q ON q.id=v.question_id WHERE v.id=%s FOR UPDATE OF v",(vid,)).fetchone()
+        if not row:raise HTTPException(404,"Versión no disponible")
+        status,owner=row
+        if status!=body.expected_status:raise HTTPException(409,"El estado ha cambiado")
+        own=owner==user["id"]
+        next_status=body.next_status
+        allowed=(own and status=="draft" and next_status=="in_review") or (not own and status=="in_review" and next_status in ("validated","draft")) or (own and status in ("draft","validated") and next_status=="archived")
+        if not allowed:raise HTTPException(403,"Transición no autorizada; la validación requiere otro gestor")
+        note=body.note.strip()
+        if next_status in ("validated","draft","archived") and not note:raise HTTPException(422,"Justificación obligatoria")
+        conn.execute("UPDATE bank_question_versions SET review_status=%s WHERE id=%s",(next_status,vid))
+        conn.execute("INSERT INTO question_review_events(version_id,actor_id,previous_status,next_status,note) VALUES (%s,%s,%s,%s,%s)",(vid,user["id"],status,next_status,note))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"question_review:{vid}:{status}:{next_status}:teacher:{user['id']}",))
+    return {"version_id":vid,"review_status":next_status}
