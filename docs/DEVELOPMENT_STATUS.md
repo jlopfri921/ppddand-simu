@@ -199,3 +199,6 @@ Corregida la omisión de numeric_answers.py del Dockerfile, causa de ModuleNotFo
 
 ## D18.6.10.2 — Integración de preguntas objetivas
 Añadido escenario HTTPS con ocho tipos nuevos, banco, composición, convocatoria, respuestas inválidas, persistencia tras nuevo inicio de sesión, ausencia de claves, imagen autorizada, supervisión y corrección total/normalizada. Pendiente ejecución CI; no equivale a prueba de navegador.
+
+## D18.6.10.3 — Previsualización de modalidades
+CI 48878918369 satisfactoria: resuelto empaquetado numérico y comprobaciones de puntuación. Nuevo QuestionPreview común al banco y selector de modelo, controles interactivos para todas las modalidades y soluciones docentes opcionales. Corrige patrón de arrastre que buscaba una barra invertida literal. CI de integración 48879222949 todavía pendiente al iniciar este bloque. No se ha ejecutado navegador.
