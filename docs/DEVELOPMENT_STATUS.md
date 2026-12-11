@@ -82,3 +82,6 @@ Gestor crea modelo de un ítem escrito y selecciona última versión disponible 
 
 ## D4.4 — Prueba integral de corrección manual
 Amplía el flujo HTTPS con una segunda convocatoria escrita independiente: creación de rúbrica y modelo, incompatibilidad de materia, código duplicado, conservación de rúbrica al editarla, tarjetas reales, ausencia de soluciones en alumnado, persistencia textual, omisiones, ausencia, puntuación parcial decimal, límites, revisiones concurrentes, idempotencia, retirada de acceso. Pendiente ejecución CI; no sustituye pruebas de navegador ni evaluación pedagógica.
+
+## D13–D14 — Banco de preguntas
+Migración 0016: banco independiente de modelos, propiedad docente, versiones de contenido, clasificación local por materia, competencia, criterio, ámbito, dificultad, etiquetas y procedencia original. API protegida de creación, revisión, historial y búsqueda paginada. Validación de opciones y rúbricas, copia de rúbrica en versión escrita, conflicto de edición. Estado inicial borrador; flujo de revisión y editor visual pendientes. No se han importado preguntas oficiales ni añadido contenido permanente. CI integral anterior 48864077322 superada tras reejecución por incidencia Docker Hub; nueva CI pendiente.

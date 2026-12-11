@@ -67,6 +67,16 @@ call(teacher,f"/api/teacher/rubrics/{rub['id']}/versions","POST",{**rubric,"titl
 call(teacher,f"/api/teacher/rubrics/{rub['id']}/versions","POST",{**rubric,"expected_version":1},409)
 versions=call(teacher,f"/api/teacher/rubrics/{rub['id']}/versions")["versions"]
 assert len(versions)==2 and versions[1]["content"]["title"]=="Rúbrica ficticia CI"
+bankpath="/api/teacher/bank/questions"
+bankq={"title":"Lectura CI","prompt":"¿Qué actividad se menciona?","stimulus":"La biblioteca organiza una lectura.","type":"single_choice","options":["Lectura","Carrera"],"correct_index":0,"points":"1","competency":"Comprensión escrita","difficulty":"basic"}
+call(anonymous,bankpath,expected=401)
+bq=call(teacher,bankpath,"POST",{**bankq,"subject_id":subject},201)
+call(teacher,bankpath,"POST",{**bankq,"subject_id":subject,"correct_index":9},422)
+assert call(teacher,bankpath+"?difficulty=basic&search=Lectura")["questions"][0]["id"]==bq["id"]
+call(teacher,bankpath+f"/{bq['id']}/versions","POST",{**bankq,"title":"Lectura revisada","expected_version":1},201)
+call(teacher,bankpath+f"/{bq['id']}/versions","POST",{**bankq,"expected_version":1},409)
+history=call(teacher,bankpath+f"/{bq['id']}/versions")["versions"]
+assert len(history)==2 and history[1]["content"]["title"]=="Lectura CI"
 payload={"group_id":group,"subject_id":subject,"title":"Simulacro ficticio CI","part":"Parte 1","scheduled_at":"2027-01-15T10:00:00+01:00","duration_minutes":60}
 call(anonymous,"/api/teacher/convocations","POST",payload,401)
 cid=call(teacher,"/api/teacher/convocations","POST",payload,201)["id"]

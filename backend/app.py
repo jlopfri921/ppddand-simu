@@ -73,3 +73,6 @@ app.include_router(correction_router)
 
 from rubrics import router as rubrics_router
 app.include_router(rubrics_router)
+
+from bank import router as bank_router
+app.include_router(bank_router)

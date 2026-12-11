@@ -1,0 +1,88 @@
+"""Original reusable questions. Metadata are local training classifications, not official mappings."""
+from decimal import Decimal
+from typing import Literal
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from fastapi import APIRouter,Depends,HTTPException,Response,Query
+from pydantic import BaseModel,Field,model_validator
+from teachers import require_roles
+from rubrics import Rubric
+router=APIRouter(prefix="/api/teacher/bank/questions")
+manager=require_roles("manager")
+class Question(BaseModel):
+    title:str=Field(min_length=1,max_length=160)
+    prompt:str=Field(min_length=1,max_length=4000)
+    stimulus:str=Field(default="",max_length=12000)
+    type:Literal["single_choice","open_text","short_text"]
+    options:list[str]=Field(default_factory=list,max_length=8)
+    correct_index:int|None=Field(default=None,ge=0)
+    points:Decimal=Field(default=Decimal("1"),gt=0,le=100,decimal_places=2)
+    rubric_version_id:int|None=Field(default=None,gt=0)
+    competency:str=Field(default="",max_length=160)
+    criterion:str=Field(default="",max_length=300)
+    content_area:str=Field(default="",max_length=160)
+    difficulty:Literal["basic","intermediate","advanced"]="intermediate"
+    source_note:str=Field(default="Original docente",max_length=500)
+    tags:list[str]=Field(default_factory=list,max_length=20)
+    @model_validator(mode="after")
+    def check_shape(self):
+        if not self.title.strip() or not self.prompt.strip():raise ValueError("Título y enunciado obligatorios")
+        if any(not t.strip() or len(t)>60 for t in self.tags):raise ValueError("Etiquetas no válidas")
+        if self.type=="single_choice":
+            if not 2<=len(self.options)<=8 or any(not o.strip() or len(o)>1000 for o in self.options) or len({o.strip().casefold() for o in self.options})!=len(self.options) or self.correct_index is None or self.correct_index>=len(self.options) or self.rubric_version_id is not None:raise ValueError("Opciones y solución no válidas")
+        elif self.options or self.correct_index is not None or not self.rubric_version_id:raise ValueError("Respuesta escrita requiere rúbrica")
+        return self
+class Create(Question):
+    subject_id:int=Field(gt=0)
+class Revise(Question):
+    expected_version:int=Field(gt=0)
+def snapshot(conn,body,subject):
+    data=body.model_dump(mode="json",exclude={"subject_id","expected_version"})
+    data["provenance"]="teacher_original"
+    if body.rubric_version_id:
+        row=conn.execute("SELECT v.content FROM rubric_versions v JOIN rubrics r ON r.id=v.rubric_id WHERE v.id=%s AND r.subject_id=%s",(body.rubric_version_id,subject)).fetchone()
+        if not row:raise HTTPException(422,"Rúbrica incompatible con materia")
+        rubric=Rubric.model_validate(row[0])
+        data["rubric"]=rubric.model_dump(mode="json")
+        data["points"]=str(sum(c.levels[-1].points for c in rubric.criteria))
+    return data
+def audit(conn,qid,user):
+    conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"bank_version_created:{qid}:teacher:{user['id']}",))
+@router.get("")
+def library(response:Response,subject_id:int|None=None,search:str=Query(default="",max_length=160),difficulty:Literal["basic","intermediate","advanced"]|None=None,limit:int=Query(default=50,ge=1,le=100),offset:int=Query(default=0,ge=0),user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return {"questions":conn.execute("""SELECT q.id,q.subject_id,q.owner_id,v.id AS version_id,v.version,v.content,v.review_status
+        FROM bank_questions q JOIN LATERAL (SELECT * FROM bank_question_versions WHERE question_id=q.id ORDER BY version DESC LIMIT 1) v ON true
+        WHERE (%s::integer IS NULL OR q.subject_id=%s)
+        AND (%s::text IS NULL OR v.content->>'difficulty'=%s)
+        AND (strpos(lower(v.content->>'title'),lower(%s))>0 OR strpos(lower(v.content->>'prompt'),lower(%s))>0 OR strpos(lower(v.content->>'competency'),lower(%s))>0)
+        ORDER BY q.id DESC LIMIT %s OFFSET %s""",(subject_id,subject_id,difficulty,difficulty,search,search,search,limit,offset)).fetchall(),"user_id":user["id"]}
+@router.get("/{qid}/versions")
+def history(qid:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        rows=conn.execute("SELECT id,version,content,review_status FROM bank_question_versions WHERE question_id=%s ORDER BY version DESC",(qid,)).fetchall()
+        if not rows:raise HTTPException(404,"Pregunta no disponible")
+        return {"versions":rows}
+@router.post("",status_code=201)
+def create(body:Create,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
+        data=snapshot(conn,body,body.subject_id)
+        qid=conn.execute("INSERT INTO bank_questions(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(body.subject_id,user["id"])).fetchone()[0]
+        vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content) VALUES (%s,1,%s) RETURNING id",(qid,Jsonb(data))).fetchone()[0]
+        audit(conn,qid,user)
+    return {"id":qid,"version":1,"version_id":vid}
+@router.post("/{qid}/versions",status_code=201)
+def revise(qid:int,body:Revise,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT subject_id FROM bank_questions WHERE id=%s AND owner_id=%s FOR UPDATE",(qid,user["id"])).fetchone()
+        if not row:raise HTTPException(404,"Pregunta propia no disponible")
+        current=conn.execute("SELECT max(version) FROM bank_question_versions WHERE question_id=%s",(qid,)).fetchone()[0]
+        if current!=body.expected_version:raise HTTPException(409,"Existe una versión más reciente")
+        data=snapshot(conn,body,row[0])
+        vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content) VALUES (%s,%s,%s) RETURNING id",(qid,current+1,Jsonb(data))).fetchone()[0]
+        audit(conn,qid,user)
+    return {"id":qid,"version":current+1,"version_id":vid}
