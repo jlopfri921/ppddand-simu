@@ -1,0 +1,30 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose up --build -d
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/api/health; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/api/health | python -c 'import json,sys; assert json.load(sys.stdin)["database"]=="postgresql"'
+          curl -fsS http://127.0.0.1:8080/api/spaces | python -c 'import json,sys; assert len(json.load(sys.stdin)["spaces"])==7'
+          curl -fsS http://127.0.0.1:8080/ | grep PPDDAND-SIMU
+      - name: Logs
+        if: always()
+        run: docker compose logs
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+      - name: Cleanup
+        if: always()
+        run: docker compose down -v
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password

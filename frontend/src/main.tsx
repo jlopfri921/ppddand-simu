@@ -1,0 +1,13 @@
+import React, {useEffect,useState} from "react";
+import {createRoot} from "react-dom/client";
+import "./style.css";
+type Space={id:string;name:string;description:string};
+function App(){
+ const [spaces,setSpaces]=useState<Space[]>([]);
+ const [status,setStatus]=useState("Comprobando conexión…");
+ const [dark,setDark]=useState(()=>localStorage.getItem("theme")==="dark");
+ useEffect(()=>{document.documentElement.dataset.theme=dark?"dark":"light";localStorage.setItem("theme",dark?"dark":"light")},[dark]);
+ useEffect(()=>{Promise.all([fetch("/api/health"),fetch("/api/spaces")]).then(async ([h,s])=>{if(!h.ok||!s.ok)throw Error(); const data=await s.json();setSpaces(data.spaces);setStatus("PostgreSQL conectado")}).catch(()=>setStatus("Servicio no disponible"))},[]);
+ return <><header><strong>PPDDAND-SIMU</strong><button onClick={()=>setDark(!dark)}>{dark?"Modo claro":"Modo oscuro"}</button></header><main><p className="tag">ENTORNO DE DESARROLLO · NO OFICIAL</p><h1>Simulador Pruebas de Diagnóstico Andalucía</h1><p>Capacitación digital, aplicación, corrección y análisis de resultados.</p><p role="status">{status}</p><section aria-label="Espacios previstos">{spaces.map(s=><article key={s.id}><h2>{s.name}</h2><p>{s.description}</p><small>Pendiente de implementación</small></article>)}</section></main><footer>PPDDAND-SIMU · 0.1.0-dev · Sin datos reales del alumnado</footer></>
+}
+createRoot(document.getElementById("root")!).render(<App/>);

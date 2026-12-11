@@ -1,0 +1,27 @@
+from fastapi import FastAPI, HTTPException
+import psycopg
+
+app = FastAPI(title="PPDDAND-SIMU", version="0.1.0-dev", docs_url=None, redoc_url=None)
+
+@app.get("/api/health")
+def health():
+    try:
+        with psycopg.connect(connect_timeout=3) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+                cur.fetchone()
+    except psycopg.Error:
+        raise HTTPException(status_code=503, detail="Base de datos no disponible")
+    return {"status": "ok", "database": "postgresql", "version": app.version}
+
+@app.get("/api/spaces")
+def spaces():
+    return {"spaces": [
+        {"id":"student","name":"Alumnado","description":"Entrenamiento y simulacros"},
+        {"id":"manager","name":"Gestor y aplicador","description":"Convocatorias y contenidos"},
+        {"id":"corrector","name":"Corrector","description":"Pautas y rúbricas"},
+        {"id":"admin","name":"Administración","description":"Centro y seguridad"},
+        {"id":"analysis","name":"Análisis","description":"Indicadores y comparaciones"},
+        {"id":"results","name":"Resultados y mejora","description":"ETCP y Dirección"},
+        {"id":"help","name":"Formación y ayuda","description":"Guías y prácticas docentes"}
+    ]}
