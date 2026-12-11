@@ -154,3 +154,6 @@ Gestor puede crear modelos compuestos, seleccionar materia, código, título, in
 
 ## D18.4 — Reorganización de preguntas
 Traslado entre unidades conservando ID de versión, orden de las restantes y puntuación. Prevención de incompatibilidad del estímulo común; selector de destino accesible por teclado. Paginación de estímulos (50 por página) con conservación de selecciones previas. CI y prueba de navegador pendientes. Una unidad vacía impide guardar el modelo. Sin migración.
+
+## D18.5.1 — Puntuación personalizada por pregunta
+El constructor permite sobrescribir el máximo de cada pregunta (0,01–100 puntos, dos decimales) sin modificar el banco. Conserva la puntuación original y la efectiva en el snapshot. La corrección cerrada usa el máximo efectivo; la manual escala proporcionalmente los niveles de la rúbrica y redondea a cuatro decimales, conservando el estado según la rúbrica original. Vista corrector muestra máximo y provisional efectivos. Las puntuaciones siguen a la pregunta al trasladarla. Pendientes CI y pruebas específicas, pesos explícitos por unidad, escalas normalizadas y desglose analítico. Sin migración.

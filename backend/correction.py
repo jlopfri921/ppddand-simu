@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 import psycopg
 from psycopg.rows import dict_row
 from fastapi import APIRouter,Depends,HTTPException,Response
@@ -129,7 +129,7 @@ def manual_detail(cid:int,pos:int,qid:str,response:Response,user=Depends(reader)
         q,item,text=manual_question(conn,cid,pos,qid,user)
         content=conn.execute("SELECT v.content FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id WHERE c.id=%s",(cid,)).fetchone()[0]
         unit=next((u for u in content.get("units",[]) if u["id"]==q.get("unit_id")),None)
-    return {"unit_title":unit["title"] if unit else None,"stimulus_text":q.get("stimulus_text") or (unit["stimulus"]["text"] if unit else content["stimulus"]["text"]),"prompt":q["prompt"],"answer":text,"rubric":q["rubric"],"levels":item[1],"revision":item[2]}
+    return {"unit_title":unit["title"] if unit else None,"stimulus_text":q.get("stimulus_text") or (unit["stimulus"]["text"] if unit else content["stimulus"]["text"]),"max_score":q["points"],"prompt":q["prompt"],"answer":text,"rubric":q["rubric"],"levels":item[1],"revision":item[2]}
 
 @router.put("/convocations/{cid}/correction/{pos}/{qid}")
 def manual_save(cid:int,pos:int,qid:str,body:ManualInput,user=Depends(reader)):
@@ -139,8 +139,10 @@ def manual_save(cid:int,pos:int,qid:str,body:ManualInput,user=Depends(reader)):
         rubric=Rubric.model_validate(q["rubric"])
         if len(body.levels)!=len(rubric.criteria) or any(not 0<=n<len(c.levels) for n,c in zip(body.levels,rubric.criteria)):raise HTTPException(422,"Niveles no válidos")
         score=sum(c.levels[n].points for n,c in zip(body.levels,rubric.criteria))
-        maximum=sum(c.levels[-1].points for c in rubric.criteria)
-        status="correct" if score==maximum else "incorrect" if score==0 else "partial"
+        rubric_maximum=sum(c.levels[-1].points for c in rubric.criteria)
+        maximum=Decimal(str(q["points"]))
+        status="correct" if score==rubric_maximum else "incorrect" if score==0 else "partial"
+        score=(score*maximum/rubric_maximum).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP) if rubric_maximum>0 else Decimal(0)
         conn.execute("UPDATE correction_items SET status=%s,score=%s,manual_levels=%s,corrected_by=%s,corrected_at=now(),revision=revision+1 WHERE convocation_id=%s AND position=%s AND question_id=%s",(status,score,Jsonb(body.levels),user["id"],cid,pos,qid))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"manual_correction:{cid}:{pos}:{qid}:teacher:{user['id']}",))
     return {"score":float(score),"max_score":float(maximum),"revision":item[2]+1}

@@ -180,9 +180,12 @@ def create_open_model(body:OpenModel,user=Depends(manager)):
 class UnitInput(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     question_version_ids:list[int]=Field(min_length=1,max_length=100)
+    points_override:dict[int,Decimal]=Field(default_factory=dict,max_length=100)
     stimulus_version_id:int|None=Field(default=None,gt=0)
     @model_validator(mode="after")
     def check_ids(self):
+        if any(k not in self.question_version_ids or not v.is_finite() or v<Decimal("0.01") or v>100 or v!=v.quantize(Decimal("0.01")) for k,v in self.points_override.items()):
+            raise ValueError("Puntuaciones personalizadas no válidas")
         if not self.title.strip() or any(v<=0 for v in self.question_version_ids) or len(set(self.question_version_ids))!=len(self.question_version_ids):
             raise ValueError("Unidad o versiones de preguntas no válidas")
         return self
@@ -226,7 +229,10 @@ def compose_units(conn,body):
             question.update({"id":f"q{len(questions)+1}","unit_id":uid,"bank_question_version_id":vid,"stimulus_text":"" if common is not None else own})
             for k in ("correct_index","rubric","rubric_version_id","competency","criterion","content_area","difficulty"):
                 if k in data:question[k]=data[k]
-            question["points"]=float(Decimal(str(question["points"])))
+            original=Decimal(str(question["points"]))
+            if vid in u.points_override and original<=0:raise HTTPException(422,"La rúbrica debe tener puntuación máxima positiva")
+            question["original_points"]=float(original)
+            question["points"]=float(u.points_override.get(vid,original))
             questions.append(question)
             unit["question_ids"].append(question["id"])
         units.append(unit)
