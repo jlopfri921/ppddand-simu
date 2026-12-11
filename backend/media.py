@@ -89,3 +89,38 @@ def download_mp3(mid:int,user=Depends(manager)):
         response=mp3_attachment(mid,row[0],bytes(row[1]))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"media_mp3_export:{mid}:teacher:{user['id']}",))
     return response
+
+from typing import Literal
+from psycopg.types.json import Jsonb
+MEDIA_COMMON={"rights":"Procedencia y autorización","level":"Adecuación educativa","accessibility":"Descripción y accesibilidad","accuracy":"Exactitud del contenido"}
+AUDIO_CHECKS={"naturalness":"Naturalidad de las voces","pronunciation":"Pronunciación y entonación","pace":"Velocidad y pausas","transcript":"Fidelidad de la transcripción","sound":"Inteligibilidad y calidad sonora","language":"Corrección lingüística","effects":"Efectos y música no dificultan la escucha"}
+IMAGE_CHECKS={"legibility":"Legibilidad y contraste","composition":"Composición sin elementos distractores"}
+def media_criteria(mime):
+    return {**MEDIA_COMMON,**(AUDIO_CHECKS if mime.startswith("audio/") else IMAGE_CHECKS)}
+class MediaReview(BaseModel):
+    decision:Literal["validated","needs_changes"]
+    checklist:dict[str,Literal["pass","fail"]]=Field(max_length=11)
+    note:str=Field(min_length=1,max_length=4000)
+    expected_review_id:int|None=Field(default=None,gt=0)
+@router.get("/{mid}/review")
+def media_review_history(mid:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        row=conn.execute("SELECT id,owner_id,mime_type FROM bank_media WHERE id=%s",(mid,)).fetchone()
+        if not row:raise HTTPException(404,"Recurso no disponible")
+        events=conn.execute("SELECT id,reviewer_id,decision,checklist,note,created_at FROM media_reviews WHERE media_id=%s ORDER BY id DESC LIMIT 100",(mid,)).fetchall()
+    return {"criteria":media_criteria(row["mime_type"]),"events":events,"can_review":row["owner_id"]!=user["id"]}
+@router.post("/{mid}/review",status_code=201)
+def review_media(mid:int,body:MediaReview,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT owner_id,mime_type FROM bank_media WHERE id=%s FOR UPDATE",(mid,)).fetchone()
+        if not row:raise HTTPException(404,"Recurso no disponible")
+        if row[0]==user["id"]:raise HTTPException(403,"La revisión requiere otro gestor")
+        latest=conn.execute("SELECT id FROM media_reviews WHERE media_id=%s ORDER BY id DESC LIMIT 1",(mid,)).fetchone()
+        if (latest[0] if latest else None)!=body.expected_review_id:raise HTTPException(409,"La revisión ha cambiado")
+        keys=set(media_criteria(row[1]))
+        if set(body.checklist)-keys or not body.note.strip():raise HTTPException(422,"Comprobaciones o justificación no válidas")
+        if body.decision=="validated" and (set(body.checklist)!=keys or "fail" in body.checklist.values()):raise HTTPException(422,"Complete favorablemente todas las comprobaciones")
+        rid=conn.execute("INSERT INTO media_reviews(media_id,reviewer_id,decision,checklist,note) VALUES (%s,%s,%s,%s,%s) RETURNING id",(mid,user["id"],body.decision,Jsonb(body.checklist),body.note.strip())).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"media_review:{mid}:{rid}:{body.decision}:teacher:{user['id']}",))
+    return {"id":rid,"decision":body.decision}

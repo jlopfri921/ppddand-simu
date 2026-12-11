@@ -277,3 +277,6 @@ Cola de asignaciones por materia, consulta de la versión exacta (incluidas hist
 
 ## D18.10.5 — Lista de comprobación pedagógica
 Migración 0029: checklist JSONB en cada decisión. Doce dimensiones, validación requiere todas conformes o no aplicables solo para rúbrica/media; el servidor exige rúbrica en abiertas y media en hotspot. Devolución admite comprobaciones parciales. Formulario e historial por versión. No equivale a evaluación oficial. Pendiente CI, pruebas específicas y validación multimedia ampliada. CI 48887181480 superada.
+
+## D18.10.6 — Revisión lingüística y multimedia
+Migración 0030, evaluación humana independiente por recurso inmutable, once comprobaciones de audio y seis de imagen, historial, bloqueo optimista y justificación. Panel en biblioteca multimedia junto a reproducción y transcripción. No genera audios ni certifica automáticamente el idioma; pendiente CI, pruebas y exigencia de recursos validados para publicación interna. CI 48887437907 superada.
