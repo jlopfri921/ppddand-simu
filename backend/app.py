@@ -42,3 +42,6 @@ app.include_router(admin_router)
 
 from institution import router as institution_router
 app.include_router(institution_router)
+
+from teachers import router as teachers_router
+app.include_router(teachers_router)

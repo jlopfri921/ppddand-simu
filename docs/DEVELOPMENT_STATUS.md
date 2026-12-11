@@ -16,3 +16,6 @@ Migración 0003. En consola del servidor: `docker compose exec backend python re
 
 ## A3/A10 — Administración institucional inicial
 Panel visual con login, aviso de instalación por consola, edición de centro, creación y activación de cursos, alta de materias/idiomas y grupos ficticios. Todas las rutas institucionales requieren sesión de administrador. No hay todavía edición/borrado de grupos o materias, alta docente ni HTTPS. No usar fuera de entorno de desarrollo.
+
+## A9 — Registro docente (backend inicial)
+Migración 0004. Alta protegida, roles, activación por código aleatorio de un uso válido 24 horas, contraseña independiente Argon2id, reemisión previa a activación, deshabilitación y revocación de sesiones. No se integra IdEA. Pendientes: login docente, aplicación efectiva de roles a módulos, interfaz, SMTP opcional, pruebas positivas y HTTPS. No usar datos reales aún.
