@@ -467,6 +467,81 @@ assert ores["score"]==sum(f[3] for f in fixtures)
 assert ores["max_score"]==4*len(fixtures)
 assert ores["normalized_score"]==75
 assert {i["question_id"]:i["score"] for i in ores["items"]}=={q["id"]:f[3] for q,f in zip(ox2["questions"],fixtures)}
+# Unit listening isolation, authorized MP3 and offline package exports.
+from zipfile import ZipFile
+lp={"mode":"collective","repetitions":2,"reading_seconds":0,"pause_seconds":30,"media_ids":[asset["id"]]}
+mu=[{"title":"Escucha uno","question_version_ids":[versions[0]],"listening":lp,"image_ids":[image_asset["id"]],"tables":resources["tables"]},{"title":"Escucha dos","question_version_ids":[versions[1]],"listening":lp}]
+mb={"subject_id":subject,"code":"CI-UNIT-AUDIO","title":"Multimedia por unidad CI","units":mu}
+call(teacher,composite_path,"POST",{**mb,"units":[{**mu[0],"listening":{**lp,"mode":"individual"}},mu[1]]},422)
+call(teacher,composite_path,"POST",{**mb,"units":[{**mu[0],"listening":{**lp,"media_ids":[image_asset["id"]]}},mu[1]]},422)
+mm=call(teacher,composite_path,"POST",mb,201)
+mcid=call(teacher,"/api/teacher/convocations","POST",{**payload,"title":"Multimedia CI"},201)["id"]
+mpath=f"/api/teacher/convocations/{mcid}"
+call(teacher,mpath+"/exam-version","PUT",{"exam_version_id":mm["version_id"]})
+call(teacher,mpath+"/applicators","PUT",{"teacher_ids":[app["id"]]})
+downloads=mpath+"/audio-downloads"
+call(anonymous,downloads,expected=401)
+call(corrector,downloads,expected=403)
+assert len(call(applicator,downloads)["items"])==2
+mid=asset["id"]
+call(applicator,downloads+"/u9/"+str(mid)+"/mp3",expected=404)
+with applicator.open(base+downloads+"/u1/"+str(mid)+"/mp3",timeout=30) as result:
+    assert result.headers.get_content_type()=="audio/mpeg"
+    assert "attachment" in result.headers["Content-Disposition"]
+    assert len(result.read())>0
+with applicator.open(base+downloads+"/zip?application=true",timeout=60) as result:
+    with ZipFile(BytesIO(result.read())) as z:
+        names=z.namelist()
+        assert len(names)==3 and "00_Hoja_de_aplicacion.pdf" in names
+        assert sum(n.endswith(".mp3") for n in names)==2
+        assert any(n.startswith("01_unidad/") for n in names)
+        assert any(n.startswith("02_unidad/") for n in names)
+        assert "SIM-"+str(mcid) in PdfReader(BytesIO(z.read("00_Hoja_de_aplicacion.pdf"))).pages[0].extract_text()
+with applicator.open(base+downloads+"/zip?unit_id=u2",timeout=30) as result:
+    with ZipFile(BytesIO(result.read())) as z:
+        assert len(z.namelist())==1 and z.namelist()[0].startswith("02_unidad/")
+req=urllib.request.Request(base+mpath+"/credentials",data=b'{"count":3}',method="POST",headers={"Content-Type":"application/json"})
+with teacher.open(req,timeout=15) as result:
+    mpw=re.findall(r"Clave: ([A-Za-z0-9_-]+)",PdfReader(BytesIO(result.read())).pages[0].extract_text())
+call(applicator,mpath+"/open","POST",{})
+unit1=mpath+"/units/u1/listening/"
+unit2=mpath+"/units/u2/listening/"
+assert call(applicator,unit1+"status")["items"][0]["remaining"]==2
+assert call(applicator,unit2+"status")["items"][0]["remaining"]==2
+ms=call(applicator,mpath+"/supervision")
+assert len(ms["listening_units"])==2
+assert "questions" not in ms
+student_media=client()
+call(student_media,"/api/student/login","POST",{"convocation":f"SIM-{mcid}","username":f"SIM{mcid}-01","password":mpw[0]})
+mx=call(student_media,"/api/student/exam")
+assert mx["units"][0]["stimulus"]["tables"]==resources["tables"]
+assert "media_ids" not in mx["units"][0]["listening"]
+call(student_media,downloads,expected=401)
+call(student_media,"/api/student/units/u1/listening/status",expected=404)
+with student_media.open(base+"/api/student/images/"+str(image_asset["id"])+"/content",timeout=15) as result:
+    assert result.headers.get_content_type()=="image/png"
+started=call(applicator,unit1+str(mid)+"/external","POST",{},201)["play_id"]
+assert call(applicator,unit1+"status")["items"][0]["remaining"]==1
+otherstate=call(applicator,unit2+"status")
+assert otherstate["items"][0]["remaining"]==2 and otherstate["external_pending"]["id"]==started
+call(applicator,unit2+str(mid)+"/external","POST",{},409)
+finish=mpath+"/listening/external/"+str(started)+"/finish"
+call(applicator,finish,"POST",{})
+call(applicator,finish,"POST",{},404)
+assert call(applicator,unit2+"status")["items"][0]["wait_seconds"]>0
+call(applicator,unit2+str(mid)+"/external","POST",{},409)
+ci_sql(f"UPDATE listening_plays SET next_allowed_at=now()-interval '1 second' WHERE id={int(started)}")
+with applicator.open(urllib.request.Request(base+unit2+str(mid)+"/content",method="POST"),timeout=15) as result:
+    assert result.read().startswith(b"RIFF")
+assert call(applicator,unit2+"status")["items"][0]["remaining"]==1
+assert call(applicator,unit1+"status")["items"][0]["remaining"]==1
+inc=call(applicator,mpath+"/incidents","POST",{"position":None,"category":"audio"},201)["id"]
+call(applicator,mpath+"/listening/recover","POST",{"incident_id":inc,"play_id":started},201)
+assert call(applicator,unit1+"status")["items"][0]["remaining"]==2
+assert call(applicator,unit2+"status")["items"][0]["remaining"]==1
+call(student_media,"/api/student/submit","POST",{})
+call(student_media,"/api/student/images/"+str(image_asset["id"])+"/content",expected=404)
+call(applicator,mpath+"/close","POST",{})
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)

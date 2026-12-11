@@ -229,3 +229,6 @@ Migración 0025, inicio/finalización por aplicador autorizado, contador común,
 
 ## D18.7.10 — Consolidación de pausas y auditoría
 Espera compartida por convocatoria y posición, incluso entre audios/unidades; la finalización externa conserva el límite original y añade como mínimo la pausa desde el final declarado. Auditoría de autorizaciones internas. Pendientes CI y pruebas específicas. Lectura previa sigue referida a la apertura general.
+
+## D18.7.11 — Pruebas multimedia integrales
+Escenario HTTPS con dos unidades que comparten audio, exportación MP3/ZIP/PDF anticipada, control de roles, recursos visuales y ocultación de identificadores colectivos al alumno, escucha externa, bloqueo y pausa transversal, reproducción interna y restitución aislada por unidad. Pruebas registradas; CI pendiente. No prueba dispositivo físico ni navegador.
