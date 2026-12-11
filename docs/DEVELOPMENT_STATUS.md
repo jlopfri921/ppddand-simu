@@ -334,3 +334,6 @@ Ejecución explícita por actividad, bloqueo asesor PostgreSQL por intento duran
 
 ## D18.11.8c — Gestor visual de lotes
 Planificación por temas, selección común de materia, tipo, dificultad y modelo, lista de lotes privados, progreso y ejecución secuencial explícita, detención entre solicitudes y recuperación individual. No ejecuta en segundo plano. Pendientes CI y pruebas de navegador e inferencia real; clasificación individual avanzada disponible en API pero no en este formulario inicial.
+
+## D18.11.9a — Procedencia en revisiones
+Conservación de metadatos de generación y enlace a versión precedente al revisar preguntas, estímulos y rúbricas. La respuesta escrita anterior se conserva marcada como pendiente de revisión, no como solución vigente. Pendientes editor explícito de referencia, presentación docente, revisión de filtración a alumnado y pruebas de regresión. Las versiones históricas permanecen intactas.

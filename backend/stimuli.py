@@ -44,6 +44,10 @@ def revise(sid:int,body:Revise,user=Depends(manager)):
         if not conn.execute("SELECT 1 FROM bank_stimuli WHERE id=%s AND owner_id=%s FOR UPDATE",(sid,user["id"])).fetchone():raise HTTPException(404,"Estímulo propio no disponible")
         current=conn.execute("SELECT max(version) FROM bank_stimulus_versions WHERE stimulus_id=%s",(sid,)).fetchone()[0]
         if current!=body.expected_version:raise HTTPException(409,"Existe una versión más reciente")
-        vid=conn.execute("INSERT INTO bank_stimulus_versions(stimulus_id,version,content) VALUES (%s,%s,%s) RETURNING id",(sid,current+1,content(body))).fetchone()[0]
+        data=content(body).obj
+        previous=conn.execute("SELECT id,content FROM bank_stimulus_versions WHERE stimulus_id=%s AND version=%s",(sid,current)).fetchone()
+        if previous[1].get("ai_generation"):
+            data.update(provenance="ai_assisted_revised",ai_generation=previous[1]["ai_generation"],revision_of=previous[0])
+        vid=conn.execute("INSERT INTO bank_stimulus_versions(stimulus_id,version,content) VALUES (%s,%s,%s) RETURNING id",(sid,current+1,Jsonb(data))).fetchone()[0]
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"stimulus_revised:{sid}:teacher:{user['id']}",))
     return {"id":sid,"version":current+1,"version_id":vid}

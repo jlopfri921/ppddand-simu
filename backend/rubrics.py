@@ -63,6 +63,10 @@ def revise(rid:int,body:Revise,user=Depends(manager)):
         if not conn.execute("SELECT 1 FROM rubrics WHERE id=%s AND owner_id=%s FOR UPDATE",(rid,user["id"])).fetchone():raise HTTPException(404,"Rúbrica propia no disponible")
         current=conn.execute("SELECT max(version) FROM rubric_versions WHERE rubric_id=%s",(rid,)).fetchone()[0]
         if current!=body.expected_version:raise HTTPException(409,"Existe una versión más reciente")
-        vid=conn.execute("INSERT INTO rubric_versions(rubric_id,version,content) VALUES (%s,%s,%s) RETURNING id",(rid,current+1,Jsonb(content(body)))).fetchone()[0]
+        data=content(body)
+        previous=conn.execute("SELECT id,content FROM rubric_versions WHERE rubric_id=%s AND version=%s",(rid,current)).fetchone()
+        if previous[1].get("ai_generation"):
+            data.update(provenance="ai_assisted_revised",ai_generation=previous[1]["ai_generation"],revision_of=previous[0])
+        vid=conn.execute("INSERT INTO rubric_versions(rubric_id,version,content) VALUES (%s,%s,%s) RETURNING id",(rid,current+1,Jsonb(data))).fetchone()[0]
         audit(conn,rid,user)
     return {"id":rid,"version":current+1,"version_id":vid}

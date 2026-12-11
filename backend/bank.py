@@ -158,6 +158,18 @@ def revise(qid:int,body:Revise,user=Depends(manager)):
         current=conn.execute("SELECT max(version) FROM bank_question_versions WHERE question_id=%s",(qid,)).fetchone()[0]
         if current!=body.expected_version:raise HTTPException(409,"Existe una versión más reciente")
         data=snapshot(conn,body,row[0])
+        previous=conn.execute("SELECT id,content FROM bank_question_versions WHERE question_id=%s AND version=%s",(qid,current)).fetchone()
+        if previous[1].get("ai_generation"):
+            data["provenance"]="ai_assisted_revised"
+            data["ai_generation"]=previous[1]["ai_generation"]
+            data["revision_of"]=previous[0]
+            # Do not silently retain a possibly obsolete reference answer.
+            if previous[1].get("reference_answer"):
+                data["previous_reference_answer"]=previous[1]["reference_answer"]
+                data["reference_requires_review"]=True
+            elif previous[1].get("previous_reference_answer"):
+                data["previous_reference_answer"]=previous[1]["previous_reference_answer"]
+                data["reference_requires_review"]=True
         vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content,stimulus_version_id) VALUES (%s,%s,%s,%s) RETURNING id",(qid,current+1,Jsonb(data),body.stimulus_version_id)).fetchone()[0]
         audit(conn,qid,user)
     return {"id":qid,"version":current+1,"version_id":vid}
