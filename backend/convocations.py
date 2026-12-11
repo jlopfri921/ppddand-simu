@@ -179,10 +179,11 @@ def open_convocation(cid:int,user=Depends(reader)):
 @router.post("/{cid}/close")
 def close_convocation(cid:int,user=Depends(reader)):
     with psycopg.connect() as conn:
-        row=conn.execute("SELECT id FROM convocations c WHERE id=%s AND status='open' AND ((%s AND created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) FOR UPDATE",(cid,"manager" in user["roles"],user["id"],"applicator" in user["roles"],user["id"])).fetchone()
+        row=conn.execute("SELECT id,opened_at+duration_minutes*interval '1 minute' FROM convocations c WHERE id=%s AND status='open' AND ((%s AND created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) FOR UPDATE",(cid,"manager" in user["roles"],user["id"],"applicator" in user["roles"],user["id"])).fetchone()
         if not row: raise HTTPException(404,"Convocatoria abierta no disponible")
-        conn.execute("UPDATE participants SET submitted_at=now(),finish_reason='teacher_close' WHERE convocation_id=%s AND started_at IS NOT NULL AND submitted_at IS NULL",(cid,))
-        conn.execute("UPDATE convocations SET status='closed',closed_at=now() WHERE id=%s",(cid,))
+        closed_at,reason=conn.execute("SELECT LEAST(clock_timestamp(),%s),CASE WHEN clock_timestamp()>=%s THEN 'timeout' ELSE 'teacher_close' END",(row[1],row[1])).fetchone()
+        conn.execute("UPDATE participants SET submitted_at=%s,finish_reason=%s WHERE convocation_id=%s AND started_at IS NOT NULL AND submitted_at IS NULL",(closed_at,reason,cid))
+        conn.execute("UPDATE convocations SET status='closed',closed_at=%s WHERE id=%s",(closed_at,cid))
         conn.execute("DELETE FROM student_sessions WHERE convocation_id=%s",(cid,))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_closed:{cid}:teacher:{user['id']}",))
     return {"status":"closed"}

@@ -55,3 +55,6 @@ Migración 0010: respuestas y marcas de revisión persistentes, entrega definiti
 
 ## C11–C13 — Supervisión inicial
 Migración 0011: actividad reciente por heartbeat, progreso sin soluciones, bloqueo que revoca sesión y desbloqueo que permite nuevo login, incidencias categorizadas sin texto libre, resolución y cierre manual con consolidación de participantes iniciados. Panel de aplicador con consulta periódica cada 5 s; heartbeat cada 10 s. No WebSocket aún. Pendientes: cierre automático, tests positivos alumno y supervisión, carga, pruebas navegador, comprobación técnica y recuperación offline. 
+
+## C14 — Caducidad y recorrido integral
+Worker de cierre cada 5 s, idempotente mediante bloqueo de filas PostgreSQL. Conserva respuestas, consolida participantes iniciados, distingue entrega voluntaria, cierre docente y tiempo agotado, revoca sesiones. CI amplía pruebas con credenciales extraídas del PDF real, reconexión, persistencia, bloqueo/desbloqueo, incidencias, entrega irreversible, ausencia de soluciones y expiración acelerada en BD desechable. Pendiente resultado CI; no constituye prueba de navegador, carga o auditoría. 

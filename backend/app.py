@@ -1,7 +1,20 @@
 from fastapi import FastAPI, HTTPException
 import psycopg
+import asyncio
+from contextlib import asynccontextmanager,suppress
+from expiry import expiry_loop
 
-app = FastAPI(title="PPDDAND-SIMU", version="0.1.0-dev", docs_url=None, redoc_url=None)
+@asynccontextmanager
+async def lifespan(app):
+    task=asyncio.create_task(expiry_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+app = FastAPI(title="PPDDAND-SIMU", version="0.1.0-dev", docs_url=None, redoc_url=None, lifespan=lifespan)
 
 @app.get("/api/health")
 def health():

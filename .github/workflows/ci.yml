@@ -71,6 +71,7 @@ jobs:
           # Seed an administrator only inside the disposable CI database.
           CI_ADMIN_PASSWORD=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')
           docker compose exec -T -e CI_ADMIN_PASSWORD="$CI_ADMIN_PASSWORD" backend python -c "import os,psycopg; from security import hasher; c=psycopg.connect(); c.execute('INSERT INTO admin_credentials(id,password_hash,configured) VALUES (1,%s,true)',(hasher.hash(os.environ['CI_ADMIN_PASSWORD']),)); c.commit(); c.close()"
+          python -m pip install pypdf==5.4.0
           python tests/security_flow.py https://localhost:8443 /tmp/ppdd-ci-ca.crt "$CI_ADMIN_PASSWORD"
       - name: Logs
         if: always()

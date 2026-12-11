@@ -6,6 +6,9 @@ import urllib.request
 import urllib.error
 import sys
 import secrets
+import subprocess
+import os
+import time
 
 base=sys.argv[1]
 context=ssl.create_default_context(cafile=sys.argv[2])
@@ -72,7 +75,17 @@ assert len(call(teacher,f"/api/teacher/exam-models/versions/{model['version_id']
 req=urllib.request.Request(base+f"/api/teacher/convocations/{cid}/credentials",data=b'{"count":33}',method="POST",headers={"Content-Type":"application/json"})
 with teacher.open(req,timeout=15) as result:
     assert result.headers.get_content_type()=="application/pdf"
-    assert result.read().startswith(b"%PDF")
+    pdf=result.read()
+    assert pdf.startswith(b"%PDF")
+# Parse the actual generated PDF in CI, never print the credentials.
+from io import BytesIO
+from pypdf import PdfReader
+import re
+reader=PdfReader(BytesIO(pdf))
+assert len(reader.pages)==5
+card_text=reader.pages[0].extract_text()
+student_password=re.search(r"Clave: ([A-Za-z0-9_-]+)",card_text).group(1)
+student_login={"convocation":f"SIM-{cid}","username":f"SIM{cid}-01","password":student_password}
 assert len(call(teacher,f"/api/teacher/convocations/{cid}/participants")["participants"])==33
 call(teacher,f"/api/teacher/convocations/{cid}/participants/1/distributed","PUT",{"distributed":True})
 call(teacher,f"/api/teacher/convocations/{cid}/credentials","POST",{"count":33},409)
@@ -89,7 +102,42 @@ assert len(call(applicator,f"/api/teacher/convocations/{cid}/participants")["par
 call(applicator,f"/api/teacher/convocations/{cid}/open","POST",{})
 call(anonymous,"/api/student/login","POST",{"convocation":f"SIM-{cid}","username":f"SIM{cid}-01","password":"invalid-credential-123"},401)
 call(anonymous,"/api/student/me",expected=401)
-call(applicator,f"/api/teacher/convocations/{cid}/close","POST",{})
+student=client()
+call(student,"/api/student/login","POST",student_login)
+exam=call(student,"/api/student/exam")
+assert len(exam["questions"])==2 and all(set(q)=={"id","type","prompt","options"} for q in exam["questions"])
+qid=exam["questions"][0]["id"]
+call(student,"/api/student/answers/"+qid,"PUT",{"choice":0,"review":True})
+call(student,"/api/student/answers/"+qid,"PUT",{"choice":99,"review":False},422)
+call(student,"/api/student/heartbeat","POST",{})
+stats=call(applicator,f"/api/teacher/convocations/{cid}/supervision")
+assert stats["participants"][0]["answered"]==1 and stats["participants"][0]["recent_activity"]
+call(applicator,f"/api/teacher/convocations/{cid}/participants/1/lock","PUT",{"locked":True})
+call(student,"/api/student/exam",expected=401)
+call(student,"/api/student/login","POST",student_login,401)
+call(applicator,f"/api/teacher/convocations/{cid}/participants/1/lock","PUT",{"locked":False})
+call(student,"/api/student/login","POST",student_login)
+assert call(student,"/api/student/exam")["answers"][qid]=={"choice":0,"review":True}
+incident=call(applicator,f"/api/teacher/convocations/{cid}/incidents","POST",{"position":1,"category":"connection"},201)["id"]
+call(applicator,f"/api/teacher/convocations/{cid}/incidents/{incident}/resolve","POST",{})
+call(student,"/api/student/submit","POST",{})
+call(student,"/api/student/answers/"+qid,"PUT",{"choice":1},409)
+assert call(applicator,f"/api/teacher/convocations/{cid}/supervision")["participants"][0]["finish_reason"]=="voluntary"
+# Start a second actual participant; accelerate database time only in disposable CI.
+second_password=re.findall(r"Clave: ([A-Za-z0-9_-]+)",card_text)[1]
+second=client()
+call(second,"/api/student/login","POST",{"convocation":f"SIM-{cid}","username":f"SIM{cid}-02","password":second_password})
+call(second,"/api/student/answers/"+qid,"PUT",{"choice":1})
+subprocess.run(["docker","compose","exec","-T","db","psql","-U","ppdd","-d","ppdd","-v","ON_ERROR_STOP=1","-c",f"UPDATE convocations SET opened_at=now()-interval '5 hours' WHERE id={int(cid)}"],check=True,env={**os.environ,"POSTGRES_PASSWORD":"ci-only-ephemeral-password"})
+for _ in range(20):
+    stats=call(applicator,f"/api/teacher/convocations/{cid}/supervision")
+    if stats["status"]=="closed":break
+    time.sleep(1)
+assert stats["status"]=="closed"
+assert stats["participants"][1]["finish_reason"]=="timeout"
+assert stats["participants"][1]["answered"]==1
+assert not stats["participants"][2]["submitted"]
+call(second,"/api/student/exam",expected=401)
 call(teacher,f"/api/teacher/convocations/{cid}/cancel","POST",{},404)
 call(teacher,f"/api/teacher/convocations/{cid}","PUT",payload,404)
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
