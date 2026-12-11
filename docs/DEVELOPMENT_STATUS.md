@@ -52,3 +52,6 @@ Migración 0009. Apertura manual autorizada con modelo, participantes y aplicado
 
 ## C1–C10 — Primer motor de examen de selección única
 Migración 0010: respuestas y marcas de revisión persistentes, entrega definitiva, acceso de estudiante sin soluciones mediante lista explícita de campos. Interfaz de login, instrucciones básicas, estímulo, navegación, guardado confirmado, contador sincronizado inicialmente con servidor y entrega. Gestor y aplicador pueden abrir/cerrar desde interfaz. El tiempo expirado bloquea escrituras; falta cierre automático y consolidación de entregas por expiración. No hay cola offline, audio, otros tipos de ítem, ni comprobación técnica real. Pendientes CI, pruebas positivas de alumno, navegador y seguridad de producción.
+
+## C11–C13 — Supervisión inicial
+Migración 0011: actividad reciente por heartbeat, progreso sin soluciones, bloqueo que revoca sesión y desbloqueo que permite nuevo login, incidencias categorizadas sin texto libre, resolución y cierre manual con consolidación de participantes iniciados. Panel de aplicador con consulta periódica cada 5 s; heartbeat cada 10 s. No WebSocket aún. Pendientes: cierre automático, tests positivos alumno y supervisión, carga, pruebas navegador, comprobación técnica y recuperación offline. 

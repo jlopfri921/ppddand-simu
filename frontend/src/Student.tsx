@@ -11,6 +11,7 @@ export default function Student(){
  async function load(){const s=await api("me");const x=await api("exam");setSession(s);setExam(x);setOffset(Date.parse(x.server_now)-Date.now());setIndex(0)}
  useEffect(()=>{load().catch(()=>{})},[]);
  useEffect(()=>{if(!session)return;const tick=()=>setRemaining(Math.max(0,Math.ceil((Date.parse(session.expires_at)-Date.now()-offset)/1000)));tick();const t=setInterval(tick,1000);return()=>clearInterval(t)},[session,offset]);
+ useEffect(()=>{if(!session||exam?.submitted)return;const t=setInterval(()=>{api("heartbeat","POST",{}).catch(e=>setMessage(e.message))},10000);return()=>clearInterval(t)},[session,exam?.submitted]);
  async function act(fn:()=>Promise<void>){setBusy(true);setMessage("");try{await fn()}catch(e){setMessage(e instanceof Error?e.message:"Error de conexión")}finally{setBusy(false)}}
  async function save(id:string,a:Answer){await api("answers/"+encodeURIComponent(id),"PUT",a);setExam(x=>x?{...x,answers:{...x.answers,[id]:a}}:x);setMessage("Respuesta guardada")}
  const q=exam?.questions[index],a=q?exam?.answers[q.id]??{choice:null,review:false}:{choice:null,review:false};

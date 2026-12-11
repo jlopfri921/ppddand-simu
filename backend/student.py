@@ -25,9 +25,10 @@ def login(body:Login,response:Response):
         c=conn.execute("SELECT opened_at+duration_minutes*interval '1 minute' FROM convocations WHERE id=%s AND status='open' FOR UPDATE",(cid,)).fetchone()
         if not c or c[0]<=datetime.now(timezone.utc):
             raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
-        p=conn.execute("SELECT password_hash FROM participants WHERE convocation_id=%s AND position=%s",(cid,pos)).fetchone()
-        if not p or not hmac.compare_digest(p[0],digest(body.password)):
+        p=conn.execute("SELECT password_hash,locked FROM participants WHERE convocation_id=%s AND position=%s",(cid,pos)).fetchone()
+        if not p or p[1] or not hmac.compare_digest(p[0],digest(body.password)):
             raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
+        conn.execute("UPDATE participants SET started_at=COALESCE(started_at,now()),last_seen=now() WHERE convocation_id=%s AND position=%s",(cid,pos))
         conn.execute("DELETE FROM student_sessions WHERE convocation_id=%s AND position=%s",(cid,pos))
         conn.execute("INSERT INTO student_sessions(token_hash,convocation_id,position,expires_at) VALUES (%s,%s,%s,%s)",(digest(token),cid,pos,c[0]))
     response.set_cookie(COOKIE,token,httponly=True,secure=True,samesite="strict",path="/api/student",expires=c[0])
@@ -65,8 +66,9 @@ def active_attempt(conn,request):
     if not c: raise HTTPException(401,"Prueba no disponible")
     if not conn.execute("SELECT 1 FROM student_sessions WHERE token_hash=%s AND expires_at>clock_timestamp()",(digest(token),)).fetchone():
         raise HTTPException(401,"Sesión no disponible")
-    p=conn.execute("SELECT submitted_at FROM participants WHERE convocation_id=%s AND position=%s FOR UPDATE",(cid,pos)).fetchone()
-    if not p: raise HTTPException(401,"Participante no disponible")
+    p=conn.execute("SELECT submitted_at,locked FROM participants WHERE convocation_id=%s AND position=%s FOR UPDATE",(cid,pos)).fetchone()
+    if not p or p[1]: raise HTTPException(401,"Participante no disponible")
+    conn.execute("UPDATE participants SET last_seen=now() WHERE convocation_id=%s AND position=%s",(cid,pos))
     content=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(c[0],)).fetchone()[0]
     return cid,pos,p[0],content
 
@@ -100,5 +102,12 @@ def submit(request:Request):
     with psycopg.connect() as conn:
         cid,pos,submitted,_=active_attempt(conn,request)
         if not submitted:
-            conn.execute("UPDATE participants SET submitted_at=now() WHERE convocation_id=%s AND position=%s",(cid,pos))
+            conn.execute("UPDATE participants SET submitted_at=now(),finish_reason='voluntary' WHERE convocation_id=%s AND position=%s",(cid,pos))
     return {"submitted":True}
+
+
+@router.post("/heartbeat")
+def heartbeat(request:Request):
+    with psycopg.connect() as conn:
+        active_attempt(conn,request)
+    return {"ok":True}
