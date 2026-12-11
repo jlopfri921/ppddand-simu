@@ -88,3 +88,6 @@ Migración 0016: banco independiente de modelos, propiedad docente, versiones de
 
 ## D15 — Editor visual del banco
 Gestor crea preguntas originales reutilizables con selección única (2–8 opciones, solución y puntos) o respuesta textual con rúbrica versionada. Formulario de clasificación, etiquetas y procedencia, vista previa sin soluciones, filtros y paginación, edición propia como nueva versión, duplicación e historial. Los nuevos contenidos se guardan en borrador. Pendientes CI, navegador, revisión pedagógica, estímulos compartidos y constructor de pruebas. No se incluyen nuevas preguntas permanentes.
+
+## D16.1 — Estímulos textuales compartidos
+Migración 0017, API de biblioteca por materia, creación, historial y revisión por propietario. Preguntas pueden vincular una versión de estímulo compatible con materia; se conserva una copia textual y referencia relacional. Pendiente editor visual, pruebas integrales específicas, multimedia y revisión pedagógica. No se crean contenidos permanentes.

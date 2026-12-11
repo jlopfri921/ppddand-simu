@@ -76,3 +76,6 @@ app.include_router(rubrics_router)
 
 from bank import router as bank_router
 app.include_router(bank_router)
+
+from stimuli import router as stimuli_router
+app.include_router(stimuli_router)

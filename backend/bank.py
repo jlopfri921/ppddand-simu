@@ -14,6 +14,7 @@ class Question(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     prompt:str=Field(min_length=1,max_length=4000)
     stimulus:str=Field(default="",max_length=12000)
+    stimulus_version_id:int|None=Field(default=None,gt=0)
     type:Literal["single_choice","open_text","short_text"]
     options:list[str]=Field(default_factory=list,max_length=8)
     correct_index:int|None=Field(default=None,ge=0)
@@ -40,6 +41,11 @@ class Revise(Question):
 def snapshot(conn,body,subject):
     data=body.model_dump(mode="json",exclude={"subject_id","expected_version"})
     data["provenance"]="teacher_original"
+    if body.stimulus_version_id:
+        row=conn.execute("SELECT v.content FROM bank_stimulus_versions v JOIN bank_stimuli s ON s.id=v.stimulus_id WHERE v.id=%s AND s.subject_id=%s",(body.stimulus_version_id,subject)).fetchone()
+        if not row:raise HTTPException(422,"Estímulo incompatible con materia")
+        data["stimulus"]=row[0]["text"]
+        data["stimulus_snapshot"]=row[0]
     if body.rubric_version_id:
         row=conn.execute("SELECT v.content FROM rubric_versions v JOIN rubrics r ON r.id=v.rubric_id WHERE v.id=%s AND r.subject_id=%s",(body.rubric_version_id,subject)).fetchone()
         if not row:raise HTTPException(422,"Rúbrica incompatible con materia")
@@ -72,7 +78,7 @@ def create(body:Create,user=Depends(manager)):
         if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
         data=snapshot(conn,body,body.subject_id)
         qid=conn.execute("INSERT INTO bank_questions(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(body.subject_id,user["id"])).fetchone()[0]
-        vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content) VALUES (%s,1,%s) RETURNING id",(qid,Jsonb(data))).fetchone()[0]
+        vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content,stimulus_version_id) VALUES (%s,1,%s,%s) RETURNING id",(qid,Jsonb(data),body.stimulus_version_id)).fetchone()[0]
         audit(conn,qid,user)
     return {"id":qid,"version":1,"version_id":vid}
 @router.post("/{qid}/versions",status_code=201)
@@ -83,6 +89,6 @@ def revise(qid:int,body:Revise,user=Depends(manager)):
         current=conn.execute("SELECT max(version) FROM bank_question_versions WHERE question_id=%s",(qid,)).fetchone()[0]
         if current!=body.expected_version:raise HTTPException(409,"Existe una versión más reciente")
         data=snapshot(conn,body,row[0])
-        vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content) VALUES (%s,%s,%s) RETURNING id",(qid,current+1,Jsonb(data))).fetchone()[0]
+        vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content,stimulus_version_id) VALUES (%s,%s,%s,%s) RETURNING id",(qid,current+1,Jsonb(data),body.stimulus_version_id)).fetchone()[0]
         audit(conn,qid,user)
     return {"id":qid,"version":current+1,"version_id":vid}
