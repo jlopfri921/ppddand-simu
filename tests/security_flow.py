@@ -217,7 +217,13 @@ call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"subject_id":o
 policy={"mode":"collective","repetitions":2,"reading_seconds":60,"pause_seconds":30,"media_ids":[asset["id"]]}
 call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"listening":{**policy,"repetitions":0}},422)
 call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"listening":{**policy,"media_ids":[2147483647]}},422)
+assert call(teacher,"/api/teacher/evaluation-profiles")["profiles"][0]["duration_minutes"]==60
+call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"evaluation":{"mode":"faithful","duration_minutes":75}},422)
+call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"listening":{**policy,"mode":"individual"}},422)
+training=call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"code":"CI-TRAINING","evaluation":{"mode":"training","duration_minutes":45},"listening":{**policy,"mode":"individual"}},201)
+assert call(teacher,f"/api/teacher/exam-models/versions/{training['version_id']}")["content"]["evaluation"]["duration_minutes"]==45
 written_model=call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"listening":policy},201)
+assert call(teacher,f"/api/teacher/exam-models/versions/{written_model['version_id']}")["content"]["evaluation"]["mode"]=="faithful"
 assert call(teacher,f"/api/teacher/exam-models/versions/{written_model['version_id']}")["content"]["listening"]==policy
 call(teacher,"/api/teacher/exam-models/open","POST",model_body,409)
 call(teacher,f"/api/teacher/rubrics/{rb['id']}/versions","POST",{**open_rubric,"title":"Versión posterior","expected_version":1},201)

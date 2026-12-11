@@ -31,7 +31,7 @@ def bind(cid:int,body:SelectVersion,user=Depends(manager)):
         owned_draft(conn,cid,user)
         if not conn.execute("SELECT 1 FROM convocations c JOIN exam_models m ON m.subject_id=c.subject_id JOIN exam_versions v ON v.model_id=m.id WHERE c.id=%s AND v.id=%s",(cid,body.exam_version_id)).fetchone():
             raise HTTPException(422,"Modelo incompatible con la materia")
-        conn.execute("UPDATE convocations SET exam_version_id=%s WHERE id=%s",(body.exam_version_id,cid))
+        conn.execute("UPDATE convocations SET exam_version_id=%s,duration_minutes=COALESCE((SELECT (content->\'evaluation\'->>\'duration_minutes\')::integer FROM exam_versions WHERE id=%s),duration_minutes) WHERE id=%s",(body.exam_version_id,body.exam_version_id,cid))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"exam_version_selected:{cid}:teacher:{user['id']}",))
     return {"ok":True}
 
@@ -52,6 +52,25 @@ class ListeningPolicy(BaseModel):
             raise ValueError("Identificadores de audio no válidos")
         return self
 
+class EvaluationPolicy(BaseModel):
+    mode:Literal["faithful","training"]="faithful"
+    profile:Literal["and-eso-2025-2026"]="and-eso-2025-2026"
+    duration_minutes:int=Field(default=60,ge=5,le=240)
+    show_timer:bool=True
+    show_progress:bool=True
+    warning_minutes:list[int]=Field(default_factory=lambda:[10,5,1],max_length=10)
+    @model_validator(mode="after")
+    def check_policy(self):
+        if self.mode=="faithful" and self.duration_minutes!=60:
+            raise ValueError("El perfil de simulación fiel establece 60 minutos")
+        if any(m<=0 or m>=self.duration_minutes for m in self.warning_minutes) or len(set(self.warning_minutes))!=len(self.warning_minutes):
+            raise ValueError("Avisos temporales no válidos")
+        return self
+
+@router.get("/evaluation-profiles")
+def profiles(user=Depends(manager)):
+    return {"profiles":[{"id":"and-eso-2025-2026","title":"Andalucía · 2.º ESO · 2025/2026","duration_minutes":60,"listening_mode":"collective","source":"Referencia histórica; no certificación oficial del simulador"}],"modes":["faithful","training"]}
+
 class OpenModel(BaseModel):
     subject_id:int=Field(gt=0)
     code:str=Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{2,39}$")
@@ -61,6 +80,12 @@ class OpenModel(BaseModel):
     rubric_version_id:int=Field(gt=0)
     question_type:Literal["open_text","short_text"]="open_text"
     listening:ListeningPolicy|None=None
+    evaluation:EvaluationPolicy=Field(default_factory=EvaluationPolicy)
+    @model_validator(mode="after")
+    def check_listening(self):
+        if self.evaluation.mode=="faithful" and self.listening and self.listening.mode!="collective":
+            raise ValueError("El perfil fiel 2025/2026 establece escucha colectiva")
+        return self
 
 @router.post("/exam-models/open",status_code=201)
 def create_open_model(body:OpenModel,user=Depends(manager)):
@@ -76,6 +101,7 @@ def create_open_model(body:OpenModel,user=Depends(manager)):
         model=conn.execute("INSERT INTO exam_models(subject_id,code,title) VALUES (%s,%s,%s) ON CONFLICT(code) DO NOTHING RETURNING id",(body.subject_id,body.code,body.title)).fetchone()
         if not model:raise HTTPException(409,"Código de modelo existente")
         content={"schema_version":1,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.stimulus},"questions":[{"id":"q1","type":body.question_type,"prompt":body.prompt,"options":[],"points":float(maximum),"rubric_version_id":body.rubric_version_id,"rubric":rubric.model_dump(mode="json")}]}
+        content["evaluation"]=body.evaluation.model_dump(mode="json")
         if body.listening:content["listening"]=body.listening.model_dump(mode="json")
         vid=conn.execute("INSERT INTO exam_versions(model_id,version,content) VALUES (%s,1,%s) RETURNING id",(model[0],Jsonb(content))).fetchone()[0]
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"open_model_created:{model[0]}:teacher:{user['id']}",))

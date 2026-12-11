@@ -20,7 +20,7 @@ class ConvocationInput(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     part:str=Field(min_length=1,max_length=80)
     scheduled_at:datetime
-    duration_minutes:int=Field(ge=5,le=240)
+    duration_minutes:int=Field(default=60,ge=5,le=240)
     @field_validator("scheduled_at")
     @classmethod
     def timezone_required(cls,v):
