@@ -111,7 +111,7 @@ def save_answer(question_id:str,body:Answer,request:Request):
         if q["type"]!="multiple_choice" and body.choices is not None:raise HTTPException(422,"Selección múltiple incompatible")
         if q["type"]=="multiple_choice":
             if body.choice is not None or body.text is not None or (body.choices is not None and (len(set(body.choices))!=len(body.choices) or any(i<0 or i>=len(q["options"]) for i in body.choices))):raise HTTPException(422,"Selección múltiple no válida")
-        elif q["type"]=="single_choice":
+        elif q["type"] in ("single_choice","true_false"):
             if body.text is not None or (body.choice is not None and body.choice>=len(q["options"])): raise HTTPException(422,"Respuesta no válida")
         elif q["type"] in ("open_text","short_text"):
             if body.choice is not None: raise HTTPException(422,"Respuesta textual requerida")

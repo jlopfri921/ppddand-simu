@@ -169,3 +169,6 @@ CI ampliada con creación de modelo de dos unidades, pesos 25/75, máximos perso
 
 ## D18.6.1 — Selección múltiple
 Migración 0023 con array de índices y exclusión de respuesta textual/simple. Banco con 3–8 opciones, al menos dos correctas y una incorrecta; corrección exacta o parcial max(0,aciertos−errores)/correctas. Snapshot en constructor; alumno selecciona, recupera y borra; supervisión cuenta respuestas y vista docente muestra soluciones. Pendientes CI y pruebas específicas, revisión pedagógica de penalización y navegador.
+
+## D18.6.2 — Verdadero o falso
+Tipo explícito true_false, opciones fijas Verdadero/Falso, solución binaria, editor y previsualización, alumno y corrección automática. Reutiliza almacenamiento de selección única, constructor y ponderaciones. Varias afirmaciones pueden agruparse como preguntas independientes bajo un estímulo común; no se incluye todavía una matriz de afirmaciones en una sola pregunta. CI y pruebas específicas pendientes. Sin migración.
