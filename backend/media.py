@@ -79,3 +79,13 @@ def download(mid:int,user=Depends(manager)):
         row=conn.execute("SELECT mime_type,payload FROM bank_media WHERE id=%s",(mid,)).fetchone()
     if not row:raise HTTPException(404,"Recurso no disponible")
     return Response(content=bytes(row[1]),media_type=row[0],headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":"inline"})
+
+@router.get("/{mid}/mp3")
+def download_mp3(mid:int,user=Depends(manager)):
+    from audio_codec import mp3_attachment
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT mime_type,payload FROM bank_media WHERE id=%s AND mime_type IN ('audio/wav','audio/mpeg','audio/ogg')",(mid,)).fetchone()
+        if not row:raise HTTPException(404,"Audio no disponible")
+        response=mp3_attachment(mid,row[0],bytes(row[1]))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"media_mp3_export:{mid}:teacher:{user['id']}",))
+    return response

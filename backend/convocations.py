@@ -315,3 +315,39 @@ def collective_unit_status(cid:int,uid:str,user=Depends(reader)):
 def collective_unit_audio(cid:int,uid:str,mid:int,user=Depends(reader)):
     with psycopg.connect() as conn:
         return authorize_play(conn,cid,0,mid,collective_unit_policy(conn,cid,uid,user),user["id"],uid)
+
+def export_audio_policy(conn,cid,user):
+    row=conn.execute("""SELECT v.content FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id
+        WHERE c.id=%s AND c.status IN ('draft','open','closed') AND
+        ((%s AND c.created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s)))""",
+        (cid,"manager" in user["roles"],user["id"],"applicator" in user["roles"],user["id"])).fetchone()
+    if not row:raise HTTPException(404,"Convocatoria no disponible")
+    return row[0]
+
+@router.get("/{cid}/audio-downloads")
+def list_audio_downloads(cid:int,response:Response,user=Depends(reader)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        content=export_audio_policy(conn,cid,user)
+        scopes=[{"id":"general","title":"Audio general","listening":content.get("listening")}]+content.get("units",[])
+        items=[]
+        for scope in scopes:
+            policy=scope.get("listening")
+            if not policy or policy["mode"]!="collective":continue
+            for index,mid in enumerate(policy["media_ids"],1):
+                row=conn.execute("SELECT title FROM bank_media WHERE id=%s",(mid,)).fetchone()
+                if row:items.append({"unit_id":scope["id"],"unit_title":scope["title"],"media_id":mid,"title":row[0],"order":index,"repetitions":policy["repetitions"]})
+    return {"items":items}
+
+@router.get("/{cid}/audio-downloads/{uid}/{mid}/mp3")
+def download_convocation_audio(cid:int,uid:str,mid:int,user=Depends(reader)):
+    from audio_codec import mp3_attachment
+    with psycopg.connect() as conn:
+        content=export_audio_policy(conn,cid,user)
+        policy=content.get("listening") if uid=="general" else next((u.get("listening") for u in content.get("units",[]) if u["id"]==uid),None)
+        if not policy or policy["mode"]!="collective" or mid not in policy["media_ids"]:raise HTTPException(404,"Audio no disponible")
+        row=conn.execute("SELECT mime_type,payload FROM bank_media WHERE id=%s AND mime_type IN ('audio/wav','audio/mpeg','audio/ogg')",(mid,)).fetchone()
+        if not row:raise HTTPException(404,"Audio no disponible")
+        response=mp3_attachment(mid,row[0],bytes(row[1]))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_mp3_export:{cid}:{uid}:{mid}:teacher:{user['id']}",))
+    return response

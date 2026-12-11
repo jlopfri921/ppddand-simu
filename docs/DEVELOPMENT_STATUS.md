@@ -214,3 +214,6 @@ Selector paginado de audios locales, orden, eliminación, muestra y transcripci�
 
 ## D18.7.4 — Supervisión de audio por unidad
 Panel del aplicador con lista de unidades auditivas y un reproductor colectivo activo, selección de unidad con aviso de interrupción, contadores y pausas del servidor, indicación de escucha individual y recuperación de incidencias con identificación del ámbito. La API de supervisión no entrega preguntas, transcripciones ni soluciones. Pendientes CI y pruebas específicas de aislamiento y navegador. Sin migración adicional.
+
+## D18.7.6 — Exportación MP3 individual
+Conversión local WAV/OGG a MP3, descarga directa de MP3 existente, rutas de biblioteca gestor y convocatoria para gestor propietario/aplicador asignado, limitadas a audios colectivos vinculados a versión incluso antes de apertura. Auditoría de descargas sin consumir escuchas. Enlace en editor y catálogo API de descargas. Pendiente panel de convocatoria, ZIP, registro manual externo, pruebas y revisión de estados permitidos. CI 48880879302 superada.

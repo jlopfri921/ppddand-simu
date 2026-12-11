@@ -27,3 +27,13 @@ def duration_seconds(mime,payload):
     fmt="ogg" if mime=="audio/ogg" else "mp3"
     pcm=run(["ffmpeg","-nostdin","-v","error","-protocol_whitelist","pipe","-f",fmt,"-i","pipe:0","-map","0:a:0","-t","302","-ac","1","-ar","24000","-f","s16le","pipe:1"],payload)
     return len(pcm)/48000
+
+def export_mp3(mime,payload):
+    if mime=="audio/mpeg":return payload
+    fmt={"audio/wav":"wav","audio/ogg":"ogg"}.get(mime)
+    if not fmt:raise HTTPException(404,"Audio no disponible")
+    return run(["ffmpeg","-nostdin","-v","error","-xerror","-protocol_whitelist","pipe","-f",fmt,"-i","pipe:0","-map","0:a:0","-t","300","-ac","1","-ar","44100","-map_metadata","-1","-c:a","libmp3lame","-b:a","128k","-f","mp3","pipe:1"],payload)
+
+def mp3_attachment(mid,mime,payload):
+    from fastapi import Response
+    return Response(content=export_mp3(mime,payload),media_type="audio/mpeg",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":f'attachment; filename="audio-{mid}.mp3"'})
