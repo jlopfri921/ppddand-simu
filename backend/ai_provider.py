@@ -157,6 +157,9 @@ class GeneratedQuestion(Question):
 
 @router.post("/generate-question",status_code=201)
 def generate_question(body:GenerateQuestion,user=Depends(manager)):
+    return _generate_question(body,user)
+
+def _generate_question(body,user,batch_item=None):
     # Do not keep a database transaction open while waiting for inference.
     with psycopg.connect() as conn:
         template=template_for(conn,body.subject_id)
@@ -182,10 +185,18 @@ def generate_question(body:GenerateQuestion,user=Depends(manager)):
         data=snapshot(conn,question,body.subject_id)
         data["provenance"]="ai_assisted_draft"
         data["ai_generation"]={"provider":"ollama","model":body.model,"template_id":template["id"],"template_version":template["version"],"profile":template["profile"],"topic":body.topic}
+        if batch_item is not None:
+            row=conn.execute("SELECT status,attempts FROM ai_batch_items WHERE id=%s FOR UPDATE",(batch_item[0],)).fetchone()
+            if row!=("running",batch_item[1]):raise HTTPException(409,"Intento de lote sustituido")
+            # Serialise exact duplicate checks within this subject.
+            conn.execute("SELECT id FROM subjects WHERE id=%s FOR UPDATE",(body.subject_id,))
+            if conn.execute("""SELECT 1 FROM bank_questions q JOIN bank_question_versions v ON v.question_id=q.id WHERE q.subject_id=%s AND lower(btrim(v.content->>'prompt'))=lower(btrim(%s)) LIMIT 1""",(body.subject_id,question.prompt)).fetchone():raise HTTPException(409,"Enunciado duplicado en el banco")
         qid=conn.execute("INSERT INTO bank_questions(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(body.subject_id,user["id"])).fetchone()[0]
         vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content,review_status) VALUES (%s,1,%s,'draft') RETURNING id",(qid,Jsonb(data))).fetchone()[0]
         audit(conn,qid,user)
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"ai_question_generated:{qid}:version:{vid}:teacher:{user['id']}",))
+        if batch_item is not None:
+            conn.execute("UPDATE ai_batch_items SET status='done',question_id=%s,error=NULL WHERE id=%s",(qid,batch_item[0]))
     return {"id":qid,"version_id":vid,"version":1,"review_status":"draft","content":data}
 
 class GenerateUnit(GenerateQuestion):
@@ -363,3 +374,31 @@ def get_batch(bid:int,response:Response,user=Depends(manager)):
         batch=conn.execute("SELECT id,subject_id,plan,created_at FROM ai_batches WHERE id=%s AND owner_id=%s",(bid,user["id"])).fetchone()
         if not batch:raise HTTPException(404,"Lote propio no disponible")
         return {**batch,"items":conn.execute("SELECT id,position,request,status,attempts,question_id,error FROM ai_batch_items WHERE batch_id=%s ORDER BY position",(bid,)).fetchall()}
+
+@router.post("/batches/{bid}/items/{iid}/run")
+def run_batch_item(bid:int,iid:int,user=Depends(manager)):
+    # Session-level advisory lock spans inference, without an open transaction.
+    # A terminated process loses the lock, allowing a running item to be recovered.
+    with psycopg.connect(autocommit=True) as guard:
+        if not guard.execute("SELECT pg_try_advisory_lock(218034,%s)",(iid,)).fetchone()[0]:
+            raise HTTPException(409,"Actividad en ejecución")
+        try:
+            with psycopg.connect() as conn:
+                row=conn.execute("""SELECT i.request,i.status,i.attempts,i.question_id FROM ai_batch_items i JOIN ai_batches b ON b.id=i.batch_id WHERE i.id=%s AND b.id=%s AND b.owner_id=%s FOR UPDATE OF i""",(iid,bid,user["id"])).fetchone()
+                if not row:raise HTTPException(404,"Actividad propia no disponible")
+                if row[1]=="done":return {"status":"done","question_id":row[3],"already_completed":True}
+                if row[2]>=5:raise HTTPException(409,"Límite de cinco intentos alcanzado")
+                body=GenerateQuestion.model_validate(row[0])
+                attempt=row[2]+1
+                conn.execute("UPDATE ai_batch_items SET status='running',attempts=%s,error=NULL WHERE id=%s",(attempt,iid))
+            try:
+                result=_generate_question(body,user,(iid,attempt))
+                return {"status":"done","question_id":result["id"],"version_id":result["version_id"]}
+            except Exception as exc:
+                detail=exc.detail if isinstance(exc,HTTPException) and isinstance(exc.detail,str) else "Error interno de generación"
+                with psycopg.connect() as conn:
+                    conn.execute("UPDATE ai_batch_items SET status='failed',error=%s WHERE id=%s AND status='running' AND attempts=%s",(detail[:500],iid,attempt))
+                if isinstance(exc,HTTPException):raise
+                raise HTTPException(502,"No se pudo completar la actividad")
+        finally:
+            guard.execute("SELECT pg_advisory_unlock(218034,%s)",(iid,))

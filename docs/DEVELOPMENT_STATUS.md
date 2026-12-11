@@ -328,3 +328,6 @@ Formulario y biblioteca personal de guiones en recursos multimedia, exportación
 
 ## D18.11.8a — Planificación persistente de lotes IA
 Migración 0034, creación de planes privados de 1–50 actividades, validación de materia/modelo/plantilla comunes, rechazo de entradas idénticas, consulta de progreso y detalle por actividad. La creación del plan no ejecuta inferencia. Pendientes ejecución individual recuperable y transaccional, deduplicación del contenido, interfaz y pruebas. No se generan preguntas automáticamente al crear lotes.
+
+## D18.11.8b — Ejecución recuperable de actividades de lote
+Ejecución explícita por actividad, bloqueo asesor PostgreSQL por intento durante inferencia, máximo cinco intentos, recuperación de estado running tras interrupción, persistencia atómica de pregunta y resultado, repetición idempotente de actividad completada, rechazo de enunciado idéntico normalizado dentro de materia. No hay trabajador en segundo plano ni deduplicación semántica. Pendientes interfaz y pruebas de recuperación, concurrencia y proveedor real.
