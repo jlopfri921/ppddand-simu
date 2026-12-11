@@ -208,9 +208,11 @@ def supervision(cid:int,response:Response,user=Depends(reader)):
             (SELECT count(*) FROM student_answers a WHERE a.convocation_id=p.convocation_id AND a.position=p.position AND (a.choice IS NOT NULL OR cardinality(a.choices)>0 OR NULLIF(btrim(a.answer_text),\'\') IS NOT NULL))
             FROM participants p WHERE p.convocation_id=%s ORDER BY p.position""",(cid,)).fetchall()
         total=conn.execute("SELECT jsonb_array_length(v.content->'questions') FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id WHERE c.id=%s",(cid,)).fetchone()[0]
-        listening=conn.execute("SELECT v.content->'listening' FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id WHERE c.id=%s",(cid,)).fetchone()[0]
+        exam_content=conn.execute("SELECT v.content FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id WHERE c.id=%s",(cid,)).fetchone()[0]
+        listening=exam_content.get("listening")
+        listening_units=[{"id":u["id"],"title":u["title"],"listening":{k:u["listening"][k] for k in ("mode","repetitions","reading_seconds","pause_seconds","media_ids")}} for u in exam_content.get("units",[]) if u.get("listening")]
         incidents=conn.execute("SELECT id,position,category,created_at,resolved_at FROM application_incidents WHERE convocation_id=%s ORDER BY id DESC",(cid,)).fetchall()
-    return {"listening":listening,"clock":{"title":clock[0],"duration_minutes":clock[1],"deadline":clock[2],"server_now":clock[3],"closed_at":clock[4]},"status":status,"total_questions":total,"participants":[{"position":p,"distributed":d,"locked":l,"started":s is not None,"submitted":t is not None,"finish_reason":r,"recent_activity":a,"answered":n} for p,d,l,s,t,r,a,n in rows],"incidents":[{"id":i,"position":p,"category":c,"created_at":t,"resolved_at":r} for i,p,c,t,r in incidents]}
+    return {"listening":listening,"listening_units":listening_units,"clock":{"title":clock[0],"duration_minutes":clock[1],"deadline":clock[2],"server_now":clock[3],"closed_at":clock[4]},"status":status,"total_questions":total,"participants":[{"position":p,"distributed":d,"locked":l,"started":s is not None,"submitted":t is not None,"finish_reason":r,"recent_activity":a,"answered":n} for p,d,l,s,t,r,a,n in rows],"incidents":[{"id":i,"position":p,"category":c,"created_at":t,"resolved_at":r} for i,p,c,t,r in incidents]}
 
 class LockInput(BaseModel):
     locked:bool
@@ -276,7 +278,7 @@ def recoverable_listening(cid:int,user=Depends(reader)):
         with conn.cursor(row_factory=psycopg.rows.tuple_row) as cur:
             row=cur.execute("SELECT id FROM convocations c WHERE id=%s AND status='open' AND opened_at+duration_minutes*interval '1 minute'>clock_timestamp() AND ((%s AND created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) FOR UPDATE",(cid,"manager" in user["roles"],user["id"],"applicator" in user["roles"],user["id"])).fetchone()
         if not row:raise HTTPException(404,"Convocatoria no disponible")
-        return {"plays":conn.execute("""SELECT p.id,p.position,p.media_id,p.started_at,m.title
+        return {"plays":conn.execute("""SELECT p.id,p.position,p.media_id,p.started_at,m.title,p.unit_id
             FROM listening_plays p JOIN bank_media m ON m.id=p.media_id LEFT JOIN listening_recoveries r ON r.play_id=p.id
             WHERE p.convocation_id=%s AND r.play_id IS NULL AND (p.position=0 OR EXISTS (SELECT 1 FROM participants t WHERE t.convocation_id=p.convocation_id AND t.position=p.position AND t.submitted_at IS NULL))
             ORDER BY p.id DESC LIMIT 200""",(cid,)).fetchall()}

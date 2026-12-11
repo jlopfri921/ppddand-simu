@@ -211,3 +211,6 @@ Migración 0024 añade ámbito unit_id a reproducciones (vacío para modelos his
 
 ## D18.7.3 — Editor docente de escucha por unidad
 Selector paginado de audios locales, orden, eliminación, muestra y transcripción docente, repeticiones, lectura, pausa y modalidad. Cambio al perfil fiel fuerza escucha colectiva; no permite guardar unidad de escucha vacía. Pendiente CI, panel colectivo y pruebas de navegador. La ordenación configura presentación, no obliga a reproducir en secuencia.
+
+## D18.7.4 — Supervisión de audio por unidad
+Panel del aplicador con lista de unidades auditivas y un reproductor colectivo activo, selección de unidad con aviso de interrupción, contadores y pausas del servidor, indicación de escucha individual y recuperación de incidencias con identificación del ámbito. La API de supervisión no entrega preguntas, transcripciones ni soluciones. Pendientes CI y pruebas específicas de aislamiento y navegador. Sin migración adicional.
