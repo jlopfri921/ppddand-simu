@@ -85,3 +85,6 @@ app.include_router(media_router)
 
 from campaigns import router as campaigns_router
 app.include_router(campaigns_router)
+
+from ai_provider import router as ai_router
+app.include_router(ai_router)

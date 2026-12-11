@@ -292,3 +292,6 @@ Panel de diagnóstico, decisiones justificadas e historial por versión. Catálo
 
 ## D18.10.8 — Pruebas de revisión y publicación
 Escenario HTTPS con segundo gestor ficticio, asignación, cola, prohibición de autovalidación, checklist incompleto/desfavorable, revisión multimedia independiente, conflictos de decisión, publicación, filtro y archivo sin alterar el snapshot, bloqueo de aprobación con preguntas pendientes. CI 48889712126 superada. Nuevas pruebas pendientes; no sustituyen revisión humana de contenidos, pruebas de navegador ni validación de concurrencia paralela.
+
+## D18.11.1 — Motor opcional de IA
+Adaptador Ollama controlado por configuración del servidor, desactivado por defecto, lista explícita de modelos, comprobación de conectividad reservada a gestores, JSON estructurado, límites de entrada/salida, tiempo de espera de socket y exclusión de solicitudes simultáneas por proceso. Sin URL introducida por el navegador, redirecciones ni proxy ambiental. No hay aún endpoint de generación de preguntas ni persistencia automática. Pendientes configuración Docker Compose, interfaz, validación de esquema de contenidos, pruebas de proveedor simulado y Ollama real. No se envían datos de alumnado. Proveedores externos no implementados.
