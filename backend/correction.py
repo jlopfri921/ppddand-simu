@@ -127,7 +127,9 @@ def manual_detail(cid:int,pos:int,qid:str,response:Response,user=Depends(reader)
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect() as conn:
         q,item,text=manual_question(conn,cid,pos,qid,user)
-    return {"prompt":q["prompt"],"answer":text,"rubric":q["rubric"],"levels":item[1],"revision":item[2]}
+        content=conn.execute("SELECT v.content FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id WHERE c.id=%s",(cid,)).fetchone()[0]
+        unit=next((u for u in content.get("units",[]) if u["id"]==q.get("unit_id")),None)
+    return {"unit_title":unit["title"] if unit else None,"stimulus_text":q.get("stimulus_text") or (unit["stimulus"]["text"] if unit else content["stimulus"]["text"]),"prompt":q["prompt"],"answer":text,"rubric":q["rubric"],"levels":item[1],"revision":item[2]}
 
 @router.put("/convocations/{cid}/correction/{pos}/{qid}")
 def manual_save(cid:int,pos:int,qid:str,body:ManualInput,user=Depends(reader)):

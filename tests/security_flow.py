@@ -305,7 +305,7 @@ call(written,"/api/student/listening/status",expected=404)
 call(written,"/api/student/images/"+str(asset["id"])+"/content",expected=404)
 call(anonymous,"/api/student/images/"+str(image_asset["id"])+"/content",expected=401)
 with written.open(base+"/api/student/images/"+str(image_asset["id"])+"/content",timeout=15) as result:
-    assert result.headers.get_content_type()=="image/png" and result.read().startswith(b"\\x89PNG")
+    assert result.headers.get_content_type()=="image/png" and result.read().startswith(bytes.fromhex("89504e470d0a1a0a"))
 
 assert len(wexam["questions"])==1
 wq=wexam["questions"][0]
