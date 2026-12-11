@@ -37,3 +37,6 @@ El gestor dispone de catálogo activo, formulario de alta/edición, listado prop
 
 ## B5–B7 — Preparación de credenciales
 Migración 0007. Asignación de aplicadores activos, acceso restringido por convocatoria, generación de hasta 33 credenciales aleatorias de 128 bits con hash SHA-256, PDF privado en memoria y control de reparto. Regeneración invalida claves anteriores y se bloquea mientras haya tarjetas marcadas como repartidas. Sin login de alumnado ni apertura de prueba todavía. Interfaz pendiente. No incluir PDFs de tarjetas en GitHub ni datos reales. 
+
+## B5–B7 — Interfaz de preparación
+Gestor: asignación de aplicadores, generación y descarga de PDF privado, confirmación de regeneración y reparto individual. Aplicador: consulta de convocatorias asignadas y reparto sin acceso a las contraseñas. No se guarda el PDF en navegador de forma persistente por la aplicación; el archivo descargado queda bajo custodia del docente. Pendientes: pruebas de navegador y aislamiento positivo de aplicadores, modelos versionados, apertura, vigilancia y sesiones de alumnado.

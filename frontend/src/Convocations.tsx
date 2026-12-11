@@ -1,8 +1,9 @@
 import {useEffect,useState} from "react";
+import {Preparation} from "./Preparation";
 type Group={id:number;name:string;capacity:number;start_year:number};
 type Subject={id:number;code:string;name:string};
 type Draft={group_id:number;subject_id:number;title:string;part:string;scheduled_at:string;duration_minutes:number};
-type Convocation=Draft&{id:number;status:string;group_name:string;subject_name:string};
+type Convocation=Draft&{id:number;status:string;group_name:string;subject_name:string;created_by:number};
 type Catalog={groups:Group[];subjects:Subject[]};
 async function api(path="",method="GET",body?:unknown){
  const r=await fetch("/api/teacher/convocations"+path,{method,headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
@@ -10,7 +11,8 @@ async function api(path="",method="GET",body?:unknown){
 }
 function localDate(iso:string){const d=new Date(iso);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}
 const initial=():Draft=>({group_id:0,subject_id:0,title:"",part:"Parte 1",scheduled_at:localDate(new Date().toISOString()),duration_minutes:60});
-export default function Convocations(){
+export default function Convocations({userId}:{userId:number}){
+ const [preparing,setPreparing]=useState<number|null>(null);
  const [catalog,setCatalog]=useState<Catalog|null>(null),[items,setItems]=useState<Convocation[]>([]),[draft,setDraft]=useState<Draft>(initial),[editing,setEditing]=useState<number|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[confirmCancel,setConfirmCancel]=useState<number|null>(null);
  async function load(){const [c,l]=await Promise.all([api("/catalog"),api()]);setCatalog(c);setItems(l.convocations)}
  useEffect(()=>{load().catch(e=>setMessage(e.message))},[]);
@@ -29,6 +31,6 @@ export default function Convocations(){
  <label>Duración (minutos)<input required type="number" min={5} max={240} value={draft.duration_minutes} onChange={e=>setDraft({...draft,duration_minutes:Number(e.target.value)})}/></label>
  <button disabled={busy||!draft.group_id||!draft.subject_id}>Guardar borrador</button> {editing!==null&&<button type="button" disabled={busy} onClick={reset}>Descartar cambios</button>}</form>}
  <h3>Mis convocatorias ({items.length})</h3><button disabled={busy} onClick={()=>void act(load)}>Actualizar</button>
- {items.map(c=><article key={c.id}><h4>{c.title}</h4><p>{c.group_name} · {c.subject_name} · {c.part}</p><p>{new Date(c.scheduled_at).toLocaleString("es-ES",{timeZone:"Europe/Madrid"})} (hora peninsular) · {c.duration_minutes} minutos</p><p>{c.status==="draft"?"Borrador":"Cancelada"}</p>{c.status==="draft"&&<><button disabled={busy} onClick={()=>edit(c)}>Editar</button> <button disabled={busy} onClick={()=>setConfirmCancel(c.id)}>Cancelar convocatoria</button>{confirmCancel===c.id&&<><p>Esta operación cancela el borrador y no puede deshacerse.</p><button disabled={busy} onClick={()=>void act(async()=>{await api("/"+c.id+"/cancel","POST",{});setConfirmCancel(null);if(editing===c.id)reset();await load()})}>Confirmar cancelación</button> <button onClick={()=>setConfirmCancel(null)}>Volver</button></>}</>}</article>)}
- <p>La selección del modelo, asignación de aplicadores y apertura de pruebas todavía no están disponibles.</p></div>
+ {items.filter(c=>c.created_by===userId).map(c=><article key={c.id}><h4>{c.title}</h4><p>{c.group_name} · {c.subject_name} · {c.part}</p><p>{new Date(c.scheduled_at).toLocaleString("es-ES",{timeZone:"Europe/Madrid"})} (hora peninsular) · {c.duration_minutes} minutos</p><p>{c.status==="draft"?"Borrador":"Cancelada"}</p>{c.status==="draft"&&<><button disabled={busy} onClick={()=>edit(c)}>Editar</button> <button disabled={busy} onClick={()=>setPreparing(preparing===c.id?null:c.id)}>{preparing===c.id?"Cerrar preparación":"Preparar tarjetas y aplicadores"}</button>{preparing===c.id&&<Preparation key={c.id} cid={c.id} capacity={catalog?.groups.find(g=>g.id===c.group_id)?.capacity??33} owner={true}/>} <button disabled={busy} onClick={()=>setConfirmCancel(c.id)}>Cancelar convocatoria</button>{confirmCancel===c.id&&<><p>Esta operación cancela el borrador y no puede deshacerse.</p><button disabled={busy} onClick={()=>void act(async()=>{await api("/"+c.id+"/cancel","POST",{});setConfirmCancel(null);if(editing===c.id)reset();await load()})}>Confirmar cancelación</button> <button onClick={()=>setConfirmCancel(null)}>Volver</button></>}</>}</article>)}
+ <p>La selección del modelo y apertura de pruebas todavía no están disponibles.</p></div>
 }

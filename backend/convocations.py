@@ -48,8 +48,7 @@ def catalog(response:Response,user=Depends(reader)):
 def list_convocations(response:Response,user=Depends(reader)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
-        # Initial scope: manager owns drafts. Applicator assignments will be added
-        # before any applicant data or published schedules become accessible.
+        # Managers see their own drafts; applicators see assigned convocations.
         return {"convocations":conn.execute("SELECT c.*,g.name AS group_name,s.name AS subject_name FROM convocations c JOIN training_groups g ON g.id=c.group_id JOIN subjects s ON s.id=c.subject_id WHERE (%s AND c.created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s)) ORDER BY c.scheduled_at DESC,c.id DESC",("manager" in user["roles"],user["id"],"applicator" in user["roles"],user["id"])).fetchall()}
 
 @router.post("",status_code=201)
