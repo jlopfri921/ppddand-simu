@@ -235,3 +235,6 @@ Escenario HTTPS con dos unidades que comparten audio, exportación MP3/ZIP/PDF a
 
 ## D18.8.1 — Ensayo docente de examen completo
 Vista navegable local desde selector de modelos, reloj orientativo, marcado para revisión, conservación de respuestas en memoria mientras se navega, recursos por unidad y muestras de audio docentes, finalización y reinicio sin convocatoria ni escrituras. No simula autorización real de escucha ni temporizador servidor. Pendientes CI y navegador. CI 48882997444 superada; integración multimedia pendiente.
+
+## D18.8.2 — Experiencia de ensayo del alumnado
+Comprobación local de teclado, tono y legibilidad, indicadores de respuesta por pregunta, progreso y resumen previo a entrega con retorno a cada actividad. Sin persistencia ni resultados reales. CI 48883319905 de integración multimedia superada; nueva CI pendiente. Comprobación técnica orientativa, no certificación física ni prueba de navegador.

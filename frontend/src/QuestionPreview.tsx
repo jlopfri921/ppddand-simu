@@ -1,15 +1,18 @@
-import {useState} from "react";
+import {useState,useEffect,useRef} from "react";
 import Hotspot,{type Zone} from "./Hotspot";
 import FillTable from "./FillTable";
 import SequenceInteraction from "./SequenceInteraction";
 type Cell={text:string;answers:string[];numeric_value:string|null;tolerance:string};
 export type PreviewQuestion={type:string;prompt:string;options:string[];left_items?:string[];gaps?:string[][];image_id?:number|null;image_alt?:string;zones?:Zone[];table_headers?:string[];table_rows?:Cell[][];correct_index?:number|null;correct_indices?:number[];numeric_value?:string|null;numeric_tolerance?:string;points?:string|number;scoring?:string;case_sensitive?:boolean};
-export default function QuestionPreview({q,solutions=false}:{q:PreviewQuestion;solutions?:boolean}){
+export default function QuestionPreview({q,solutions=false,onAnswered}:{q:PreviewQuestion;solutions?:boolean;onAnswered?:(answered:boolean)=>void}){
  const [choice,setChoice]=useState<number|null>(null),[choices,setChoices]=useState<number[]|null>(null),[values,setValues]=useState<Record<number,string>>({}),[text,setText]=useState("");
  const rows=(q.table_rows??[]).map(r=>r.map(c=>({text:c.text,editable:c.answers.length>0||c.numeric_value!==null,numeric:c.numeric_value!==null})));
  const count=rows.flat().filter(c=>c.editable).length;
  const update=(i:number,v:string)=>setValues(old=>({...old,[i]:v}));
  const sequence=q.type==="matching"||q.type==="ordering";
+ const answered=choice!==null||!!choices?.some(n=>n>=0)||Object.values(values).some(v=>v.trim().length>0)||text.trim().length>0;
+ const callback=useRef(onAnswered);callback.current=onAnswered;
+ useEffect(()=>{callback.current?.(answered)},[answered]);
  return <section><p style={{whiteSpace:"pre-wrap"}}>{q.type!=="cloze"?q.prompt:null}</p>
  {q.type==="hotspot"?q.image_id?<Hotspot src={"/api/teacher/bank/media/"+q.image_id+"/content"} alt={q.image_alt??"Imagen de actividad"} zones={q.zones??[]} value={choice} onChange={setChoice}/>:<p>Seleccione una imagen.</p>
  :q.type==="table_fill"?<FillTable headers={q.table_headers??[]} rows={rows} values={Array.from({length:count},(_,i)=>values[i]??"")} onChange={update}/>
