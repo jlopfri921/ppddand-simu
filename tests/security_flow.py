@@ -582,6 +582,76 @@ call(teacher,path+"?expected_revision=1","DELETE",expected=409)
 call(teacher,path+"?expected_revision=2","DELETE")
 call(teacher,path,expected=404)
 assert call(teacher,vp+str(v1))==first
+# Independent pedagogical review, assigned reviewer and publication lifecycle.
+rev_user=call(admin,"/api/admin/teachers","POST",{"idea_id":"ci_reviewer","email":"review@example.invalid","roles":["manager"]},201)
+reviewer=client()
+call(reviewer,"/api/teacher/activate","POST",{"code":rev_user["activation_code"],"password":password})
+call(reviewer,"/api/teacher/login","POST",{"idea_id":"ci_reviewer","password":password})
+qvid=versions[0]
+qr=f"/api/teacher/bank/questions/versions/{qvid}/review"
+call(anonymous,qr,expected=401)
+call(corrector,qr,expected=403)
+initial=call(teacher,qr)
+assert initial["version"]["review_status"]=="draft"
+call(teacher,qr,"POST",{"expected_status":"draft","next_status":"in_review","note":"Revisión CI"})
+checks={k:"pass" for k in initial["criteria"]}
+approval={"expected_status":"in_review","next_status":"validated","note":"Comprobación independiente CI","checklist":checks}
+call(teacher,qr,"POST",approval,403)
+assignment=f"/api/teacher/bank/questions/versions/{qvid}/reviewer"
+assert rev_user["id"] in [r["id"] for r in call(teacher,assignment+"s")["reviewers"]]
+call(teacher,assignment,"PUT",{"reviewer_id":teacher_id},422)
+call(teacher,assignment,"PUT",{"reviewer_id":rev_user["id"]})
+call(teacher,assignment,"PUT",{"reviewer_id":rev_user["id"]},409)
+queue="/api/teacher/bank/questions/review-queue"
+assert any(q["version_id"]==qvid for q in call(reviewer,queue)["questions"])
+assert not any(q["version_id"]==qvid for q in call(teacher,queue)["questions"])
+assert call(reviewer,qr)["assignment"]["reviewer_id"]==rev_user["id"]
+call(reviewer,qr,"POST",{**approval,"checklist":{}},422)
+call(reviewer,qr,"POST",{**approval,"checklist":{**checks,"clarity":"fail"}},422)
+call(reviewer,qr,"POST",{**approval,"checklist":{**checks,"curriculum":"na"}},422)
+call(reviewer,qr,"POST",approval)
+assert call(reviewer,qr)["events"][0]["checklist"]==checks
+assert not any(q["version_id"]==qvid for q in call(reviewer,queue)["questions"])
+call(reviewer,qr,"POST",approval,409)
+# Review the exact audio and image resources independently.
+for media_id in (asset["id"],image_asset["id"]):
+    mr=f"/api/teacher/bank/media/{media_id}/review"
+    ms=call(reviewer,mr)
+    mc={k:"pass" for k in ms["criteria"]}
+    decision={"decision":"validated","checklist":mc,"note":"Revisión multimedia CI"}
+    call(teacher,mr,"POST",decision,403)
+    call(reviewer,mr,"POST",{**decision,"checklist":{}},422)
+    event=call(reviewer,mr,"POST",decision,201)
+    call(reviewer,mr,"POST",decision,409)
+    assert call(reviewer,mr)["events"][0]["id"]==event["id"]
+# Publish a model that references reviewed questions and multimedia.
+pubbody={**complete,"code":"CI-PUBLISH","title":"Publicación CI","units":[{"title":"Unidad revisada","question_version_ids":[qvid],"image_ids":[image_asset["id"]],"listening":lp}]}
+pubmodel=call(teacher,composite_path,"POST",pubbody,201)
+pubvid=pubmodel["version_id"]
+pubpath=vp+str(pubvid)+"/publication"
+assert call(teacher,pubpath)["blockers"]==[]
+def pub(c,status,expected_event_id=None,expected=201):
+    return call(c,pubpath,"POST",{"status":status,"note":"Decisión CI","expected_event_id":expected_event_id},expected)
+submitted=pub(teacher,"in_review")
+pub(teacher,"approved",submitted["id"],403)
+approved=pub(reviewer,"approved",submitted["id"])
+pub(reviewer,"published",submitted["id"],409)
+published=pub(teacher,"published",approved["id"])
+catalog="/api/teacher/exam-models?published_only=true"
+assert any(m["version_id"]==pubvid for m in call(teacher,catalog)["models"])
+assert call(teacher,pubpath)["status"]=="published"
+snapshot=call(teacher,vp+str(pubvid))
+pub(teacher,"archived",published["id"])
+assert not any(m["version_id"]==pubvid for m in call(teacher,catalog)["models"])
+assert call(teacher,vp+str(pubvid))==snapshot
+# Reject approval of a model with an unreviewed question.
+blockedpath=vp+str(v2["version_id"])+"/publication"
+# Existing version may share the now-validated question; use another version.
+blocked=call(teacher,composite_path,"POST",{**complete,"code":"CI-PUB-BLOCKED","title":"Pendiente CI","units":[{"title":"Sin revisar","question_version_ids":[versions[1]]}]},201)
+blockedpath=vp+str(blocked["version_id"])+"/publication"
+assert call(teacher,blockedpath)["blockers"]
+be=call(teacher,blockedpath,"POST",{"status":"in_review","note":"CI"},201)
+call(reviewer,blockedpath,"POST",{"status":"approved","note":"CI","expected_event_id":be["id"]},422)
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)

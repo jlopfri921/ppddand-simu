@@ -289,3 +289,6 @@ La versión 1.0 exige fidelidad visual, funcional, metodológica y procedimental
 
 ## D18.10.7b — Interfaz de publicación interna
 Panel de diagnóstico, decisiones justificadas e historial por versión. Catálogo con estado y filtro de publicados, conservando modelos técnicos para ensayos. Pendientes CI y pruebas específicas, control efectivo de vigencia de dependencias en catálogo/vinculación, autoría y acceso desde gestión independiente de convocatorias.
+
+## D18.10.8 — Pruebas de revisión y publicación
+Escenario HTTPS con segundo gestor ficticio, asignación, cola, prohibición de autovalidación, checklist incompleto/desfavorable, revisión multimedia independiente, conflictos de decisión, publicación, filtro y archivo sin alterar el snapshot, bloqueo de aprobación con preguntas pendientes. CI 48889712126 superada. Nuevas pruebas pendientes; no sustituyen revisión humana de contenidos, pruebas de navegador ni validación de concurrencia paralela.
