@@ -81,10 +81,12 @@ class OpenModel(BaseModel):
     prompt:str=Field(min_length=1,max_length=4000)
     rubric_version_id:int=Field(gt=0)
     question_type:Literal["open_text","short_text"]="open_text"
+    image_ids:list[int]=Field(default_factory=list,max_length=10)
     listening:ListeningPolicy|None=None
     evaluation:EvaluationPolicy=Field(default_factory=EvaluationPolicy)
     @model_validator(mode="after")
     def check_listening(self):
+        if any(i<=0 for i in self.image_ids) or len(set(self.image_ids))!=len(self.image_ids):raise ValueError("Imágenes no válidas")
         if self.evaluation.mode=="faithful" and self.listening and self.listening.mode!="collective":
             raise ValueError("El perfil fiel 2025/2026 establece escucha colectiva")
         return self
@@ -98,11 +100,17 @@ def create_open_model(body:OpenModel,user=Depends(manager)):
         if body.listening:
             count=conn.execute("SELECT count(*) FROM bank_media WHERE subject_id=%s AND mime_type IN ('audio/wav','audio/mpeg','audio/ogg') AND id=ANY(%s)",(body.subject_id,body.listening.media_ids)).fetchone()[0]
             if count!=len(body.listening.media_ids):raise HTTPException(422,"Audios incompatibles con la materia")
+        images=[]
+        for mid in body.image_ids:
+            img=conn.execute("SELECT id,description FROM bank_media WHERE id=%s AND subject_id=%s AND mime_type IN (\'image/png\',\'image/jpeg\')",(mid,body.subject_id)).fetchone()
+            if not img:raise HTTPException(422,"Imagen incompatible con la materia")
+            images.append({"id":img[0],"alt":img[1]})
         rubric=Rubric.model_validate(rv[0])
         maximum=sum(c.levels[-1].points for c in rubric.criteria)
         model=conn.execute("INSERT INTO exam_models(subject_id,code,title) VALUES (%s,%s,%s) ON CONFLICT(code) DO NOTHING RETURNING id",(body.subject_id,body.code,body.title)).fetchone()
         if not model:raise HTTPException(409,"Código de modelo existente")
         content={"schema_version":1,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.stimulus},"questions":[{"id":"q1","type":body.question_type,"prompt":body.prompt,"options":[],"points":float(maximum),"rubric_version_id":body.rubric_version_id,"rubric":rubric.model_dump(mode="json")}]}
+        content["stimulus"]["images"]=images
         content["evaluation"]=body.evaluation.model_dump(mode="json")
         if body.listening:content["listening"]=body.listening.model_dump(mode="json")
         vid=conn.execute("INSERT INTO exam_versions(model_id,version,content) VALUES (%s,1,%s) RETURNING id",(model[0],Jsonb(content))).fetchone()[0]

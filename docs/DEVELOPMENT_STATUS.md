@@ -127,3 +127,6 @@ Migración 0021, una restitución por autorización consumida y por incidencia d
 
 ## D17.12 — MP3 y OGG
 Migración 0022, importación MP3/OGG con decodificación local FFmpeg acotada y recodificación a mono 24 kHz, MP3 96 kbps u OGG Vorbis. Sin metadatos de origen, duración máxima cinco minutos, límite de 10 MiB. Selección y reproducción autorizada de los tres formatos de audio. Decisión: normalizar formatos comprimidos preservando el formato de salida, no conservar originales bit a bit. FFmpeg instalado en imagen backend. Pendientes CI, pruebas específicas de formatos, rendimiento (duración comprimida se decodifica bajo bloqueo durante autorización; optimizar mediante metadato persistente), instalación nativa y revisión de seguridad. No se generan audios didácticos permanentes.
+
+## D17.13 — Imágenes en modelos escritos
+Selección visual de hasta diez imágenes de la misma materia, vista previa docente y referencias inmutables con texto alternativo en la versión del modelo. El alumnado recibe únicamente imágenes vinculadas, con endpoint protegido por sesión activa y no entregada. Pendiente CI, pruebas específicas de permisos, revisión de accesibilidad pedagógica, asociación individual por pregunta y constructor de unidades múltiples. Los modelos antiguos siguen funcionando sin imágenes.

@@ -92,7 +92,7 @@ def exam(request:Request,response:Response):
         if listening:
             public_listening={k:listening[k] for k in ("mode","repetitions","reading_seconds","pause_seconds")}
             if listening["mode"]=="individual":public_listening["media_ids"]=listening["media_ids"]
-        return {"listening":public_listening,"timer":timer,"stimulus":{"type":"text","text":content["stimulus"]["text"]},"questions":questions,"answers":{q:{"choice":a,"review":r,**({"text":t} if t is not None else {})} for q,a,r,t in answers},"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
+        return {"listening":public_listening,"timer":timer,"stimulus":{"type":"text","text":content["stimulus"]["text"],"images":[{"id":i["id"],"alt":i["alt"]} for i in content["stimulus"].get("images",[])]},"questions":questions,"answers":{q:{"choice":a,"review":r,**({"text":t} if t is not None else {})} for q,a,r,t in answers},"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
 
 @router.put("/answers/{question_id}")
 def save_answer(question_id:str,body:Answer,request:Request):
@@ -141,3 +141,13 @@ def listening_audio(mid:int,request:Request):
         policy=content.get("listening") or {}
         if submitted or policy.get("mode")!="individual":raise HTTPException(404,"Audio no disponible")
         return authorize_play(conn,cid,pos,mid,policy)
+
+@router.get("/images/{mid}/content")
+def stimulus_image(mid:int,request:Request):
+    with psycopg.connect() as conn:
+        cid,pos,submitted,content=active_attempt(conn,request)
+        if submitted or mid not in {i["id"] for i in content["stimulus"].get("images",[])}:
+            raise HTTPException(404,"Imagen no disponible")
+        row=conn.execute("SELECT mime_type,payload FROM bank_media WHERE id=%s AND mime_type IN ('image/png','image/jpeg')",(mid,)).fetchone()
+        if not row:raise HTTPException(404,"Imagen no disponible")
+    return Response(content=bytes(row[1]),media_type=row[0],headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":"inline"})
