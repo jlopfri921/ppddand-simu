@@ -94,3 +94,6 @@ Migración 0017, API de biblioteca por materia, creación, historial y revisión
 
 ## D16.2–D16.4 — Editor y reutilización de estímulos
 Interfaz de biblioteca con creación, edición, duplicación, lectura, historial, filtro y paginación. Selector de versiones de estímulo por materia en el banco; texto vinculado de solo lectura y copia histórica preservada. Pruebas API de creación, dos preguntas vinculadas a una versión, revisión posterior, conflicto y conservación del contenido. Pendientes CI y navegador, multimedia y constructor de pruebas. No se añaden contenidos permanentes.
+
+## D17.1 — Infraestructura multimedia local
+Migración 0018, almacenamiento binario PostgreSQL de recursos inmutables, catálogo docente, carga base64 con límite de 10 MiB, identificación y normalización de PNG/JPEG/WAV PCM, eliminación de metadatos de imágenes por recodificación, hash SHA-256, descripción y transcripción de audio obligatoria. Acceso solo gestor; límite específico Nginx de 14 MiB para carga. Pruebas API de WAV, rechazo y descarga. Pendientes CI, interfaz, vinculación a estímulos y acceso restringido de alumnado, MP3/OGG, cuotas globales, revisión de seguridad y pruebas de imagen. Sin audios permanentes ni generación IA.

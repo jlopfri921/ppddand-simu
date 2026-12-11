@@ -79,3 +79,6 @@ app.include_router(bank_router)
 
 from stimuli import router as stimuli_router
 app.include_router(stimuli_router)
+
+from media import router as media_router
+app.include_router(media_router)

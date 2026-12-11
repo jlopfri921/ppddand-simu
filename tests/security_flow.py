@@ -90,6 +90,20 @@ for linked_id in (linked["id"],linked2["id"]):
     version=call(teacher,bankpath+f"/{linked_id}/versions")["versions"][0]["content"]
     assert version["stimulus"]=="Texto original de prueba" and version["stimulus_version_id"]==st["version_id"]
 assert call(teacher,stimpath+f"?subject_id={subject}")["stimuli"][0]["version"]==2
+import base64,io,wave
+media_path="/api/teacher/bank/media"
+audio=io.BytesIO()
+with wave.open(audio,"wb") as w:
+    w.setnchannels(1);w.setsampwidth(2);w.setframerate(8000);w.writeframes(b"\x00\x00"*800)
+media_body={"subject_id":subject,"title":"Audio de prueba CI","data_base64":base64.b64encode(audio.getvalue()).decode(),"description":"Silencio técnico","transcript":"Silencio de prueba","source_note":"Generado para CI"}
+call(anonymous,media_path,expected=401)
+call(teacher,media_path,"POST",{**media_body,"data_base64":"bm90IG1lZGlh"},422)
+call(teacher,media_path,"POST",{**media_body,"transcript":""},422)
+asset=call(teacher,media_path,"POST",media_body,201)
+assert asset["mime_type"]=="audio/wav"
+assert call(teacher,media_path)["media"][0]["id"]==asset["id"]
+with teacher.open(base+media_path+f"/{asset['id']}/content",timeout=15) as result:
+    assert result.headers.get_content_type()=="audio/wav" and result.read().startswith(b"RIFF")
 payload={"group_id":group,"subject_id":subject,"title":"Simulacro ficticio CI","part":"Parte 1","scheduled_at":"2027-01-15T10:00:00+01:00","duration_minutes":60}
 call(anonymous,"/api/teacher/convocations","POST",payload,401)
 cid=call(teacher,"/api/teacher/convocations","POST",payload,201)["id"]

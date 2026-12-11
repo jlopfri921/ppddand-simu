@@ -1,0 +1,78 @@
+"""Local immutable assets, no arbitrary URLs or executable media."""
+import base64
+import binascii
+import hashlib
+import io
+import warnings
+import wave
+import psycopg
+from psycopg.rows import dict_row
+from fastapi import APIRouter,Depends,HTTPException,Response,Query
+from pydantic import BaseModel,Field
+from PIL import Image,UnidentifiedImageError
+from teachers import require_roles
+router=APIRouter(prefix="/api/teacher/bank/media")
+manager=require_roles("manager")
+MAX_BYTES=10*1024*1024
+Image.MAX_IMAGE_PIXELS=16000000
+class Upload(BaseModel):
+    subject_id:int=Field(gt=0)
+    title:str=Field(min_length=1,max_length=160)
+    data_base64:str=Field(min_length=4,max_length=13981016)
+    description:str=Field(min_length=1,max_length=2000)
+    transcript:str=Field(default="",max_length=12000)
+    source_note:str=Field(min_length=1,max_length=500)
+def normalize(raw):
+    if not raw or len(raw)>MAX_BYTES:raise HTTPException(422,"Tamaño de archivo no permitido")
+    if raw.startswith(b"RIFF") and raw[8:12]==b"WAVE":
+        try:
+            with wave.open(io.BytesIO(raw),"rb") as w:
+                channels,width,rate,frames=w.getnchannels(),w.getsampwidth(),w.getframerate(),w.getnframes()
+                if channels not in (1,2) or width not in (1,2,3,4) or not 8000<=rate<=48000 or not 0<frames<=rate*300 or frames*channels*width>MAX_BYTES:raise ValueError()
+                pcm=w.readframes(frames)
+                if len(pcm)!=frames*channels*width:raise ValueError()
+            out=io.BytesIO()
+            with wave.open(out,"wb") as w:
+                w.setnchannels(channels);w.setsampwidth(width);w.setframerate(rate);w.writeframes(pcm)
+            return "audio/wav",out.getvalue()
+        except (wave.Error,EOFError,ValueError,OverflowError):
+            raise HTTPException(422,"WAV PCM no válido")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error",Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(raw),formats=["PNG","JPEG"]) as img:
+                if img.width*img.height>16000000 or getattr(img,"n_frames",1)!=1:raise ValueError()
+                img.load()
+                fmt=img.format
+                cleaned=img.convert("RGBA" if fmt=="PNG" and ("A" in img.getbands() or "transparency" in img.info) else "RGB")
+                cleaned.info.clear()
+                out=io.BytesIO()
+                cleaned.save(out,format=fmt)
+                return ("image/png" if fmt=="PNG" else "image/jpeg"),out.getvalue()
+    except (UnidentifiedImageError,OSError,ValueError,Image.DecompressionBombError,Image.DecompressionBombWarning):
+        raise HTTPException(422,"Solo PNG, JPEG y WAV PCM válidos")
+@router.post("",status_code=201)
+def upload(body:Upload,user=Depends(manager)):
+    if not all(s.strip() for s in (body.title,body.description,body.source_note)):raise HTTPException(422,"Complete título, descripción y procedencia")
+    try:raw=base64.b64decode(body.data_base64,validate=True)
+    except (ValueError,binascii.Error):raise HTTPException(422,"Archivo no válido")
+    mime,payload=normalize(raw)
+    if len(payload)>MAX_BYTES:raise HTTPException(422,"Recurso normalizado demasiado grande")
+    if mime=="audio/wav" and not body.transcript.strip():raise HTTPException(422,"El audio requiere transcripción")
+    digest=hashlib.sha256(payload).hexdigest()
+    with psycopg.connect() as conn:
+        if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
+        mid=conn.execute("INSERT INTO bank_media(subject_id,owner_id,title,mime_type,sha256,payload,description,transcript,source_note) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",(body.subject_id,user["id"],body.title,mime,digest,payload,body.description,body.transcript,body.source_note)).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"media_uploaded:{mid}:teacher:{user['id']}",))
+    return {"id":mid,"mime_type":mime,"sha256":digest,"size":len(payload)}
+@router.get("")
+def library(response:Response,subject_id:int|None=None,limit:int=Query(default=25,ge=1,le=100),offset:int=Query(default=0,ge=0),user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return {"media":conn.execute("SELECT id,subject_id,owner_id,title,mime_type,sha256,octet_length(payload) AS size,description,transcript,source_note FROM bank_media WHERE (%s::integer IS NULL OR subject_id=%s) ORDER BY id DESC LIMIT %s OFFSET %s",(subject_id,subject_id,limit,offset)).fetchall()}
+@router.get("/{mid}/content")
+def download(mid:int,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT mime_type,payload FROM bank_media WHERE id=%s",(mid,)).fetchone()
+    if not row:raise HTTPException(404,"Recurso no disponible")
+    return Response(content=bytes(row[1]),media_type=row[0],headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":"inline"})
