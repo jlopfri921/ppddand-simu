@@ -227,3 +227,11 @@ def review_queue(response:Response,subject_id:int|None=None,user=Depends(manager
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
         return {"questions":conn.execute("SELECT q.id,q.subject_id,v.id AS version_id,v.version,v.content->>'title' AS title,a.assigned_at FROM question_review_assignments a JOIN bank_question_versions v ON v.id=a.version_id JOIN bank_questions q ON q.id=v.question_id WHERE a.reviewer_id=%s AND v.review_status='in_review' AND (%s::integer IS NULL OR q.subject_id=%s) ORDER BY a.assigned_at LIMIT 100",(user["id"],subject_id,subject_id)).fetchall()}
+
+@router.get("/versions/{vid}/detail")
+def review_detail(vid:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        row=conn.execute("SELECT q.id,q.subject_id,q.owner_id,v.id AS version_id,v.version,v.content,v.review_status FROM bank_question_versions v JOIN bank_questions q ON q.id=v.question_id WHERE v.id=%s",(vid,)).fetchone()
+        if not row:raise HTTPException(404,"Versión no disponible")
+        return row

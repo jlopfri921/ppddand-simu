@@ -271,3 +271,6 @@ Panel por versión en el banco de preguntas, estado e historial, solicitud por a
 
 ## D18.10.3 — Asignación de revisores
 Migración 0028, asignación/reasignación por autor de versión en revisión a otro gestor activo y activado; control optimista, auditoría, restricción de decisiones al asignado cuando existe y cola personal filtrable por materia. Panel de asignación en QuestionReview. Pendiente interfaz de cola, pruebas específicas y CI; las revisiones no asignadas permanecen abiertas a otros gestores. CI 48886508952 superada.
+
+## D18.10.4 — Bandeja personal de revisión
+Cola de asignaciones por materia, consulta de la versión exacta (incluidas históricas), clasificación curricular, procedencia, previsualización con soluciones y rúbrica, decisión y observaciones mediante panel existente, actualización de cola. Rúbrica mostrada como JSON provisional; pendientes presentación visual, listas de control, comentarios estructurados y CI. CI 48886830606 superada.
