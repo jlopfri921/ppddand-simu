@@ -136,3 +136,6 @@ Editor visual de tablas rectangulares, título, encabezados, celdas, filas/colum
 
 ## D17.15 — Gráficos estadísticos básicos
 Editor y renderizador SVG local de barras, líneas y sectores, hasta 5 gráficos por estímulo y 12 categorías por gráfico. Valores finitos, negativos en barras/líneas, validación de sectores, unidad, título, leyenda y tabla accesible. Snapshot en versión del modelo y allowlist alumnado. Sin dependencia externa ni migración. Pendientes CI y pruebas específicas, series múltiples, dispersión, climogramas, pirámides, importación de datos y revisión de adecuación de tabla accesible a la competencia evaluada.
+
+## D17.16 — Recursos matemáticos básicos
+Editor parametrizable de rectángulo, triángulo base/altura, círculo y prisma rectangular esquemático. Medidas, unidad, descripción accesible, SVG local; expresiones textuales, fracciones, potencias y raíces cuadradas con representación semántica. Hasta 10 figuras y 20 expresiones por estímulo; validación y snapshot JSON. No se evalúa código ni se interpretan fórmulas arbitrarias. Pendientes CI, pruebas específicas, revisión pedagógica de descripciones y esquemas, editor avanzado de fórmulas anidadas, figuras libres, coordenadas y asociación por pregunta. El generador de gráficos estaba aún en CI al comenzar.
