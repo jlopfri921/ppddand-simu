@@ -148,3 +148,6 @@ Nuevo endpoint POST /api/teacher/exam-models/composite. Construye un modelo inmu
 
 ## D18.2 — Navegación y contexto de unidades
 Alumno: estímulo común y específico de pregunta, navegación por unidades con recuento y bloqueo de navegación si existe texto sin guardar. Vista docente y corrección manual incluyen contexto textual de unidad. Se corrige la aserción PNG de CI (firma binaria mediante bytes.fromhex, no literal escapado). Pendientes CI y pruebas de composición con varias unidades, visualización multimedia por unidad y constructor docente. No hay certificación de uso final.
+
+## D18.3 — Constructor visual inicial
+Gestor puede crear modelos compuestos, seleccionar materia, código, título, instrucciones y condiciones, añadir/reordenar unidades y preguntas, buscar banco paginado, seleccionar estímulo común y consultar recuento y puntuación. Persistencia mediante API composite. Pendientes CI, prueba de navegador, persistencia de borradores, revisión pedagógica, recursos multimedia por unidad y paginación de estímulos (primeros 100). La CI anterior seguía en ejecución al iniciar.
