@@ -295,3 +295,6 @@ Escenario HTTPS con segundo gestor ficticio, asignación, cola, prohibición de 
 
 ## D18.11.1 — Motor opcional de IA
 Adaptador Ollama controlado por configuración del servidor, desactivado por defecto, lista explícita de modelos, comprobación de conectividad reservada a gestores, JSON estructurado, límites de entrada/salida, tiempo de espera de socket y exclusión de solicitudes simultáneas por proceso. Sin URL introducida por el navegador, redirecciones ni proxy ambiental. No hay aún endpoint de generación de preguntas ni persistencia automática. Pendientes configuración Docker Compose, interfaz, validación de esquema de contenidos, pruebas de proveedor simulado y Ollama real. No se envían datos de alumnado. Proveedores externos no implementados.
+
+## D18.11.2 — Configuración e interfaz Ollama
+Overlay Compose opcional, variables de despliegue, guía de configuración segura y panel docente de conectividad y modelos autorizados. No modifica la configuración desde navegador ni genera preguntas todavía. Pendientes CI, prueba real con Ollama y conexión con generación de contenidos.
