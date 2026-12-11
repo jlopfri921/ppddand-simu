@@ -92,7 +92,7 @@ def exam(request:Request,response:Response):
         if listening:
             public_listening={k:listening[k] for k in ("mode","repetitions","reading_seconds","pause_seconds")}
             if listening["mode"]=="individual":public_listening["media_ids"]=listening["media_ids"]
-        return {"listening":public_listening,"timer":timer,"stimulus":{"type":"text","text":content["stimulus"]["text"],"tables":[{"caption":t["caption"],"headers":t["headers"],"rows":t["rows"]} for t in content["stimulus"].get("tables",[])],"images":[{"id":i["id"],"alt":i["alt"]} for i in content["stimulus"].get("images",[])]},"questions":questions,"answers":{q:{"choice":a,"review":r,**({"text":t} if t is not None else {})} for q,a,r,t in answers},"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
+        return {"listening":public_listening,"timer":timer,"stimulus":{"type":"text","text":content["stimulus"]["text"],"charts":[{k:c[k] for k in ("title","kind","unit","labels","values")} for c in content["stimulus"].get("charts",[])],"tables":[{"caption":t["caption"],"headers":t["headers"],"rows":t["rows"]} for t in content["stimulus"].get("tables",[])],"images":[{"id":i["id"],"alt":i["alt"]} for i in content["stimulus"].get("images",[])]},"questions":questions,"answers":{q:{"choice":a,"review":r,**({"text":t} if t is not None else {})} for q,a,r,t in answers},"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
 
 @router.put("/answers/{question_id}")
 def save_answer(question_id:str,body:Answer,request:Request):

@@ -85,6 +85,23 @@ class DataTable(BaseModel):
             raise ValueError("Tabla rectangular y celdas de hasta 500 caracteres")
         return self
 
+class DataChart(BaseModel):
+    title:str=Field(min_length=1,max_length=160)
+    kind:Literal["bar","line","pie"]
+    unit:str=Field(default="",max_length=40)
+    labels:list[str]=Field(min_length=2,max_length=12)
+    values:list[float]=Field(min_length=2,max_length=12)
+    @model_validator(mode="after")
+    def valid_data(self):
+        import math
+        if not self.title.strip() or len(self.labels)!=len(self.values) or any(not x.strip() or len(x)>40 for x in self.labels):
+            raise ValueError("Categorías y valores no válidos")
+        if any(not math.isfinite(v) or abs(v)>1e12 for v in self.values):
+            raise ValueError("Valores fuera de rango")
+        if self.kind=="pie" and (min(self.values)<0 or sum(self.values)<=0):
+            raise ValueError("Sectores requieren valores no negativos y total positivo")
+        return self
+
 class OpenModel(BaseModel):
     subject_id:int=Field(gt=0)
     code:str=Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{2,39}$")
@@ -93,6 +110,7 @@ class OpenModel(BaseModel):
     prompt:str=Field(min_length=1,max_length=4000)
     rubric_version_id:int=Field(gt=0)
     question_type:Literal["open_text","short_text"]="open_text"
+    charts:list[DataChart]=Field(default_factory=list,max_length=5)
     tables:list[DataTable]=Field(default_factory=list,max_length=5)
     image_ids:list[int]=Field(default_factory=list,max_length=10)
     listening:ListeningPolicy|None=None
@@ -124,6 +142,7 @@ def create_open_model(body:OpenModel,user=Depends(manager)):
         if not model:raise HTTPException(409,"Código de modelo existente")
         content={"schema_version":1,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.stimulus},"questions":[{"id":"q1","type":body.question_type,"prompt":body.prompt,"options":[],"points":float(maximum),"rubric_version_id":body.rubric_version_id,"rubric":rubric.model_dump(mode="json")}]}
         content["stimulus"]["images"]=images
+        content["stimulus"]["charts"]=[c.model_dump(mode="json") for c in body.charts]
         content["stimulus"]["tables"]=[t.model_dump(mode="json") for t in body.tables]
         content["evaluation"]=body.evaluation.model_dump(mode="json")
         if body.listening:content["listening"]=body.listening.model_dump(mode="json")

@@ -133,3 +133,6 @@ Selección visual de hasta diez imágenes de la misma materia, vista previa doce
 
 ## D17.14 — Tablas de datos editables
 Editor visual de tablas rectangulares, título, encabezados, celdas, filas/columnas, orden de tablas y vista previa. Hasta cinco tablas por estímulo, 12 columnas y 40 filas por tabla. Validación backend y persistencia en versión JSON del modelo, sin migración. Renderizado semántico con caption y encabezados en vista docente y alumnado. Pendientes CI, pruebas específicas, importación CSV/TSV, asociación por pregunta y reutilización en biblioteca.
+
+## D17.15 — Gráficos estadísticos básicos
+Editor y renderizador SVG local de barras, líneas y sectores, hasta 5 gráficos por estímulo y 12 categorías por gráfico. Valores finitos, negativos en barras/líneas, validación de sectores, unidad, título, leyenda y tabla accesible. Snapshot en versión del modelo y allowlist alumnado. Sin dependencia externa ni migración. Pendientes CI y pruebas específicas, series múltiples, dispersión, climogramas, pirámides, importación de datos y revisión de adecuación de tabla accesible a la competencia evaluada.
