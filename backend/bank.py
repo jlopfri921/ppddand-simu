@@ -20,13 +20,26 @@ class Zone(BaseModel):
     def bounds(self):
         if self.x+self.width>100 or self.y+self.height>100 or not self.label.strip():raise ValueError("Zona fuera de imagen")
         return self
+class TableCell(BaseModel):
+    text:str=Field(default="",max_length=200)
+    answers:list[str]=Field(default_factory=list,max_length=8)
+    numeric_value:Decimal|None=Field(default=None,ge=-1000000000000,le=1000000000000,decimal_places=12)
+    tolerance:Decimal=Field(default=Decimal(0),ge=0,le=1000000000000,decimal_places=12)
+    @model_validator(mode="after")
+    def check_cell(self):
+        if self.numeric_value is not None and (self.answers or self.text):raise ValueError("Celda numérica incompatible")
+        if self.answers and (self.text or any(not v.strip() or len(v)>200 for v in self.answers)):raise ValueError("Alternativas de celda no válidas")
+        if self.numeric_value is None and self.tolerance!=0:raise ValueError("Tolerancia sin valor numérico")
+        return self
 class Question(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     prompt:str=Field(min_length=1,max_length=4000)
     stimulus:str=Field(default="",max_length=12000)
     stimulus_version_id:int|None=Field(default=None,gt=0)
-    type:Literal["single_choice","multiple_choice","matching","ordering","cloze","numeric","hotspot","true_false","open_text","short_text"]
+    type:Literal["single_choice","multiple_choice","matching","ordering","cloze","numeric","hotspot","table_fill","true_false","open_text","short_text"]
     options:list[str]=Field(default_factory=list,max_length=8)
+    table_headers:list[str]=Field(default_factory=list,max_length=8)
+    table_rows:list[list[TableCell]]=Field(default_factory=list,max_length=12)
     image_id:int|None=Field(default=None,gt=0)
     zones:list[Zone]=Field(default_factory=list,max_length=8)
     numeric_value:Decimal|None=Field(default=None,ge=-1000000000000,le=1000000000000,decimal_places=12)
@@ -49,12 +62,18 @@ class Question(BaseModel):
     def check_shape(self):
         if not self.title.strip() or not self.prompt.strip():raise ValueError("Título y enunciado obligatorios")
         if any(not t.strip() or len(t)>60 for t in self.tags):raise ValueError("Etiquetas no válidas")
+        if self.type!="table_fill" and (self.table_headers or self.table_rows):raise ValueError("Tabla incompatible")
         if self.type!="hotspot" and (self.image_id is not None or self.zones):raise ValueError("Zonas incompatibles")
         if self.type!="numeric" and (self.numeric_value is not None or self.numeric_tolerance!=0):raise ValueError("Configuración numérica incompatible")
-        if self.type!="cloze" and (self.gaps or self.case_sensitive):raise ValueError("Configuración de huecos incompatible")
+        if self.type not in ("cloze","table_fill") and (self.gaps or self.case_sensitive):raise ValueError("Configuración de huecos incompatible")
         if self.type!="matching" and self.left_items:raise ValueError("Elementos de emparejamiento incompatibles")
-        if self.type not in ("multiple_choice","matching","ordering","cloze") and (self.correct_indices or self.scoring!="exact"):raise ValueError("Configuración múltiple incompatible")
-        if self.type=="hotspot":
+        if self.type not in ("multiple_choice","matching","ordering","cloze","table_fill") and (self.correct_indices or self.scoring!="exact"):raise ValueError("Configuración múltiple incompatible")
+        if self.type=="table_fill":
+            n=len(self.table_headers)
+            if not 2<=n<=8 or not self.table_rows or any(len(r)!=n for r in self.table_rows) or any(not h.strip() or len(h)>160 for h in self.table_headers) or self.options or self.gaps or self.correct_indices or self.correct_index is not None or self.rubric_version_id is not None:raise ValueError("Tabla de respuesta no válida")
+            count=sum(bool(c.answers) or c.numeric_value is not None for r in self.table_rows for c in r)
+            if not 1<=count<=8:raise ValueError("La tabla requiere de uno a ocho campos de respuesta")
+        elif self.type=="hotspot":
             if not self.image_id or not 2<=len(self.zones)<=8 or self.options not in ([],[z.label for z in self.zones]) or self.correct_index is None or self.correct_index>=len(self.zones) or self.rubric_version_id is not None:raise ValueError("Seleccione imagen, zonas y solución")
             if len({z.label.strip().casefold() for z in self.zones})!=len(self.zones):raise ValueError("Etiquetas duplicadas")
             for i,a in enumerate(self.zones):

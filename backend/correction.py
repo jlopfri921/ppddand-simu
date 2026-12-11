@@ -66,6 +66,24 @@ def score_item(q,choice,text=None,choices=None):
         try:correct=abs(parse_number(text)-Decimal(str(q["numeric_value"])))<=Decimal(str(q.get("numeric_tolerance",0)))
         except ValueError:correct=False
         return ("correct",maximum,maximum) if correct else ("incorrect",Decimal(0),maximum)
+    if q["type"]=="table_fill":
+        if not text:return "omitted",Decimal(0),maximum
+        values=json.loads(text)
+        cells=[c for r in q["table_rows"] for c in r if c["answers"] or c["numeric_value"] is not None]
+        def norm(v):
+            v=unicodedata.normalize("NFC",v.strip())
+            return v if q.get("case_sensitive") else v.casefold()
+        hits=0
+        for v,c in zip(values,cells):
+            if c["numeric_value"] is not None:
+                try:ok=abs(parse_number(v)-Decimal(str(c["numeric_value"])))<=Decimal(str(c["tolerance"]))
+                except ValueError:ok=False
+            else:ok=norm(v) in {norm(a) for a in c["answers"]}
+            hits+=int(ok)
+        if hits==len(cells):return "correct",maximum,maximum
+        if q.get("scoring")!="partial":return "incorrect",Decimal(0),maximum
+        score=(maximum*Decimal(hits)/Decimal(len(cells))).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP)
+        return ("partial" if score>0 else "incorrect"),score,maximum
     if q["type"]=="cloze":
         if not text:return "omitted",Decimal(0),maximum
         answers=json.loads(text)

@@ -190,3 +190,6 @@ Componente reutilizable SequenceInteraction en ordenación y emparejamiento: arr
 
 ## D18.6.8 — Selección sobre imágenes
 Tipo hotspot de selección única, 2–8 zonas rectangulares relativas, sin solapamiento, etiquetas accesibles y descripción obligatoria. Imagen local de la misma materia, autorización por versión de examen, solución solo docente. Editor por coordenadas porcentuales y previsualización, alumno mediante botones superpuestos o alternativa textual. Sin migración. Pendientes CI y pruebas específicas, dibujo gráfico de zonas y revisión responsive.
+
+## D18.6.9 — Completar tablas
+Tipo table_fill con 2–8 columnas, 1–12 filas y 1–8 celdas de respuesta, texto fijo, alternativas textuales o resultado decimal con tolerancia. Editor estructurado, tabla semántica del alumno, guardado JSON existente, corrección exacta o por celda. Soluciones excluidas de API alumno. Sin migración. Pendientes CI, pruebas específicas y previsualización docente integral.

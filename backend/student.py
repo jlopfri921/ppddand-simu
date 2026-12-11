@@ -94,6 +94,10 @@ def exam(request:Request,response:Response):
                 public["image_id"]=source["image_id"]
                 public["image_alt"]=source["image_alt"]
                 public["zones"]=[{k:z[k] for k in ("label","x","y","width","height")} for z in source["zones"]]
+            if source["type"]=="table_fill":
+                public["table_headers"]=source["table_headers"]
+                public["table_rows"]=[[{"text":c["text"],"editable":bool(c["answers"]) or c["numeric_value"] is not None,"numeric":c["numeric_value"] is not None} for c in r] for r in source["table_rows"]]
+                public["gap_count"]=sum(c["editable"] for r in public["table_rows"] for c in r)
             if source["type"]=="cloze":public["gap_count"]=len(source["gaps"])
             if source["type"]=="matching":public["left_items"]=source["left_items"]
         if content.get("schema_version")==2:
@@ -109,7 +113,7 @@ def exam(request:Request,response:Response):
         if listening:
             public_listening={k:listening[k] for k in ("mode","repetitions","reading_seconds","pause_seconds")}
             if listening["mode"]=="individual":public_listening["media_ids"]=listening["media_ids"]
-        cloze_ids={q["id"] for q in content["questions"] if q["type"]=="cloze"}
+        cloze_ids={q["id"] for q in content["questions"] if q["type"] in ("cloze","table_fill")}
         public_answers={q:{"choice":a,"review":r,**({"gaps":json.loads(t)} if q in cloze_ids and t is not None else {"text":t} if t is not None else {}),**({"choices":cs} if cs is not None else {})} for q,a,r,t,cs in answers}
         return {"units":units,"listening":public_listening,"timer":timer,"stimulus":{"type":"text","text":content["stimulus"]["text"],"geometries":[{k:g[k] for k in ("title","kind","a","b","c","unit","show_dimensions","alt")} for g in content["stimulus"].get("geometries",[])],"expressions":[{k:e[k] for k in ("kind","a","b")} for e in content["stimulus"].get("expressions",[])],"charts":[{k:c[k] for k in ("title","kind","unit","labels","values")} for c in content["stimulus"].get("charts",[])],"tables":[{"caption":t["caption"],"headers":t["headers"],"rows":t["rows"]} for t in content["stimulus"].get("tables",[])],"images":[{"id":i["id"],"alt":i["alt"]} for i in content["stimulus"].get("images",[])]},"questions":questions,"answers":public_answers,"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
 
@@ -120,7 +124,7 @@ def save_answer(question_id:str,body:Answer,request:Request):
         if submitted: raise HTTPException(409,"Prueba entregada")
         q=next((q for q in content["questions"] if q["id"]==question_id),None)
         if not q: raise HTTPException(422,"Pregunta no válida")
-        if q["type"]!="cloze" and body.gaps is not None:raise HTTPException(422,"Huecos incompatibles")
+        if q["type"] not in ("cloze","table_fill") and body.gaps is not None:raise HTTPException(422,"Huecos incompatibles")
         if q["type"] not in ("multiple_choice","matching","ordering") and body.choices is not None:raise HTTPException(422,"Selección múltiple incompatible")
         if q["type"]=="numeric":
             if body.choice is not None:raise HTTPException(422,"Respuesta numérica requerida")
@@ -128,6 +132,15 @@ def save_answer(question_id:str,body:Answer,request:Request):
                 try:parse_number(body.text)
                 except ValueError as exc:raise HTTPException(422,str(exc)) from exc
             else:body.text=None
+        elif q["type"]=="table_fill":
+            cells=[c for r in q["table_rows"] for c in r if c["answers"] or c["numeric_value"] is not None]
+            if body.choice is not None or body.text is not None or body.choices is not None or (body.gaps is not None and (len(body.gaps)!=len(cells) or any(len(v)>200 for v in body.gaps))):raise HTTPException(422,"Respuesta de tabla no válida")
+            if body.gaps:
+                for v,c in zip(body.gaps,cells):
+                    if v.strip() and c["numeric_value"] is not None:
+                        try:parse_number(v)
+                        except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+            body.text=json.dumps(body.gaps,ensure_ascii=False) if body.gaps and any(v.strip() for v in body.gaps) else None
         elif q["type"]=="cloze":
             if body.choice is not None or body.text is not None or body.choices is not None or (body.gaps is not None and (len(body.gaps)!=len(q["gaps"]) or any(len(v)>200 for v in body.gaps))):raise HTTPException(422,"Respuesta de huecos no válida")
             body.text=json.dumps(body.gaps,ensure_ascii=False) if body.gaps and any(v.strip() for v in body.gaps) else None
