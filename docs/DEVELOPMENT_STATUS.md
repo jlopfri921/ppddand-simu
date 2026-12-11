@@ -316,3 +316,6 @@ Formulario unificado de pregunta/unidad, selección ordenada de 2–5 tipos, gen
 
 ## D18.11.6a — Generación de actividades escritas y rúbricas
 API de respuesta corta/abierta con respuesta de referencia y rúbrica analítica validada (1–6 criterios, 2–5 niveles), creación transaccional de rúbrica versionada y pregunta borrador, procedencia IA y auditoría. Pendientes interfaz, conservación de referencia y procedencia al editar, comprobación explícita de no filtración de respuestas y pruebas de inferencia. No realiza corrección automática por IA. CI 48892157611 superada.
+
+## D18.11.6b — Interfaz de actividades escritas IA
+Generación individual de respuesta corta y abierta, presentación docente de respuesta de referencia y rúbrica analítica en tablas con puntuación máxima. Las unidades mixtas siguen limitadas a tipos objetivos. Edición posterior mediante bibliotecas existentes y vinculación explícita de nueva versión de rúbrica. Pendientes CI, navegador, conservación de procedencia y referencia al revisar, y pruebas de no filtración. CI 48892344391 superada.
