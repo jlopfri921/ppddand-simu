@@ -70,3 +70,6 @@ app.include_router(student_router)
 
 from correction import router as correction_router
 app.include_router(correction_router)
+
+from rubrics import router as rubrics_router
+app.include_router(rubrics_router)

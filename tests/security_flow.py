@@ -60,6 +60,13 @@ call(admin,f"/api/admin/institution/years/{year}/activate","PUT")
 group=call(admin,"/api/admin/institution/groups","POST",{"year_id":year,"name":"2 ESO CI","capacity":33},201)["id"]
 catalog=call(teacher,"/api/teacher/convocations/catalog")
 subject=catalog["subjects"][0]["id"]
+rubric={"title":"Rúbrica ficticia CI","criteria":[{"title":"Comprensión","levels":[{"label":"Inicial","descriptor":"No responde","points":"0"},{"label":"Completo","descriptor":"Respuesta adecuada","points":"2"}]}]}
+rub=call(teacher,"/api/teacher/rubrics","POST",{**rubric,"subject_id":subject},201)
+call(anonymous,"/api/teacher/rubrics",expected=401)
+call(teacher,f"/api/teacher/rubrics/{rub['id']}/versions","POST",{**rubric,"title":"Revisión CI","expected_version":1},201)
+call(teacher,f"/api/teacher/rubrics/{rub['id']}/versions","POST",{**rubric,"expected_version":1},409)
+versions=call(teacher,f"/api/teacher/rubrics/{rub['id']}/versions")["versions"]
+assert len(versions)==2 and versions[1]["content"]["title"]=="Rúbrica ficticia CI"
 payload={"group_id":group,"subject_id":subject,"title":"Simulacro ficticio CI","part":"Parte 1","scheduled_at":"2027-01-15T10:00:00+01:00","duration_minutes":60}
 call(anonymous,"/api/teacher/convocations","POST",payload,401)
 cid=call(teacher,"/api/teacher/convocations","POST",payload,201)["id"]

@@ -70,3 +70,6 @@ Interfaz de asignación de correctores activos, consulta de asignaciones existen
 
 ## D4.1 — Respuestas textuales
 Migración 0013: respuesta corta/abierta de hasta 8000 caracteres, separación de respuesta textual y selección, recuperación, progreso y omisión diferenciada de pendiente manual. Interfaz con guardado explícito y bloqueo de navegación si hay texto sin guardar. No hay todavía modelos textuales publicados, rúbricas, corrección manual ni autoguardado textual. No introducir datos personales. Pendiente CI y prueba positiva de ítems textuales.
+
+## D5–D6 — Biblioteca de rúbricas
+Migración 0014: rúbricas por materia con propietario, versiones inmutables mediante API, edición optimista con versión esperada, criterios y niveles con descriptores y puntuación decimal creciente desde cero. Total máximo 100 puntos. Gestores consultan biblioteca, duplican y editan únicamente rúbricas propias. Editor visual e historial. Pendiente asociar versión a ítems, corrección manual, modelos de ejemplo y pruebas de navegador. CI amplía pruebas de creación, historial y conflicto de versión.
