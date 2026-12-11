@@ -31,3 +31,6 @@ Perfil opcional local: `docker compose -f compose.yml -f compose.https.yml up --
 
 ## B1–B4 — Convocatorias iniciales
 Migración 0006. API para crear, listar, editar y cancelar borradores propios de gestores. Catálogos de grupos del curso activo y materias activas. Fecha con zona horaria, duración 5–240 minutos, parte y título. Sin nombres de alumnado. No se permite abrir convocatorias hasta implementar modelo de prueba versionado, asignaciones de aplicadores, credenciales y sesiones. Interfaz pendiente. CI añade ciclo positivo de creación, edición y cancelación.
+
+## B1–B3 — Interfaz de convocatorias
+El gestor dispone de catálogo activo, formulario de alta/edición, listado propio y cancelación confirmada. La fecha se convierte desde la zona local del dispositivo a ISO y se muestra en hora peninsular. No se asignan todavía aplicadores ni modelos. Pendientes pruebas de interfaz en navegador, selección de modelo y credenciales.

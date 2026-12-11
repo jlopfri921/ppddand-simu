@@ -132,7 +132,7 @@ def space_access(space:str,user=Depends(require_teacher)):
     allowed={"manager":["manager"],"applicator":["applicator"],"corrector":["corrector"],"analysis":["analysis","leadership"],"results":["results","leadership"],"help":["manager","applicator","corrector","analysis","results","leadership"]}
     if space not in allowed: raise HTTPException(404,"Espacio inexistente")
     if not set(user["roles"]).intersection(allowed[space]): raise HTTPException(403,"Permiso insuficiente")
-    return {"space":space,"available":False,"message":"Módulo pendiente de implementación"}
+    return {"space":space,"available":space=="manager","message":"Gestión inicial de convocatorias" if space=="manager" else "Módulo pendiente de implementación"}
 
 @router.post("/api/teacher/logout")
 def logout(request:Request,response:Response):
