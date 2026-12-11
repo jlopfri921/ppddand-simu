@@ -40,3 +40,6 @@ Migración 0007. Asignación de aplicadores activos, acceso restringido por conv
 
 ## B5–B7 — Interfaz de preparación
 Gestor: asignación de aplicadores, generación y descarga de PDF privado, confirmación de regeneración y reparto individual. Aplicador: consulta de convocatorias asignadas y reparto sin acceso a las contraseñas. No se guarda el PDF en navegador de forma persistente por la aplicación; el archivo descargado queda bajo custodia del docente. Pendientes: pruebas de navegador y aislamiento positivo de aplicadores, modelos versionados, apertura, vigilancia y sesiones de alumnado.
+
+## B4/C1 — Modelos versionados iniciales
+Migración 0008: catálogo de modelos y versiones JSONB; cuatro ejemplos originales de comprensión escrita o razonamiento, dos ítems de selección única por modelo (8 total). Estado technical_only: no son pruebas oficiales ni contenidos pedagógicamente validados. API protegida de catálogo, previsualización y asignación a borradores propios con materia compatible. La edición de convocatoria desvincula el modelo para evitar incompatibilidades. No hay rutas de edición de versiones existentes ni acceso de alumnado; pendientes editor, rúbricas, multimedia, interfaz y motor de sesiones. CI añade pruebas de selección y rechazo de modelos incompatibles.

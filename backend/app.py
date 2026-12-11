@@ -48,3 +48,6 @@ app.include_router(teachers_router)
 
 from convocations import router as convocations_router
 app.include_router(convocations_router)
+
+from exams import router as exams_router
+app.include_router(exams_router)

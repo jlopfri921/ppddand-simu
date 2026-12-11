@@ -63,7 +63,7 @@ def create(body:ConvocationInput,user=Depends(manager)):
 def edit(convocation_id:int,body:ConvocationInput,user=Depends(manager)):
     with psycopg.connect() as conn:
         check_catalog(conn,body)
-        row=conn.execute("UPDATE convocations SET group_id=%s,subject_id=%s,title=%s,part=%s,scheduled_at=%s,duration_minutes=%s WHERE id=%s AND created_by=%s AND status='draft' AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.convocation_id=convocations.id) RETURNING id",(body.group_id,body.subject_id,body.title,body.part,body.scheduled_at,body.duration_minutes,convocation_id,user["id"])).fetchone()
+        row=conn.execute("UPDATE convocations SET exam_version_id=NULL,group_id=%s,subject_id=%s,title=%s,part=%s,scheduled_at=%s,duration_minutes=%s WHERE id=%s AND created_by=%s AND status='draft' AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.convocation_id=convocations.id) RETURNING id",(body.group_id,body.subject_id,body.title,body.part,body.scheduled_at,body.duration_minutes,convocation_id,user["id"])).fetchone()
         if not row: raise HTTPException(404,"Borrador no disponible")
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_updated:{convocation_id}:teacher:{user['id']}",))
     return {"ok":True}

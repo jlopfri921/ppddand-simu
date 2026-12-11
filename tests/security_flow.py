@@ -59,6 +59,15 @@ call(anonymous,"/api/teacher/convocations","POST",payload,401)
 cid=call(teacher,"/api/teacher/convocations","POST",payload,201)["id"]
 assert call(teacher,"/api/teacher/convocations")["convocations"][0]["id"]==cid
 call(teacher,f"/api/teacher/convocations/{cid}","PUT",{**payload,"duration_minutes":75})
+models=call(teacher,"/api/teacher/exam-models")["models"]
+assert len(models)==4
+model=next(m for m in models if m["subject_id"]==subject)
+other=next(m for m in models if m["subject_id"]!=subject)
+call(anonymous,"/api/teacher/exam-models",expected=401)
+call(teacher,f"/api/teacher/convocations/{cid}/exam-version","PUT",{"exam_version_id":other["version_id"]},422)
+call(teacher,f"/api/teacher/convocations/{cid}/exam-version","PUT",{"exam_version_id":model["version_id"]})
+assert call(teacher,"/api/teacher/convocations")["convocations"][0]["exam_version_id"]==model["version_id"]
+assert len(call(teacher,f"/api/teacher/exam-models/versions/{model['version_id']}")["content"]["questions"])==2
 # Generate cards through the authenticated HTTPS client without logging secrets.
 req=urllib.request.Request(base+f"/api/teacher/convocations/{cid}/credentials",data=b'{"count":33}',method="POST",headers={"Content-Type":"application/json"})
 with teacher.open(req,timeout=15) as result:
