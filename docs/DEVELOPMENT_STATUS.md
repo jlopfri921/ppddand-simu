@@ -217,3 +217,6 @@ Panel del aplicador con lista de unidades auditivas y un reproductor colectivo a
 
 ## D18.7.6 — Exportación MP3 individual
 Conversión local WAV/OGG a MP3, descarga directa de MP3 existente, rutas de biblioteca gestor y convocatoria para gestor propietario/aplicador asignado, limitadas a audios colectivos vinculados a versión incluso antes de apertura. Auditoría de descargas sin consumir escuchas. Enlace en editor y catálogo API de descargas. Pendiente panel de convocatoria, ZIP, registro manual externo, pruebas y revisión de estados permitidos. CI 48880879302 superada.
+
+## D18.7.7 — ZIP de audios colectivos
+Exportación por unidad o convocatoria en ZIP con nombres ASCII seguros, orden y carpetas numeradas; conversión local MP3, máximo 100 pistas y 100 MiB, auditoría y autorización existente. Panel de descargas en gestión y supervisión. No consume escuchas. Pendientes CI, acceso anticipado desde pantalla específica del aplicador y pruebas de autorización/ZIP. Sin migración.

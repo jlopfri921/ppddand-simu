@@ -351,3 +351,37 @@ def download_convocation_audio(cid:int,uid:str,mid:int,user=Depends(reader)):
         response=mp3_attachment(mid,row[0],bytes(row[1]))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_mp3_export:{cid}:{uid}:{mid}:teacher:{user['id']}",))
     return response
+
+@router.get("/{cid}/audio-downloads/zip")
+def download_audio_zip(cid:int,unit_id:str|None=None,user=Depends(reader)):
+    import re
+    import unicodedata
+    from zipfile import ZipFile,ZIP_STORED
+    from audio_codec import export_mp3
+    with psycopg.connect() as conn:
+        content=export_audio_policy(conn,cid,user)
+        scopes=[{"id":"general","title":"Audio general","listening":content.get("listening")}]+content.get("units",[])
+        tracks=[]
+        for scope in scopes:
+            policy=scope.get("listening")
+            if not policy or policy["mode"]!="collective" or (unit_id is not None and unit_id!=scope["id"]):continue
+            for index,mid in enumerate(policy["media_ids"],1):
+                tracks.append((scope["id"],index,mid))
+        if not tracks:raise HTTPException(404,"No hay audios colectivos disponibles")
+        if len(tracks)>100:raise HTTPException(422,"Descargue las unidades por separado (máximo 100 audios por paquete)")
+        ids=list({mid for _,_,mid in tracks})
+        size=conn.execute("SELECT COALESCE(sum(octet_length(payload)),0) FROM bank_media WHERE id=ANY(%s)",(ids,)).fetchone()[0]
+        if size>100*1024*1024:raise HTTPException(422,"Paquete demasiado grande; descargue por unidad")
+        out=BytesIO()
+        with ZipFile(out,"w",compression=ZIP_STORED) as z:
+            for uid,index,mid in tracks:
+                row=conn.execute("SELECT title,mime_type,payload FROM bank_media WHERE id=%s AND mime_type IN ('audio/wav','audio/mpeg','audio/ogg')",(mid,)).fetchone()
+                if not row:raise HTTPException(404,"Audio no disponible")
+                name=unicodedata.normalize("NFKD",row[0]).encode("ascii","ignore").decode()
+                name=re.sub(r"[^A-Za-z0-9_-]+","_",name).strip("_")[:80] or "audio"
+                folder="00_general" if uid=="general" else f"{int(uid[1:]):02d}_unidad"
+                data=export_mp3(row[1],bytes(row[2]))
+                if out.tell()+len(data)>100*1024*1024:raise HTTPException(422,"Paquete demasiado grande; descargue por unidad")
+                z.writestr(f"{folder}/{index:02d}_{name}_{mid}.mp3",data)
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_audio_zip:{cid}:{unit_id or 'all'}:{len(tracks)}:teacher:{user['id']}",))
+    return Response(content=out.getvalue(),media_type="application/zip",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":f'attachment; filename="SIM-{cid}-audios.zip"'})
