@@ -43,3 +43,6 @@ Gestor: asignación de aplicadores, generación y descarga de PDF privado, confi
 
 ## B4/C1 — Modelos versionados iniciales
 Migración 0008: catálogo de modelos y versiones JSONB; cuatro ejemplos originales de comprensión escrita o razonamiento, dos ítems de selección única por modelo (8 total). Estado technical_only: no son pruebas oficiales ni contenidos pedagógicamente validados. API protegida de catálogo, previsualización y asignación a borradores propios con materia compatible. La edición de convocatoria desvincula el modelo para evitar incompatibilidades. No hay rutas de edición de versiones existentes ni acceso de alumnado; pendientes editor, rúbricas, multimedia, interfaz y motor de sesiones. CI añade pruebas de selección y rechazo de modelos incompatibles.
+
+## B4 — Selector visual de modelos
+Selección filtrada por materia, versión, número de preguntas, previsualización de estímulo y opciones, soluciones ocultas por defecto con visualización docente explícita y vinculación persistente al borrador. Sin apertura de pruebas ni edición de modelos. Pendiente validación de CI y navegador.
