@@ -349,3 +349,6 @@ CI incorpora comprobaciones HTTPS de permisos y desactivación, y prueba Postgre
 
 ## D18.11.10c — Referencias privadas en modelos compuestos
 Conservación de referencia vigente y procedencia en instantánea docente del examen compuesto; no se copia referencia anterior obsoleta. Prueba HTTPS con referencia centinela en versión escrita y examen real de alumnado: ausencia de referencia y metadatos privados en respuesta pública, denegación de rutas docentes. Pendiente resultado CI y revisión de exposición en otros canales, interfaz de corrección y Ollama real. CI 48894551918 superada.
+
+## D18.12.1 — Inventario de evidencias oficiales
+Registro de fuentes públicas 2025/26 en PED_EVIDENCE_REGISTER.md. No se certifica fidelidad visual ni se han inspeccionado manuales completos.
