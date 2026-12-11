@@ -124,12 +124,20 @@ def heartbeat(request:Request):
         active_attempt(conn,request)
     return {"ok":True,"server_now":datetime.now(timezone.utc)}
 
-@router.get("/listening/{mid}/content")
+from listening import scope_state,authorize_play
+
+@router.get("/listening/status")
+def listening_status(request:Request):
+    with psycopg.connect() as conn:
+        cid,pos,submitted,content=active_attempt(conn,request)
+        policy=content.get("listening") or {}
+        if submitted or policy.get("mode")!="individual":raise HTTPException(404,"Audio no disponible")
+        return scope_state(conn,cid,pos,policy)
+
+@router.post("/listening/{mid}/content")
 def listening_audio(mid:int,request:Request):
     with psycopg.connect() as conn:
         cid,pos,submitted,content=active_attempt(conn,request)
         policy=content.get("listening") or {}
-        if submitted or policy.get("mode")!="individual" or mid not in policy.get("media_ids",[]):raise HTTPException(404,"Audio no disponible")
-        row=conn.execute("SELECT mime_type,payload FROM bank_media WHERE id=%s AND mime_type='audio/wav'",(mid,)).fetchone()
-        if not row:raise HTTPException(404,"Audio no disponible")
-    return Response(content=bytes(row[1]),media_type=row[0],headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":"inline"})
+        if submitted or policy.get("mode")!="individual":raise HTTPException(404,"Audio no disponible")
+        return authorize_play(conn,cid,pos,mid,policy)

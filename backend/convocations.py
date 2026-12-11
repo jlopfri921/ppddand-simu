@@ -246,13 +246,21 @@ def resolve_incident(cid:int,incident_id:int,user=Depends(reader)):
         if not row:raise HTTPException(404,"Incidencia inexistente")
     return {"ok":True}
 
-@router.get("/{cid}/listening/{mid}/content")
+from listening import scope_state,authorize_play
+
+def collective_policy(conn,cid,user):
+    if supervision_access(conn,cid,user)!="open":raise HTTPException(404,"Audio no disponible")
+    row=conn.execute("SELECT v.content->'listening' FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id WHERE c.id=%s AND c.opened_at+c.duration_minutes*interval '1 minute'>clock_timestamp()",(cid,)).fetchone()
+    policy=(row[0] if row else None) or {}
+    if policy.get("mode")!="collective":raise HTTPException(404,"Audio no disponible")
+    return policy
+
+@router.get("/{cid}/listening/status")
+def collective_status(cid:int,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        return scope_state(conn,cid,0,collective_policy(conn,cid,user))
+
+@router.post("/{cid}/listening/{mid}/content")
 def collective_audio(cid:int,mid:int,user=Depends(reader)):
     with psycopg.connect() as conn:
-        if supervision_access(conn,cid,user)!="open":raise HTTPException(404,"Audio no disponible")
-        row=conn.execute("SELECT v.content->'listening' FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id WHERE c.id=%s AND c.opened_at+c.duration_minutes*interval '1 minute'>clock_timestamp()",(cid,)).fetchone()
-        policy=(row[0] if row else None) or {}
-        if policy.get("mode")!="collective" or mid not in policy.get("media_ids",[]):raise HTTPException(404,"Audio no disponible")
-        asset=conn.execute("SELECT mime_type,payload FROM bank_media WHERE id=%s AND mime_type='audio/wav'",(mid,)).fetchone()
-        if not asset:raise HTTPException(404,"Audio no disponible")
-    return Response(content=bytes(asset[1]),media_type=asset[0],headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":"inline"})
+        return authorize_play(conn,cid,0,mid,collective_policy(conn,cid,user),user["id"])
