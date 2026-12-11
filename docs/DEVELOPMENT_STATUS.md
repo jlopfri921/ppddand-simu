@@ -286,3 +286,6 @@ Migración 0031 y API de diagnóstico y decisiones auditadas. Requiere validaci�
 
 ## Requisito transversal — Fidelidad adaptable
 La versión 1.0 exige fidelidad visual, funcional, metodológica y procedimental documentada, con perfiles versionados por curso y configuración separada del motor. Véase ADAPTIVE_PROFILES.md. Nueva fase D18.12–D18.19 antes del cierre del constructor. No implica implementación ni verificación oficial.
+
+## D18.10.7b — Interfaz de publicación interna
+Panel de diagnóstico, decisiones justificadas e historial por versión. Catálogo con estado y filtro de publicados, conservando modelos técnicos para ensayos. Pendientes CI y pruebas específicas, control efectivo de vigencia de dependencias en catálogo/vinculación, autoría y acceso desde gestión independiente de convocatorias.
