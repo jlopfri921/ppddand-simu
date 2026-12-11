@@ -13,6 +13,10 @@ jobs:
         env:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
         run: docker compose run --rm --no-deps -T backend python - < tests/question_scoring.py
+      - name: Verify AI provider contracts without external inference
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose run --rm --no-deps -T backend python - < tests/ai_provider.py
       - name: Smoke test
         run: |
           for i in $(seq 1 60); do

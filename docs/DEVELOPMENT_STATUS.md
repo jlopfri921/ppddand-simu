@@ -340,3 +340,6 @@ Conservación de metadatos de generación y enlace a versión precedente al revi
 
 ## D18.11.9b — Referencia escrita y trazabilidad visual
 Editor docente muestra modelo, plantilla y perfil, y permite introducir una referencia revisada en una nueva versión escrita. Se mantiene la referencia anterior pendiente si no se introduce otra. Pendientes revisión de copias, protección de respuestas y pruebas de regresión.
+
+## D18.11.10a — Pruebas deterministas del proveedor IA
+Pruebas integradas en CI sin red ni modelos reales: desactivación, lista de modelos, URL con credenciales rechazada, límites de entrada, exclusión simultánea, JSON inválido, validación de preguntas, unidades, rúbricas y planes de lote. Pendientes pruebas transaccionales y de autorización de endpoints, recuperación y no filtración de soluciones, además de inferencia real y navegador. No equivale al cierre integral del módulo.
