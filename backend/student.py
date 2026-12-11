@@ -87,7 +87,12 @@ def exam(request:Request,response:Response):
         questions=[{"id":q["id"],"type":q["type"],"prompt":q["prompt"],"options":q.get("options",[])} for q in content["questions"]]
         policy=content.get("evaluation",{})
         timer={"show_timer":policy.get("show_timer",True),"show_progress":policy.get("show_progress",True),"warning_minutes":policy.get("warning_minutes",[10,5,1])}
-        return {"timer":timer,"stimulus":{"type":"text","text":content["stimulus"]["text"]},"questions":questions,"answers":{q:{"choice":a,"review":r,**({"text":t} if t is not None else {})} for q,a,r,t in answers},"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
+        listening=content.get("listening")
+        public_listening=None
+        if listening:
+            public_listening={k:listening[k] for k in ("mode","repetitions","reading_seconds","pause_seconds")}
+            if listening["mode"]=="individual":public_listening["media_ids"]=listening["media_ids"]
+        return {"listening":public_listening,"timer":timer,"stimulus":{"type":"text","text":content["stimulus"]["text"]},"questions":questions,"answers":{q:{"choice":a,"review":r,**({"text":t} if t is not None else {})} for q,a,r,t in answers},"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
 
 @router.put("/answers/{question_id}")
 def save_answer(question_id:str,body:Answer,request:Request):
@@ -118,3 +123,13 @@ def heartbeat(request:Request):
     with psycopg.connect() as conn:
         active_attempt(conn,request)
     return {"ok":True,"server_now":datetime.now(timezone.utc)}
+
+@router.get("/listening/{mid}/content")
+def listening_audio(mid:int,request:Request):
+    with psycopg.connect() as conn:
+        cid,pos,submitted,content=active_attempt(conn,request)
+        policy=content.get("listening") or {}
+        if submitted or policy.get("mode")!="individual" or mid not in policy.get("media_ids",[]):raise HTTPException(404,"Audio no disponible")
+        row=conn.execute("SELECT mime_type,payload FROM bank_media WHERE id=%s AND mime_type='audio/wav'",(mid,)).fetchone()
+        if not row:raise HTTPException(404,"Audio no disponible")
+    return Response(content=bytes(row[1]),media_type=row[0],headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":"inline"})

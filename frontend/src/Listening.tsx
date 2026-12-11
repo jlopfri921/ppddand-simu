@@ -1,0 +1,6 @@
+export type ListeningPolicy={mode:"individual"|"collective";repetitions:number;reading_seconds:number;pause_seconds:number;media_ids?:number[]};
+export default function Listening({policy,prefix,teacher=false}:{policy:ListeningPolicy;prefix:string;teacher?:boolean}){
+ if(policy.mode==="collective"&&!teacher)return <section><h3>Comprensión auditiva</h3><p>Escucha atentamente el audio que reproducirá el profesor. No necesitas activar ningún reproductor.</p><p>Reproducciones previstas: {policy.repetitions}. Lectura previa: {policy.reading_seconds} s. Pausa: {policy.pause_seconds} s.</p></section>;
+ if(policy.mode==="individual"&&teacher)return <p>Escucha individual en los dispositivos del alumnado.</p>;
+ return <section><h3>{teacher?"Reproducción colectiva del aula":"Comprensión auditiva individual"}</h3><p>Reproducciones previstas: {policy.repetitions}. Lectura previa: {policy.reading_seconds} s. Pausa: {policy.pause_seconds} s.</p><p>En esta versión de desarrollo los tiempos y repeticiones son indicaciones, no restricciones automáticas.</p>{(policy.media_ids??[]).map((id,i)=><div key={id}><p>Audio {i+1}</p><audio controls preload="none" src={prefix+id+"/content"}/></div>)}</section>
+}

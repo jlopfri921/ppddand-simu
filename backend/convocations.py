@@ -208,8 +208,9 @@ def supervision(cid:int,response:Response,user=Depends(reader)):
             (SELECT count(*) FROM student_answers a WHERE a.convocation_id=p.convocation_id AND a.position=p.position AND (a.choice IS NOT NULL OR NULLIF(btrim(a.answer_text),\'\') IS NOT NULL))
             FROM participants p WHERE p.convocation_id=%s ORDER BY p.position""",(cid,)).fetchall()
         total=conn.execute("SELECT jsonb_array_length(v.content->'questions') FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id WHERE c.id=%s",(cid,)).fetchone()[0]
+        listening=conn.execute("SELECT v.content->'listening' FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id WHERE c.id=%s",(cid,)).fetchone()[0]
         incidents=conn.execute("SELECT id,position,category,created_at,resolved_at FROM application_incidents WHERE convocation_id=%s ORDER BY id DESC",(cid,)).fetchall()
-    return {"clock":{"title":clock[0],"duration_minutes":clock[1],"deadline":clock[2],"server_now":clock[3],"closed_at":clock[4]},"status":status,"total_questions":total,"participants":[{"position":p,"distributed":d,"locked":l,"started":s is not None,"submitted":t is not None,"finish_reason":r,"recent_activity":a,"answered":n} for p,d,l,s,t,r,a,n in rows],"incidents":[{"id":i,"position":p,"category":c,"created_at":t,"resolved_at":r} for i,p,c,t,r in incidents]}
+    return {"listening":listening,"clock":{"title":clock[0],"duration_minutes":clock[1],"deadline":clock[2],"server_now":clock[3],"closed_at":clock[4]},"status":status,"total_questions":total,"participants":[{"position":p,"distributed":d,"locked":l,"started":s is not None,"submitted":t is not None,"finish_reason":r,"recent_activity":a,"answered":n} for p,d,l,s,t,r,a,n in rows],"incidents":[{"id":i,"position":p,"category":c,"created_at":t,"resolved_at":r} for i,p,c,t,r in incidents]}
 
 class LockInput(BaseModel):
     locked:bool
@@ -244,3 +245,14 @@ def resolve_incident(cid:int,incident_id:int,user=Depends(reader)):
         row=conn.execute("UPDATE application_incidents SET resolved_at=COALESCE(resolved_at,now()) WHERE id=%s AND convocation_id=%s RETURNING id",(incident_id,cid)).fetchone()
         if not row:raise HTTPException(404,"Incidencia inexistente")
     return {"ok":True}
+
+@router.get("/{cid}/listening/{mid}/content")
+def collective_audio(cid:int,mid:int,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        if supervision_access(conn,cid,user)!="open":raise HTTPException(404,"Audio no disponible")
+        row=conn.execute("SELECT v.content->'listening' FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id WHERE c.id=%s AND c.opened_at+c.duration_minutes*interval '1 minute'>clock_timestamp()",(cid,)).fetchone()
+        policy=(row[0] if row else None) or {}
+        if policy.get("mode")!="collective" or mid not in policy.get("media_ids",[]):raise HTTPException(404,"Audio no disponible")
+        asset=conn.execute("SELECT mime_type,payload FROM bank_media WHERE id=%s AND mime_type='audio/wav'",(mid,)).fetchone()
+        if not asset:raise HTTPException(404,"Audio no disponible")
+    return Response(content=bytes(asset[1]),media_type=asset[0],headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":"inline"})
