@@ -56,8 +56,10 @@ def list_assigned(response:Response,user=Depends(reader)):
           (SELECT 1 FROM convocation_correctors a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) ORDER BY c.id DESC""",
           ("manager" in user["roles"],user["id"],"corrector" in user["roles"],user["id"])).fetchall()}
 
-def score_item(q,choice):
+def score_item(q,choice,text=None):
     maximum=Decimal(str(q["points"]))
+    if q["type"] in ("open_text","short_text"):
+        return ("pending",None,maximum) if text and text.strip() else ("omitted",Decimal(0),maximum)
     if q["type"]!="single_choice":return "pending",None,maximum
     if choice is None:return "omitted",Decimal(0),maximum
     if choice==q["correct_index"]:return "correct",maximum,maximum
@@ -72,10 +74,10 @@ def run(cid:int,user=Depends(reader)):
             return {"corrected":True,"already_exists":True}
         questions=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]["questions"]
         positions=conn.execute("SELECT position FROM participants WHERE convocation_id=%s AND submitted_at IS NOT NULL",(cid,)).fetchall()
-        answers={(p,q):a for p,q,a in conn.execute("SELECT position,question_id,choice FROM student_answers WHERE convocation_id=%s",(cid,)).fetchall()}
+        answers={(p,q):(a,t) for p,q,a,t in conn.execute("SELECT position,question_id,choice,answer_text FROM student_answers WHERE convocation_id=%s",(cid,)).fetchall()}
         for (pos,) in positions:
             for q in questions:
-                status,score,maximum=score_item(q,answers.get((pos,q["id"])))
+                status,score,maximum=score_item(q,*answers.get((pos,q["id"]),(None,None)))
                 conn.execute("INSERT INTO correction_items(convocation_id,position,question_id,status,score,max_score) VALUES (%s,%s,%s,%s,%s,%s)",(cid,pos,q["id"],status,score,maximum))
         conn.execute("INSERT INTO correction_runs(convocation_id,teacher_id) VALUES (%s,%s)",(cid,user["id"]))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"correction_run:{cid}:teacher:{user['id']}",))

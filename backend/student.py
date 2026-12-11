@@ -75,16 +75,17 @@ def active_attempt(conn,request):
 class Answer(BaseModel):
     choice:int|None=Field(default=None,ge=0)
     review:bool=False
+    text:str|None=Field(default=None,max_length=8000)
 
 @router.get("/exam")
 def exam(request:Request,response:Response):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect() as conn:
         cid,pos,submitted,content=active_attempt(conn,request)
-        answers=conn.execute("SELECT question_id,choice,review FROM student_answers WHERE convocation_id=%s AND position=%s",(cid,pos)).fetchall()
+        answers=conn.execute("SELECT question_id,choice,review,answer_text FROM student_answers WHERE convocation_id=%s AND position=%s",(cid,pos)).fetchall()
         # Explicit allowlist: never send answer keys, scores or teacher metadata.
-        questions=[{"id":q["id"],"type":q["type"],"prompt":q["prompt"],"options":q["options"]} for q in content["questions"]]
-        return {"stimulus":{"type":"text","text":content["stimulus"]["text"]},"questions":questions,"answers":{q:{"choice":a,"review":r} for q,a,r in answers},"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
+        questions=[{"id":q["id"],"type":q["type"],"prompt":q["prompt"],"options":q.get("options",[])} for q in content["questions"]]
+        return {"stimulus":{"type":"text","text":content["stimulus"]["text"]},"questions":questions,"answers":{q:{"choice":a,"review":r,**({"text":t} if t is not None else {})} for q,a,r,t in answers},"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
 
 @router.put("/answers/{question_id}")
 def save_answer(question_id:str,body:Answer,request:Request):
@@ -92,9 +93,13 @@ def save_answer(question_id:str,body:Answer,request:Request):
         cid,pos,submitted,content=active_attempt(conn,request)
         if submitted: raise HTTPException(409,"Prueba entregada")
         q=next((q for q in content["questions"] if q["id"]==question_id),None)
-        if not q or q["type"]!="single_choice" or (body.choice is not None and body.choice>=len(q["options"])):
-            raise HTTPException(422,"Respuesta no válida")
-        conn.execute("INSERT INTO student_answers(convocation_id,position,question_id,choice,review) VALUES (%s,%s,%s,%s,%s) ON CONFLICT(convocation_id,position,question_id) DO UPDATE SET choice=excluded.choice,review=excluded.review,updated_at=now()",(cid,pos,question_id,body.choice,body.review))
+        if not q: raise HTTPException(422,"Pregunta no válida")
+        if q["type"]=="single_choice":
+            if body.text is not None or (body.choice is not None and body.choice>=len(q["options"])): raise HTTPException(422,"Respuesta no válida")
+        elif q["type"] in ("open_text","short_text"):
+            if body.choice is not None: raise HTTPException(422,"Respuesta textual requerida")
+        else: raise HTTPException(422,"Tipo de pregunta no disponible")
+        conn.execute("INSERT INTO student_answers(convocation_id,position,question_id,choice,review,answer_text) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(convocation_id,position,question_id) DO UPDATE SET choice=excluded.choice,review=excluded.review,answer_text=excluded.answer_text,updated_at=now()",(cid,pos,question_id,body.choice,body.review,body.text))
     return {"saved":True}
 
 @router.post("/submit")

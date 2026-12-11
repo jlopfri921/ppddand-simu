@@ -67,3 +67,6 @@ Migración 0012: asignación de correctores, ejecución idempotente sobre convoc
 
 ## D8–D9 — Escritorio de corrección
 Interfaz de asignación de correctores activos, consulta de asignaciones existentes, escritorio de convocatorias cerradas, ejecución confirmada, filtros de resultados y detalle de puntuaciones por ítem. Gestor propietario y corrector asignado; permisos en servidor. Pendientes CI y navegador, rúbricas, manual y agregación con purga.
+
+## D4.1 — Respuestas textuales
+Migración 0013: respuesta corta/abierta de hasta 8000 caracteres, separación de respuesta textual y selección, recuperación, progreso y omisión diferenciada de pendiente manual. Interfaz con guardado explícito y bloqueo de navegación si hay texto sin guardar. No hay todavía modelos textuales publicados, rúbricas, corrección manual ni autoguardado textual. No introducir datos personales. Pendiente CI y prueba positiva de ítems textuales.
