@@ -79,3 +79,6 @@ API de creación de modelos originales de una pregunta abierta/corta vinculada a
 
 ## D4.3 — Interfaz de autoría y corrección manual
 Gestor crea modelo de un ítem escrito y selecciona última versión disponible de rúbrica por materia. Corrector consulta texto, descriptores y selecciona niveles por participante o pregunta; puntuación provisional en interfaz, definitiva calculada en servidor. Recarga para conflictos de revisión, revisión manual identificada en resultados. Pendiente CI, prueba integral de respuesta escrita, navegación real, códigos configurables y autoría de múltiples ítems.
+
+## D4.4 — Prueba integral de corrección manual
+Amplía el flujo HTTPS con una segunda convocatoria escrita independiente: creación de rúbrica y modelo, incompatibilidad de materia, código duplicado, conservación de rúbrica al editarla, tarjetas reales, ausencia de soluciones en alumnado, persistencia textual, omisiones, ausencia, puntuación parcial decimal, límites, revisiones concurrentes, idempotencia, retirada de acceso. Pendiente ejecución CI; no sustituye pruebas de navegador ni evaluación pedagógica.

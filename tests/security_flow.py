@@ -171,6 +171,77 @@ assert {i["status"] for i in result["participants"][1]["items"]}=={"incorrect","
 assert call(corrector,f"/api/teacher/convocations/{cid}/correction/run","POST",{})["already_exists"]
 call(teacher,f"/api/teacher/convocations/{cid}/cancel","POST",{},404)
 call(teacher,f"/api/teacher/convocations/{cid}","PUT",payload,404)
+# Second full workflow: open response, immutable rubric snapshot and manual scoring.
+open_rubric={"title":"Expresión escrita CI","criteria":[{"title":"Adecuación","levels":[{"label":"Inicial","descriptor":"Insuficiente","points":"0"},{"label":"Parcial","descriptor":"Desarrollo parcial","points":"1.5"},{"label":"Completo","descriptor":"Desarrollo completo","points":"3"}]},{"title":"Claridad","levels":[{"label":"Inicial","descriptor":"No se entiende","points":"0"},{"label":"Completo","descriptor":"Se entiende","points":"2"}]}]}
+rb=call(teacher,"/api/teacher/rubrics","POST",{**open_rubric,"subject_id":subject},201)
+model_body={"subject_id":subject,"code":"CI-OPEN","title":"Actividad escrita CI","stimulus":"Una biblioteca de una localidad ficticia organiza actividades.","prompt":"Explica dos ventajas de la lectura.","rubric_version_id":rb["version_id"],"question_type":"open_text"}
+call(anonymous,"/api/teacher/exam-models/open","POST",model_body,401)
+call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"subject_id":other["subject_id"]},422)
+written_model=call(teacher,"/api/teacher/exam-models/open","POST",model_body,201)
+call(teacher,"/api/teacher/exam-models/open","POST",model_body,409)
+call(teacher,f"/api/teacher/rubrics/{rb['id']}/versions","POST",{**open_rubric,"title":"Versión posterior","expected_version":1},201)
+snapshot=call(teacher,f"/api/teacher/exam-models/versions/{written_model['version_id']}")["content"]["questions"][0]
+assert snapshot["rubric"]["title"]=="Expresión escrita CI" and snapshot["points"]==5
+wid=call(teacher,"/api/teacher/convocations","POST",{**payload,"title":"Simulacro escrito CI"},201)["id"]
+wpath=f"/api/teacher/convocations/{wid}"
+call(teacher,wpath+"/exam-version","PUT",{"exam_version_id":written_model["version_id"]})
+call(teacher,wpath+"/applicators","PUT",{"teacher_ids":[app["id"]]})
+call(teacher,wpath+"/correctors","PUT",{"teacher_ids":[cor["id"]]})
+req=urllib.request.Request(base+wpath+"/credentials",data=b'{"count":3}',method="POST",headers={"Content-Type":"application/json"})
+with teacher.open(req,timeout=15) as result:
+    passwords=re.findall(r"Clave: ([A-Za-z0-9_-]+)",PdfReader(BytesIO(result.read())).pages[0].extract_text())
+assert len(passwords)==3
+call(applicator,wpath+"/open","POST",{})
+call(corrector,wpath+"/correction/run","POST",{},409)
+written=client()
+written_login={"convocation":f"SIM-{wid}","username":f"SIM{wid}-01","password":passwords[0]}
+call(written,"/api/student/login","POST",written_login)
+wexam=call(written,"/api/student/exam")
+assert len(wexam["questions"])==1
+wq=wexam["questions"][0]
+assert set(wq)=={"id","type","prompt","options"} and wq["type"]=="open_text"
+qid2=wq["id"]
+text_answer="Leer permite aprender palabras nuevas y conocer otras formas de vida."
+call(written,"/api/student/answers/"+qid2,"PUT",{"choice":0},422)
+call(written,"/api/student/answers/"+qid2,"PUT",{"text":"x"*8001},422)
+call(written,"/api/student/answers/"+qid2,"PUT",{"text":text_answer,"review":True})
+call(written,"/api/student/logout","POST",{})
+call(written,"/api/student/login","POST",written_login)
+assert call(written,"/api/student/exam")["answers"][qid2]["text"]==text_answer
+assert call(applicator,wpath+"/supervision")["participants"][0]["answered"]==1
+call(written,"/api/student/submit","POST",{})
+call(written,"/api/student/answers/"+qid2,"PUT",{"text":"Cambio posterior"},409)
+blank=client()
+call(blank,"/api/student/login","POST",{"convocation":f"SIM-{wid}","username":f"SIM{wid}-02","password":passwords[1]})
+call(blank,"/api/student/answers/"+qid2,"PUT",{"text":"   "})
+call(blank,"/api/student/submit","POST",{})
+call(applicator,wpath+"/close","POST",{})
+call(corrector,wpath+"/correction/run","POST",{})
+rows=call(corrector,wpath+"/correction")["participants"]
+assert rows[0]["items"][0]["status"]=="pending" and rows[0]["score"] is None
+assert rows[1]["items"][0]["status"]=="omitted" and rows[1]["score"]==0
+assert not rows[2]["submitted"] and rows[2]["score"] is None
+detail_path=wpath+"/correction/1/"+qid2
+call(anonymous,detail_path,expected=401)
+call(applicator,detail_path,expected=403)
+detail=call(corrector,detail_path)
+assert detail["answer"]==text_answer and detail["rubric"]["title"]=="Expresión escrita CI"
+assert detail["revision"]==0 and detail["levels"] is None
+call(corrector,detail_path,"PUT",{"levels":[99,1],"expected_revision":0},422)
+call(corrector,detail_path,"PUT",{"levels":[1],"expected_revision":0},422)
+partial=call(corrector,detail_path,"PUT",{"levels":[1,1],"expected_revision":0})
+assert partial["score"]==3.5 and partial["max_score"]==5 and partial["revision"]==1
+call(corrector,detail_path,"PUT",{"levels":[2,1],"expected_revision":0},409)
+rows=call(corrector,wpath+"/correction")["participants"]
+assert rows[0]["score"]==3.5 and rows[0]["items"][0]["status"]=="partial"
+assert call(corrector,detail_path)["levels"]==[1,1]
+assert call(corrector,wpath+"/correction/run","POST",{})["already_exists"]
+assert call(corrector,detail_path)["revision"]==1
+call(corrector,wpath+"/correction/2/"+qid2,expected=404)
+call(corrector,detail_path,"PUT",{"levels":[2,1],"expected_revision":1})
+assert call(corrector,wpath+"/correction")["participants"][0]["score"]==5
+call(teacher,wpath+"/correctors","PUT",{"teacher_ids":[]})
+call(corrector,detail_path,expected=404)
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)
