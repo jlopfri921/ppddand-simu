@@ -11,3 +11,5 @@ backups/
 *.dump
 *.pem
 *.key
+
+ppdd-recovery*.pdf

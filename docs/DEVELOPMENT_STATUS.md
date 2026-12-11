@@ -13,3 +13,6 @@ Migración 0002, Argon2id, sesiones de dos horas con cookies Secure/HttpOnly/Sam
 
 ## A7–A8 — Recuperación privada
 Migración 0003. En consola del servidor: `docker compose exec backend python recovery.py enroll --pdf /tmp/ppdd-recovery.pdf` después del bootstrap. Copiar mediante `docker compose cp backend:/tmp/ppdd-recovery.pdf ./ppdd-recovery.pdf`, custodiar fuera del servidor y eliminar la copia temporal. Nunca subir el PDF al repositorio. La regeneración exige contraseña vigente, invalida códigos anteriores y revoca sesiones. Recuperación con pregunta y código de un uso: `docker compose exec backend python recovery.py recover`. La pregunta no sirve como mecanismo único. Sin recuperación pública web. HTTPS y panel visual pendientes; no desplegar en red aún.
+
+## A3/A10 — Administración institucional inicial
+Panel visual con login, aviso de instalación por consola, edición de centro, creación y activación de cursos, alta de materias/idiomas y grupos ficticios. Todas las rutas institucionales requieren sesión de administrador. No hay todavía edición/borrado de grupos o materias, alta docente ni HTTPS. No usar fuera de entorno de desarrollo.

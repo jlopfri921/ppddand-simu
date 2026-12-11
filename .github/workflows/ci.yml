@@ -40,6 +40,10 @@ jobs:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
         run: |
           docker compose exec -T backend python -c "from recovery import make_codes,write_pdf; from pathlib import Path; c=make_codes(); assert len(set(c))==25 and all(len(x)==32 for x in c); p=Path('/tmp/ci-recovery.pdf'); write_pdf(p,c); assert p.read_bytes().startswith(b'%PDF'); assert p.stat().st_mode & 0o777 == 0o600; p.unlink()"
+      - name: Verify protected institution routes
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/admin/institution)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"start_year":2026}' http://127.0.0.1:8080/api/admin/institution/years)" = 401
       - name: Logs
         if: always()
         run: docker compose logs

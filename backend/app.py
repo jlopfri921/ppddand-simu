@@ -39,3 +39,6 @@ def subjects():
 
 from security import router as admin_router
 app.include_router(admin_router)
+
+from institution import router as institution_router
+app.include_router(institution_router)
