@@ -25,3 +25,14 @@ def spaces():
         {"id":"results","name":"Resultados y mejora","description":"ETCP y Dirección"},
         {"id":"help","name":"Formación y ayuda","description":"Guías y prácticas docentes"}
     ]}
+
+
+@app.get("/api/catalog/subjects")
+def subjects():
+    try:
+        with psycopg.connect(connect_timeout=3) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT code, name, language FROM subjects WHERE active ORDER BY id")
+                return {"subjects":[{"code":c,"name":n,"language":l} for c,n,l in cur.fetchall()]}
+    except psycopg.Error:
+        raise HTTPException(status_code=503, detail="Catálogo no disponible")

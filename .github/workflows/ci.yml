@@ -18,6 +18,18 @@ jobs:
           curl -fsS http://127.0.0.1:8080/api/health | python -c 'import json,sys; assert json.load(sys.stdin)["database"]=="postgresql"'
           curl -fsS http://127.0.0.1:8080/api/spaces | python -c 'import json,sys; assert len(json.load(sys.stdin)["spaces"])==7'
           curl -fsS http://127.0.0.1:8080/ | grep PPDDAND-SIMU
+      - name: Verify migrations and seed
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: |
+          curl -fsS http://127.0.0.1:8080/api/catalog/subjects | python -c 'import json,sys; assert {x["code"] for x in json.load(sys.stdin)["subjects"]}=={"LEN","MAT","ENG","FRA"}'
+          docker compose exec -T db psql -U ppdd -d ppdd -v ON_ERROR_STOP=1 -c "SELECT * FROM alembic_version"
+          docker compose restart backend
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/api/catalog/subjects; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/api/catalog/subjects | python -c 'import json,sys; assert len(json.load(sys.stdin)["subjects"])==4'
       - name: Logs
         if: always()
         run: docker compose logs

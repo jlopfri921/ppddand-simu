@@ -1,0 +1,12 @@
+# Requisitos consolidados
+- Centro y curso configurables; instalación local o alojamiento autorizado, PostgreSQL privado, sin telemetría.
+- Admin inicial admin/admin solo durante bootstrap aislado, cambio obligatorio, pregunta secreta como factor complementario y matriz PDF de 25 códigos aleatorios de un uso; hashes, revocación y recuperación local.
+- Docentes: alta administrativa por correo y usuario IdEA, contraseña propia, activación local o SMTP opcional. Roles separados.
+- Grupos de hasta 33 credenciales ficticias, marcadas al repartir, convocatorias por grupo, fecha, hora, materia y parte. No registrar nombres reales del alumnado.
+- Alumnado: comprobación TIC, estímulos, respuestas, audio, temporizador, autoguardado, revisión, entrega y recuperación.
+- Gestor: editor visual, duplicación, biblioteca, constructor de pruebas, rúbricas editables/versionadas, importación de paquetes, idiomas ampliables.
+- Contenido objetivo: 1000 preguntas originales y 150 audios; Lengua, Matemáticas, Inglés y Francés. Validar contenidos y licencias. Audios neuronales pendientes; no bloquear infraestructura.
+- Corrector: códigos configurables, corrección automática y manual, ejemplos y formación.
+- Análisis: centro, grupos, zona, ISEC similar y Andalucía; separar resultados de práctica, escenarios sintéticos y referentes oficiales. No equiparar escalas sin calibración. ETCP: informes y planes de mejora.
+- Formación: ayuda contextual, guías aplicador/corrector, prácticas e incidencias.
+- Accesibilidad, tema claro/oscuro, versión visible, pruebas de carga objetivo 250 usuarios, HTTPS, copias, conservación limitada. Contrastar manuales y pantallas oficiales antes de afirmar fidelidad.
