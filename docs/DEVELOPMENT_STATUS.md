@@ -208,3 +208,6 @@ CI integral objetiva 48879222949 superada. Unidades compuestas admiten imágenes
 
 ## D18.7.2 — Audio por unidad: servidor
 Migración 0024 añade ámbito unit_id a reproducciones (vacío para modelos históricos). Política inmutable por unidad, restricción colectiva fiel, validación de medios de materia, rutas específicas individual/colectiva y contador por unidad; alumno visualiza reproductor correspondiente. Pendientes selector docente, panel colectivo, pruebas de aislamiento y temporización de lectura desde apertura global (no inicio de unidad). CI pendiente.
+
+## D18.7.3 — Editor docente de escucha por unidad
+Selector paginado de audios locales, orden, eliminación, muestra y transcripción docente, repeticiones, lectura, pausa y modalidad. Cambio al perfil fiel fuerza escucha colectiva; no permite guardar unidad de escucha vacía. Pendiente CI, panel colectivo y pruebas de navegador. La ordenación configura presentación, no obliga a reproducir en secuencia.
