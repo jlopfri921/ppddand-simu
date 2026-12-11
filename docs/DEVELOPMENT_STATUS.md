@@ -265,3 +265,6 @@ Escenario HTTPS para documentos incompletos, recuperación, roles, revisiones ob
 
 ## D18.10.1 — Motor de revisión pedagógica de preguntas
 Migración 0027, historial por versión y transiciones transaccionales con estado esperado. Autor solicita revisión; otro gestor valida o devuelve con justificación; autor archiva borrador o validada con motivo. No cambia contenido ni snapshots previos. La validación no equivale a aprobación oficial. Pendientes asignación de revisores, listas de control, interfaz, pruebas y revisión de modelos. CI 48886098303 superada.
+
+## D18.10.2 — Interfaz de revisión pedagógica
+Panel por versión en el banco de preguntas, estado e historial, solicitud por autor, validación/devolución independiente y archivo con justificación. Confirmaciones y actualización del listado. CI 48886309241 superada. Pendiente CI nueva, asignación de revisores, listas de control y pruebas de navegador.
