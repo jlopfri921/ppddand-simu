@@ -193,3 +193,6 @@ Tipo hotspot de selección única, 2–8 zonas rectangulares relativas, sin sola
 
 ## D18.6.9 — Completar tablas
 Tipo table_fill con 2–8 columnas, 1–12 filas y 1–8 celdas de respuesta, texto fijo, alternativas textuales o resultado decimal con tolerancia. Editor estructurado, tabla semántica del alumno, guardado JSON existente, corrección exacta o por celda. Soluciones excluidas de API alumno. Sin migración. Pendientes CI, pruebas específicas y previsualización docente integral.
+
+## D18.6.10.1 — Empaquetado y pruebas de puntuación
+Corregida la omisión de numeric_answers.py del Dockerfile, causa de ModuleNotFoundError en CI 48876971837 y 48877253714. Se añade paso CI dentro de la imagen para comprobar importaciones, corrección de todos los tipos persistentes y formatos numéricos. Pendiente ejecución CI y pruebas de API/navegador.
