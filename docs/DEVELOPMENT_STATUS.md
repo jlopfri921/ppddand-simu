@@ -139,3 +139,6 @@ Editor y renderizador SVG local de barras, líneas y sectores, hasta 5 gráficos
 
 ## D17.16 — Recursos matemáticos básicos
 Editor parametrizable de rectángulo, triángulo base/altura, círculo y prisma rectangular esquemático. Medidas, unidad, descripción accesible, SVG local; expresiones textuales, fracciones, potencias y raíces cuadradas con representación semántica. Hasta 10 figuras y 20 expresiones por estímulo; validación y snapshot JSON. No se evalúa código ni se interpretan fórmulas arbitrarias. Pendientes CI, pruebas específicas, revisión pedagógica de descripciones y esquemas, editor avanzado de fórmulas anidadas, figuras libres, coordenadas y asociación por pregunta. El generador de gráficos estaba aún en CI al comenzar.
+
+## D17.17 — Cobertura multimedia integral
+Se amplía CI con fixtures PNG, MP3 y OGG generados dentro del contenedor, importación/descarga, rechazo de recursos incompatibles y estructuras inválidas, snapshot de tablas/gráficos/geometría/expresiones, allowlist alumno, acceso a imagen antes y después de entrega, escucha colectiva con espera, autorización, restitución y nueva escucha. Manipulación temporal exclusivamente en base desechable CI. Pendiente ejecución de nueva CI, escucha individual positiva, pruebas de navegador y rendimiento. No se incluyen recursos didácticos permanentes.

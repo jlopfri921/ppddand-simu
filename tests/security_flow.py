@@ -104,6 +104,16 @@ assert asset["mime_type"]=="audio/wav"
 assert call(teacher,media_path)["media"][0]["id"]==asset["id"]
 with teacher.open(base+media_path+f"/{asset['id']}/content",timeout=15) as result:
     assert result.headers.get_content_type()=="audio/wav" and result.read().startswith(b"RIFF")
+# Compressed audio and image fixtures generated inside the disposable deployment.
+for fmt,codec,mime in (("mp3","libmp3lame","audio/mpeg"),("ogg","libvorbis","audio/ogg")):
+    compressed=subprocess.check_output(["docker","compose","exec","-T","backend","ffmpeg","-v","error","-f","lavfi","-i","anullsrc=r=24000:cl=mono","-t","0.2","-c:a",codec,"-f",fmt,"pipe:1"],timeout=30)
+    uploaded=call(teacher,media_path,"POST",{**media_body,"title":"Audio "+fmt+" CI","data_base64":base64.b64encode(compressed).decode()},201)
+    assert uploaded["mime_type"]==mime
+    with teacher.open(base+media_path+f"/{uploaded['id']}/content",timeout=15) as result:
+        assert result.headers.get_content_type()==mime and len(result.read())>0
+png=subprocess.check_output(["docker","compose","exec","-T","backend","python","-c","from PIL import Image; import sys; Image.new('RGB',(16,16),'white').save(sys.stdout.buffer,format='PNG')"],timeout=30)
+image_asset=call(teacher,media_path,"POST",{**media_body,"title":"Imagen CI","description":"Cuadrado blanco","transcript":"","data_base64":base64.b64encode(png).decode()},201)
+assert image_asset["mime_type"]=="image/png"
 payload={"group_id":group,"subject_id":subject,"title":"Simulacro ficticio CI","part":"Parte 1","scheduled_at":"2027-01-15T10:00:00+01:00","duration_minutes":60}
 call(anonymous,"/api/teacher/convocations","POST",payload,401)
 cid=call(teacher,"/api/teacher/convocations","POST",payload,201)["id"]
@@ -222,7 +232,14 @@ call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"evaluation":{
 call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"listening":{**policy,"mode":"individual"}},422)
 training=call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"code":"CI-TRAINING","evaluation":{"mode":"training","duration_minutes":45},"listening":{**policy,"mode":"individual"}},201)
 assert call(teacher,f"/api/teacher/exam-models/versions/{training['version_id']}")["content"]["evaluation"]["duration_minutes"]==45
-written_model=call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"listening":policy},201)
+resources={"image_ids":[image_asset["id"]],"tables":[{"caption":"Datos CI","headers":["A","B"],"rows":[["1","2"]]}],"charts":[{"title":"Gráfico CI","kind":"bar","unit":"m","labels":["A","B"],"values":[-2,3]}],"geometries":[{"title":"Rectángulo CI","kind":"rectangle","a":6,"b":4,"c":1,"unit":"cm","show_dimensions":True,"alt":"Rectángulo"}],"expressions":[{"kind":"fraction","a":"3","b":"4"}]}
+for invalid in ({"image_ids":[asset["id"]]},{"tables":[{"caption":"Inválida","headers":["A","B"],"rows":[["1"]]}]},{"charts":[{"title":"Inválido","kind":"pie","labels":["A","B"],"values":[-1,2]}]},{"geometries":[{"title":"Inválida","kind":"circle","a":0,"alt":"Círculo"}]},{"expressions":[{"kind":"fraction","a":"1","b":""}]}):
+    call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,**invalid},422)
+written_model=call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,**resources,"listening":policy},201)
+stimulus_snapshot=call(teacher,f"/api/teacher/exam-models/versions/{written_model['version_id']}")["content"]["stimulus"]
+for key in ("tables","charts","geometries","expressions"):
+    assert stimulus_snapshot[key]==resources[key]
+assert stimulus_snapshot["images"]==[{"id":image_asset["id"],"alt":"Cuadrado blanco"}]
 assert call(teacher,f"/api/teacher/exam-models/versions/{written_model['version_id']}")["content"]["evaluation"]["mode"]=="faithful"
 campaign_body={"title":"Campaña ficticia CI","exam_version_id":written_model["version_id"],"groups":[{"group_id":group,"scheduled_at":"2027-01-15T10:00:00+01:00"}]}
 call(anonymous,"/api/teacher/campaigns",expected=401)
@@ -256,12 +273,40 @@ call(applicator,listenpath+str(asset["id"])+"/content","POST",{},409)
 call(anonymous,listenpath+"status",expected=401)
 call(corrector,listenpath+"status",expected=403)
 call(applicator,listenpath+"recover","POST",{"incident_id":2147483647,"play_id":2147483647},404)
+# Advance the clock only in the CI database, not in production.
+def ci_sql(sql):
+    return subprocess.check_output(["docker","compose","exec","-T","db","psql","-U","ppdd","-d","ppdd","-v","ON_ERROR_STOP=1","-At","-c",sql],env={**os.environ,"POSTGRES_PASSWORD":"ci-only-ephemeral-password"},timeout=30).decode().strip()
+ci_sql(f"UPDATE convocations SET opened_at=now()-interval '2 minutes' WHERE id={int(wid)}")
+play_url=base+listenpath+str(asset["id"])+"/content"
+with applicator.open(urllib.request.Request(play_url,method="POST"),timeout=15) as result:
+    assert result.headers.get_content_type()=="audio/wav" and result.read().startswith(b"RIFF")
+assert call(applicator,listenpath+"status")["items"][0]["remaining"]==1
+call(applicator,listenpath+str(asset["id"])+"/content","POST",{},409)
+play=call(applicator,listenpath+"recoverable")["plays"][0]
+incident_audio=call(applicator,wpath+"/incidents","POST",{"position":None,"category":"audio"},201)["id"]
+call(applicator,listenpath+"recover","POST",{"incident_id":incident_audio,"play_id":play["id"]},201)
+assert call(applicator,listenpath+"status")["items"][0]["remaining"]==2
+assert call(applicator,listenpath+"status")["items"][0]["wait_seconds"]>0
+call(applicator,listenpath+"recover","POST",{"incident_id":incident_audio,"play_id":play["id"]},422)
+ci_sql(f"UPDATE listening_plays SET next_allowed_at=now()-interval '1 second' WHERE id={int(play['id'])}")
+with applicator.open(urllib.request.Request(play_url,method="POST"),timeout=15) as result:
+    assert result.read().startswith(b"RIFF")
+assert call(applicator,listenpath+"status")["items"][0]["remaining"]==1
+
 
 call(corrector,wpath+"/correction/run","POST",{},409)
 written=client()
 written_login={"convocation":f"SIM-{wid}","username":f"SIM{wid}-01","password":passwords[0]}
 call(written,"/api/student/login","POST",written_login)
 wexam=call(written,"/api/student/exam")
+assert wexam["stimulus"]==stimulus_snapshot
+assert "media_ids" not in wexam["listening"]
+call(written,"/api/student/listening/status",expected=404)
+call(written,"/api/student/images/"+str(asset["id"])+"/content",expected=404)
+call(anonymous,"/api/student/images/"+str(image_asset["id"])+"/content",expected=401)
+with written.open(base+"/api/student/images/"+str(image_asset["id"])+"/content",timeout=15) as result:
+    assert result.headers.get_content_type()=="image/png" and result.read().startswith(b"\\x89PNG")
+
 assert len(wexam["questions"])==1
 wq=wexam["questions"][0]
 assert set(wq)=={"id","type","prompt","options"} and wq["type"]=="open_text"
@@ -275,6 +320,7 @@ call(written,"/api/student/login","POST",written_login)
 assert call(written,"/api/student/exam")["answers"][qid2]["text"]==text_answer
 assert call(applicator,wpath+"/supervision")["participants"][0]["answered"]==1
 call(written,"/api/student/submit","POST",{})
+call(written,"/api/student/images/"+str(image_asset["id"])+"/content",expected=404)
 call(written,"/api/student/answers/"+qid2,"PUT",{"text":"Cambio posterior"},409)
 blank=client()
 call(blank,"/api/student/login","POST",{"convocation":f"SIM-{wid}","username":f"SIM{wid}-02","password":passwords[1]})
