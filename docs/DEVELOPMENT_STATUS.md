@@ -301,3 +301,6 @@ Overlay Compose opcional, variables de despliegue, guía de configuración segur
 
 ## D18.11.3 — Plantillas por materia y perfil
 Migración 0032, plantillas iniciales LEN/MAT/ENG/FRA y alternativa genérica, API de consulta, historial y revisión optimista por gestor. Perfil inicial 2025/26, sin afirmar alineación oficial verificada. Instrucciones comunes de seguridad separadas. Pendientes interfaz de edición, generación efectiva, pruebas y perfiles dinámicos. CI 48890773815 superada.
+
+## D18.11.4a — Generación individual de preguntas
+Endpoint de generación con siete tipos autocontenidos, plantilla versionada y contexto por materia, validación Pydantic del contenido, rechazo de referencias inventadas, clasificación solicitada por docente y persistencia exclusivamente como borrador con procedencia IA y auditoría. Recomprueba permisos y versión de plantilla tras inferencia. Pendiente interfaz, pruebas de proveedor simulado y real, conservación de procedencia en revisiones sucesivas y comprobaciones de originalidad pedagógicas. CI 48890983272 superada.

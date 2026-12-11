@@ -126,3 +126,64 @@ def revise_template(subject_id:int,body:TemplateInput,user=Depends(manager)):
         tid=conn.execute("INSERT INTO ai_template_versions(subject_id,profile,version,instructions,author_id) VALUES (%s,%s,%s,%s,%s) RETURNING id",(subject_id,PROFILE,version,body.instructions.strip(),user["id"])).fetchone()[0]
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"ai_template_created:{tid}:teacher:{user['id']}",))
     return {"id":tid,"version":version}
+
+from typing import Literal
+from pydantic import ValidationError,model_validator
+from psycopg.types.json import Jsonb
+from bank import Question,snapshot,audit
+
+AiKind=Literal["single_choice","multiple_choice","true_false","matching","ordering","cloze","numeric"]
+class GenerateQuestion(BaseModel):
+    subject_id:int=Field(gt=0)
+    model:str=Field(min_length=1,max_length=160)
+    kind:AiKind
+    difficulty:Literal["basic","intermediate","advanced"]="intermediate"
+    topic:str=Field(min_length=1,max_length=1000)
+    competency:str=Field(default="",max_length=160)
+    criterion:str=Field(default="",max_length=300)
+    content_area:str=Field(default="",max_length=160)
+    expected_template_version:int=Field(ge=0)
+    @model_validator(mode="after")
+    def check_topic(self):
+        if not self.topic.strip():raise ValueError("Tema requerido")
+        return self
+
+class GeneratedQuestion(Question):
+    type:AiKind
+    @model_validator(mode="after")
+    def local_content(self):
+        if self.stimulus_version_id or self.image_id or self.rubric_version_id:raise ValueError("No se permiten referencias inventadas")
+        return self
+
+@router.post("/generate-question",status_code=201)
+def generate_question(body:GenerateQuestion,user=Depends(manager)):
+    # Do not keep a database transaction open while waiting for inference.
+    with psycopg.connect() as conn:
+        template=template_for(conn,body.subject_id)
+    if template["version"]!=body.expected_template_version:raise HTTPException(409,"La plantilla ha cambiado")
+    context={"materia":template["subject"],"idioma":template["language"],"perfil":template["profile"],"orientaciones":template["instructions"],"tipo":body.kind,"dificultad":body.difficulty,"tema":body.topic,"competencia":body.competency,"criterio":body.criterion,"ambito":body.content_area}
+    prompt="Genera una sola actividad original autocontenida. Incluye solución verificable y distractores plausibles cuando proceda. No inventes referencias a archivos, rúbricas, estímulos almacenados ni códigos curriculares oficiales. El campo source_note será reemplazado por el servidor. Respeta las convenciones: índices desde cero; verdadero/falso usa índices 0/1; cloze usa ___ por hueco. Contexto educativo JSON: "+json.dumps(context,ensure_ascii=False)
+    output=generate_json(body.model,COMMON_SYSTEM,prompt,GeneratedQuestion.model_json_schema())
+    try:
+        question=GeneratedQuestion.model_validate(output)
+    except ValidationError:
+        raise HTTPException(422,"La IA produjo una actividad técnicamente no válida; genere otra")
+    if question.type!=body.kind:raise HTTPException(422,"La IA devolvió un tipo de actividad diferente")
+    question.difficulty=body.difficulty
+    question.competency=body.competency
+    question.criterion=body.criterion
+    question.content_area=body.content_area
+    question.source_note="Borrador asistido por IA; requiere revisión independiente de exactitud, originalidad y adecuación curricular."
+    with psycopg.connect() as conn:
+        actor=conn.execute("SELECT id FROM teachers WHERE id=%s AND enabled AND 'manager'=ANY(roles) FOR UPDATE",(user["id"],)).fetchone()
+        if not actor:raise HTTPException(403,"Permiso de generación revocado")
+        if not conn.execute("SELECT id FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
+        if template_for(conn,body.subject_id)["version"]!=body.expected_template_version:raise HTTPException(409,"La plantilla cambió durante la generación")
+        data=snapshot(conn,question,body.subject_id)
+        data["provenance"]="ai_assisted_draft"
+        data["ai_generation"]={"provider":"ollama","model":body.model,"template_id":template["id"],"template_version":template["version"],"profile":template["profile"],"topic":body.topic}
+        qid=conn.execute("INSERT INTO bank_questions(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(body.subject_id,user["id"])).fetchone()[0]
+        vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content,review_status) VALUES (%s,1,%s,'draft') RETURNING id",(qid,Jsonb(data))).fetchone()[0]
+        audit(conn,qid,user)
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"ai_question_generated:{qid}:version:{vid}:teacher:{user['id']}",))
+    return {"id":qid,"version_id":vid,"version":1,"review_status":"draft","content":data}
