@@ -15,8 +15,10 @@ class Question(BaseModel):
     prompt:str=Field(min_length=1,max_length=4000)
     stimulus:str=Field(default="",max_length=12000)
     stimulus_version_id:int|None=Field(default=None,gt=0)
-    type:Literal["single_choice","multiple_choice","matching","ordering","cloze","true_false","open_text","short_text"]
+    type:Literal["single_choice","multiple_choice","matching","ordering","cloze","numeric","true_false","open_text","short_text"]
     options:list[str]=Field(default_factory=list,max_length=8)
+    numeric_value:Decimal|None=Field(default=None,ge=-1000000000000,le=1000000000000,decimal_places=12)
+    numeric_tolerance:Decimal=Field(default=Decimal(0),ge=0,le=1000000000000,decimal_places=12)
     gaps:list[list[str]]=Field(default_factory=list,max_length=8)
     case_sensitive:bool=False
     left_items:list[str]=Field(default_factory=list,max_length=8)
@@ -35,10 +37,13 @@ class Question(BaseModel):
     def check_shape(self):
         if not self.title.strip() or not self.prompt.strip():raise ValueError("Título y enunciado obligatorios")
         if any(not t.strip() or len(t)>60 for t in self.tags):raise ValueError("Etiquetas no válidas")
+        if self.type!="numeric" and (self.numeric_value is not None or self.numeric_tolerance!=0):raise ValueError("Configuración numérica incompatible")
         if self.type!="cloze" and (self.gaps or self.case_sensitive):raise ValueError("Configuración de huecos incompatible")
         if self.type!="matching" and self.left_items:raise ValueError("Elementos de emparejamiento incompatibles")
         if self.type not in ("multiple_choice","matching","ordering","cloze") and (self.correct_indices or self.scoring!="exact"):raise ValueError("Configuración múltiple incompatible")
-        if self.type=="cloze":
+        if self.type=="numeric":
+            if self.numeric_value is None or self.options or self.correct_index is not None or self.rubric_version_id is not None:raise ValueError("Resultado numérico requerido")
+        elif self.type=="cloze":
             if not 1<=len(self.gaps)<=8 or self.prompt.count("___")!=len(self.gaps) or self.options or self.correct_indices or self.correct_index is not None or self.rubric_version_id is not None or any(not 1<=len(g)<=8 or any(not a.strip() or len(a)>200 for a in g) for g in self.gaps):raise ValueError("Use ___ para cada hueco y configure sus respuestas admitidas")
         elif self.type=="ordering":
             n=len(self.options)

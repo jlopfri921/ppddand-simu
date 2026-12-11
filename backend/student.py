@@ -1,4 +1,5 @@
 import json
+from numeric_answers import parse_number
 import secrets
 import hmac
 from datetime import datetime,timezone
@@ -117,7 +118,13 @@ def save_answer(question_id:str,body:Answer,request:Request):
         if not q: raise HTTPException(422,"Pregunta no válida")
         if q["type"]!="cloze" and body.gaps is not None:raise HTTPException(422,"Huecos incompatibles")
         if q["type"] not in ("multiple_choice","matching","ordering") and body.choices is not None:raise HTTPException(422,"Selección múltiple incompatible")
-        if q["type"]=="cloze":
+        if q["type"]=="numeric":
+            if body.choice is not None:raise HTTPException(422,"Respuesta numérica requerida")
+            if body.text is not None and body.text.strip():
+                try:parse_number(body.text)
+                except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+            else:body.text=None
+        elif q["type"]=="cloze":
             if body.choice is not None or body.text is not None or body.choices is not None or (body.gaps is not None and (len(body.gaps)!=len(q["gaps"]) or any(len(v)>200 for v in body.gaps))):raise HTTPException(422,"Respuesta de huecos no válida")
             body.text=json.dumps(body.gaps,ensure_ascii=False) if body.gaps and any(v.strip() for v in body.gaps) else None
         elif q["type"]=="ordering":

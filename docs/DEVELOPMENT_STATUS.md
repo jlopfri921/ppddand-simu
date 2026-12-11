@@ -181,3 +181,6 @@ Tipo ordering de 2–8 textos distintos, solución como permutación, correcció
 
 ## D18.6.5 — Completar huecos
 Tipo cloze con 1–8 marcadores ___, hasta 8 alternativas de 200 caracteres por hueco. Editor docente, respuesta inline, guardado explícito, recuperación, corrección exacta o proporcional con NFC y recorte exterior; mayúsculas configurables, tildes significativas. Se almacena JSON en answer_text para este tipo, sin nueva migración; las soluciones no salen por API alumno. Pendientes CI y pruebas específicas, revisión de vista previa integral, validación de navegador.
+
+## D18.6.6 — Respuesta numérica
+Tipo numeric, solución Decimal y tolerancia absoluta no negativa, hasta doce decimales; acepta coma/punto decimal y signo, no separador de miles, notación científica ni fracciones. Reutiliza answer_text, validación servidor y corrección exacta/tolerante sin float. Editor docente, vista previa básica y alumno con guardado explícito. Solución y tolerancia solo en snapshot docente. Pendientes CI y pruebas específicas, revisión de formatos y unidades de medida. Sin migración.

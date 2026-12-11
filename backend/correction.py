@@ -1,6 +1,7 @@
 from decimal import Decimal, ROUND_HALF_UP
 import json
 import unicodedata
+from numeric_answers import parse_number
 import psycopg
 from psycopg.rows import dict_row
 from fastapi import APIRouter,Depends,HTTPException,Response
@@ -60,6 +61,11 @@ def list_assigned(response:Response,user=Depends(reader)):
 
 def score_item(q,choice,text=None,choices=None):
     maximum=Decimal(str(q["points"]))
+    if q["type"]=="numeric":
+        if not text or not text.strip():return "omitted",Decimal(0),maximum
+        try:correct=abs(parse_number(text)-Decimal(str(q["numeric_value"])))<=Decimal(str(q.get("numeric_tolerance",0)))
+        except ValueError:correct=False
+        return ("correct",maximum,maximum) if correct else ("incorrect",Decimal(0),maximum)
     if q["type"]=="cloze":
         if not text:return "omitted",Decimal(0),maximum
         answers=json.loads(text)
