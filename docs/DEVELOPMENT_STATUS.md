@@ -268,3 +268,6 @@ Migración 0027, historial por versión y transiciones transaccionales con estad
 
 ## D18.10.2 — Interfaz de revisión pedagógica
 Panel por versión en el banco de preguntas, estado e historial, solicitud por autor, validación/devolución independiente y archivo con justificación. Confirmaciones y actualización del listado. CI 48886309241 superada. Pendiente CI nueva, asignación de revisores, listas de control y pruebas de navegador.
+
+## D18.10.3 — Asignación de revisores
+Migración 0028, asignación/reasignación por autor de versión en revisión a otro gestor activo y activado; control optimista, auditoría, restricción de decisiones al asignado cuando existe y cola personal filtrable por materia. Panel de asignación en QuestionReview. Pendiente interfaz de cola, pruebas específicas y CI; las revisiones no asignadas permanecen abiertas a otros gestores. CI 48886508952 superada.

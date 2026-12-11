@@ -174,7 +174,8 @@ def review_history(vid:int,response:Response,user=Depends(manager)):
         row=conn.execute("SELECT v.id,v.review_status,q.owner_id FROM bank_question_versions v JOIN bank_questions q ON q.id=v.question_id WHERE v.id=%s",(vid,)).fetchone()
         if not row:raise HTTPException(404,"Versión no disponible")
         events=conn.execute("SELECT actor_id,previous_status,next_status,note,created_at FROM question_review_events WHERE version_id=%s ORDER BY id DESC",(vid,)).fetchall()
-    return {"version":row,"events":events,"user_id":user["id"]}
+        assignment=conn.execute("SELECT a.reviewer_id,t.idea_id,a.assigned_at FROM question_review_assignments a JOIN teachers t ON t.id=a.reviewer_id WHERE a.version_id=%s",(vid,)).fetchone()
+    return {"version":row,"events":events,"user_id":user["id"],"assignment":assignment}
 
 @router.post("/versions/{vid}/review")
 def transition_review(vid:int,body:ReviewTransition,user=Depends(manager)):
@@ -187,9 +188,42 @@ def transition_review(vid:int,body:ReviewTransition,user=Depends(manager)):
         next_status=body.next_status
         allowed=(own and status=="draft" and next_status=="in_review") or (not own and status=="in_review" and next_status in ("validated","draft")) or (own and status in ("draft","validated") and next_status=="archived")
         if not allowed:raise HTTPException(403,"Transición no autorizada; la validación requiere otro gestor")
+        assigned=conn.execute("SELECT reviewer_id FROM question_review_assignments WHERE version_id=%s",(vid,)).fetchone()
+        if not own and assigned and assigned[0]!=user["id"]:raise HTTPException(403,"La revisión corresponde al gestor asignado")
         note=body.note.strip()
         if next_status in ("validated","draft","archived") and not note:raise HTTPException(422,"Justificación obligatoria")
         conn.execute("UPDATE bank_question_versions SET review_status=%s WHERE id=%s",(next_status,vid))
         conn.execute("INSERT INTO question_review_events(version_id,actor_id,previous_status,next_status,note) VALUES (%s,%s,%s,%s,%s)",(vid,user["id"],status,next_status,note))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"question_review:{vid}:{status}:{next_status}:teacher:{user['id']}",))
     return {"version_id":vid,"review_status":next_status}
+
+class AssignReviewer(BaseModel):
+    reviewer_id:int=Field(gt=0)
+    expected_reviewer_id:int|None=Field(default=None,gt=0)
+
+@router.get("/versions/{vid}/reviewers")
+def eligible_reviewers(vid:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        row=conn.execute("SELECT q.owner_id FROM bank_question_versions v JOIN bank_questions q ON q.id=v.question_id WHERE v.id=%s",(vid,)).fetchone()
+        if not row or row["owner_id"]!=user["id"]:raise HTTPException(404,"Versión propia no disponible")
+        return {"reviewers":conn.execute("SELECT id,idea_id FROM teachers WHERE id<>%s AND enabled AND password_hash IS NOT NULL AND 'manager'=ANY(roles) ORDER BY idea_id",(user["id"],)).fetchall()}
+
+@router.put("/versions/{vid}/reviewer")
+def assign_reviewer(vid:int,body:AssignReviewer,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT v.review_status,q.owner_id FROM bank_question_versions v JOIN bank_questions q ON q.id=v.question_id WHERE v.id=%s FOR UPDATE OF v",(vid,)).fetchone()
+        if not row or row[1]!=user["id"]:raise HTTPException(404,"Versión propia no disponible")
+        if row[0]!="in_review":raise HTTPException(409,"Solicite revisión antes de asignar")
+        if body.reviewer_id==user["id"] or not conn.execute("SELECT 1 FROM teachers WHERE id=%s AND enabled AND password_hash IS NOT NULL AND 'manager'=ANY(roles)",(body.reviewer_id,)).fetchone():raise HTTPException(422,"Revisor no disponible")
+        current=conn.execute("SELECT reviewer_id FROM question_review_assignments WHERE version_id=%s",(vid,)).fetchone()
+        if (current[0] if current else None)!=body.expected_reviewer_id:raise HTTPException(409,"La asignación ha cambiado")
+        conn.execute("INSERT INTO question_review_assignments(version_id,reviewer_id,assigned_by) VALUES (%s,%s,%s) ON CONFLICT(version_id) DO UPDATE SET reviewer_id=excluded.reviewer_id,assigned_by=excluded.assigned_by,assigned_at=clock_timestamp()",(vid,body.reviewer_id,user["id"]))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"question_reviewer_assigned:{vid}:reviewer:{body.reviewer_id}:teacher:{user['id']}",))
+    return {"ok":True}
+
+@router.get("/review-queue")
+def review_queue(response:Response,subject_id:int|None=None,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return {"questions":conn.execute("SELECT q.id,q.subject_id,v.id AS version_id,v.version,v.content->>'title' AS title,a.assigned_at FROM question_review_assignments a JOIN bank_question_versions v ON v.id=a.version_id JOIN bank_questions q ON q.id=v.question_id WHERE a.reviewer_id=%s AND v.review_status='in_review' AND (%s::integer IS NULL OR q.subject_id=%s) ORDER BY a.assigned_at LIMIT 100",(user["id"],subject_id,subject_id)).fetchall()}
