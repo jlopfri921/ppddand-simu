@@ -542,6 +542,46 @@ assert call(applicator,unit2+"status")["items"][0]["remaining"]==1
 call(student_media,"/api/student/submit","POST",{})
 call(student_media,"/api/student/images/"+str(image_asset["id"])+"/content",expected=404)
 call(applicator,mpath+"/close","POST",{})
+# Persistent incomplete drafts, optimistic concurrency and immutable model versions.
+dp="/api/teacher/exam-drafts"
+doc={"subject_id":subject,"title":"Borrador CI","payload":{"subject_id":subject,"code":"CI-DRAFT-VERSION","title":"Versionado CI","units":[]}}
+draft=call(teacher,dp,"POST",doc,201)
+did=draft["id"]
+assert draft["revision"]==1
+path=dp+"/"+str(did)
+call(anonymous,path,expected=401)
+call(corrector,path,expected=403)
+assert any(d["id"]==did for d in call(teacher,dp)["drafts"])
+assert call(teacher,path)["payload"]==doc["payload"]
+call(teacher,path+"/publish?expected_revision=1","POST",{},422)
+complete={**doc["payload"],"instructions":"Instrucciones originales","units":[{"title":"Unidad CI","question_version_ids":[versions[0]]}]}
+updated=call(teacher,path,"PUT",{**doc,"payload":complete,"expected_revision":1})
+assert updated["revision"]==2
+call(teacher,path,"PUT",{**doc,"expected_revision":1},409)
+call(teacher,path+"/publish?expected_revision=1","POST",{},409)
+assert call(teacher,path)["payload"]==complete
+model=call(teacher,path+"/publish?expected_revision=2","POST",{},201)
+model_id=model["id"]
+v1=model["version_id"]
+vp="/api/teacher/exam-models/versions/"
+first=call(teacher,vp+str(v1))
+history="/api/teacher/exam-models/"+str(model_id)+"/versions"
+assert call(teacher,history)["versions"][0]["version"]==1
+next_body={**complete,"instructions":"Instrucciones revisadas","expected_version":1}
+v2=call(teacher,history,"POST",next_body,201)
+assert v2["version"]==2 and v2["version_id"]!=v1
+call(teacher,history,"POST",next_body,409)
+assert call(teacher,vp+str(v1))==first
+assert call(teacher,vp+str(v2["version_id"]))["content"]["stimulus"]["text"]=="Instrucciones revisadas"
+assert [v["version"] for v in call(teacher,history)["versions"]]==[2,1]
+call(teacher,history,"POST",{**next_body,"expected_version":2,"title":"Título distinto"},422)
+duplicate=call(teacher,composite_path,"POST",{**complete,"code":"CI-DRAFT-COPY","title":"Copia CI"},201)
+assert duplicate["id"]!=model_id
+assert call(teacher,vp+str(duplicate["version_id"]))["content"]["questions"]==first["content"]["questions"]
+call(teacher,path+"?expected_revision=1","DELETE",expected=409)
+call(teacher,path+"?expected_revision=2","DELETE")
+call(teacher,path,expected=404)
+assert call(teacher,vp+str(v1))==first
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)

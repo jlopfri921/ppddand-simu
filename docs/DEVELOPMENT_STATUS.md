@@ -259,3 +259,6 @@ API de creación de versiones compuestas sucesivas con bloqueo por modelo y comp
 
 ## D18.9.5 — Historial visual y duplicación
 Constructor con listado de versiones, apertura de modelos compuestos, edición sucesiva desde la última versión y duplicación histórica con código independiente. Conserva referencias, recursos, pesos y puntuaciones. Autoguardado desactivado durante edición sucesiva hasta incorporar destino persistente. Pendientes hidratación de metadatos, pruebas y CI.
+
+## D18.9.6 — Pruebas de borradores y versiones
+Escenario HTTPS para documentos incompletos, recuperación, roles, revisiones obsoletas, finalización validada, versiones sucesivas, historial, copia independiente y eliminación sin alterar snapshots. CI 48885602653 y 48885776640 superadas. Nueva CI pendiente; no sustituye pruebas de navegador ni concurrencia paralela real.
