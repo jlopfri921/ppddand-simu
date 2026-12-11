@@ -157,3 +157,6 @@ Traslado entre unidades conservando ID de versión, orden de las restantes y pun
 
 ## D18.5.1 — Puntuación personalizada por pregunta
 El constructor permite sobrescribir el máximo de cada pregunta (0,01–100 puntos, dos decimales) sin modificar el banco. Conserva la puntuación original y la efectiva en el snapshot. La corrección cerrada usa el máximo efectivo; la manual escala proporcionalmente los niveles de la rúbrica y redondea a cuatro decimales, conservando el estado según la rúbrica original. Vista corrector muestra máximo y provisional efectivos. Las puntuaciones siguen a la pregunta al trasladarla. Pendientes CI y pruebas específicas, pesos explícitos por unidad, escalas normalizadas y desglose analítico. Sin migración.
+
+## D18.5.2 — Pesos por unidad
+Ponderación opcional, todos los pesos positivos con hasta dos decimales y suma exacta 100. Snapshot de pesos y cálculo de aportaciones a partir de puntuaciones efectivas. Resultados brutos permanecen intactos; puntuación ponderada /100 solo al completar corrección. Desglose por unidad en corrector. Pendientes CI y pruebas específicas, escalas configurables y agregación institucional. Sin migración.

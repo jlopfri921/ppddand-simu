@@ -180,6 +180,7 @@ def create_open_model(body:OpenModel,user=Depends(manager)):
 class UnitInput(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     question_version_ids:list[int]=Field(min_length=1,max_length=100)
+    weight:Decimal|None=Field(default=None,gt=0,le=100,decimal_places=2)
     points_override:dict[int,Decimal]=Field(default_factory=dict,max_length=100)
     stimulus_version_id:int|None=Field(default=None,gt=0)
     @model_validator(mode="after")
@@ -199,6 +200,9 @@ class CompositeModel(BaseModel):
     evaluation:EvaluationPolicy=Field(default_factory=EvaluationPolicy)
     @model_validator(mode="after")
     def unique_questions(self):
+        weights=[u.weight for u in self.units]
+        if any(w is not None for w in weights) and (any(w is None for w in weights) or sum(w for w in weights if w is not None)!=100):
+            raise ValueError("Los pesos de todas las unidades deben sumar 100")
         ids=[i for u in self.units for i in u.question_version_ids]
         if len(ids)>100 or len(ids)!=len(set(ids)) or not self.title.strip():
             raise ValueError("Máximo 100 preguntas sin versiones duplicadas")
@@ -235,6 +239,9 @@ def compose_units(conn,body):
             question["points"]=float(u.points_override.get(vid,original))
             questions.append(question)
             unit["question_ids"].append(question["id"])
+        if u.weight is not None:
+            if sum(Decimal(str(q["points"])) for q in questions if q["unit_id"]==uid)<=0:raise HTTPException(422,"Unidad ponderada sin puntuación positiva")
+            unit["weight"]=float(u.weight)
         units.append(unit)
     return {"schema_version":2,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.instructions},"units":units,"questions":questions,"evaluation":body.evaluation.model_dump(mode="json")}
 
