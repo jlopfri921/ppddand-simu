@@ -104,7 +104,7 @@ def exam(request:Request,response:Response):
             for public,source in zip(questions,content["questions"]):
                 public["unit_id"]=source["unit_id"]
                 public["stimulus_text"]=source.get("stimulus_text","")
-        units=[{"id":u["id"],"title":u["title"],"stimulus":{"type":"text","text":u["stimulus"]["text"]},"question_ids":u["question_ids"]} for u in content.get("units",[])]
+        units=[{"id":u["id"],"title":u["title"],"stimulus":{"type":"text","text":u["stimulus"]["text"],**{k:u["stimulus"].get(k,[]) for k in ("images","geometries","expressions","charts","tables")}},"question_ids":u["question_ids"]} for u in content.get("units",[])]
 
         policy=content.get("evaluation",{})
         timer={"show_timer":policy.get("show_timer",True),"show_progress":policy.get("show_progress",True),"warning_minutes":policy.get("warning_minutes",[10,5,1])}
@@ -204,6 +204,7 @@ def stimulus_image(mid:int,request:Request):
     with psycopg.connect() as conn:
         cid,pos,submitted,content=active_attempt(conn,request)
         allowed={i["id"] for i in content["stimulus"].get("images",[])}|{q["image_id"] for q in content["questions"] if q["type"]=="hotspot"}
+        allowed.update(i["id"] for u in content.get("units",[]) for i in u["stimulus"].get("images",[]))
         if submitted or mid not in allowed:
             raise HTTPException(404,"Imagen no disponible")
         row=conn.execute("SELECT mime_type,payload FROM bank_media WHERE id=%s AND mime_type IN ('image/png','image/jpeg')",(mid,)).fetchone()

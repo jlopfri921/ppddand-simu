@@ -178,6 +178,11 @@ def create_open_model(body:OpenModel,user=Depends(manager)):
 
 # D18: immutable composition of existing question versions into ordered units.
 class UnitInput(BaseModel):
+    geometries:list[Geometry]=Field(default_factory=list,max_length=10)
+    expressions:list[MathExpression]=Field(default_factory=list,max_length=20)
+    charts:list[DataChart]=Field(default_factory=list,max_length=5)
+    tables:list[DataTable]=Field(default_factory=list,max_length=5)
+    image_ids:list[int]=Field(default_factory=list,max_length=10)
     title:str=Field(min_length=1,max_length=160)
     question_version_ids:list[int]=Field(min_length=1,max_length=100)
     weight:Decimal|None=Field(default=None,gt=0,le=100,decimal_places=2)
@@ -185,6 +190,7 @@ class UnitInput(BaseModel):
     stimulus_version_id:int|None=Field(default=None,gt=0)
     @model_validator(mode="after")
     def check_ids(self):
+        if any(i<=0 for i in self.image_ids) or len(set(self.image_ids))!=len(self.image_ids):raise ValueError("Imágenes de unidad no válidas")
         if any(k not in self.question_version_ids or not v.is_finite() or v<Decimal("0.01") or v>100 or v!=v.quantize(Decimal("0.01")) for k,v in self.points_override.items()):
             raise ValueError("Puntuaciones personalizadas no válidas")
         if not self.title.strip() or any(v<=0 for v in self.question_version_ids) or len(set(self.question_version_ids))!=len(self.question_version_ids):
@@ -221,6 +227,14 @@ def compose_units(conn,body):
             if not row:raise HTTPException(422,"Estímulo de unidad incompatible")
             common=row[0]["text"]
         unit={"id":uid,"title":u.title,"stimulus_version_id":u.stimulus_version_id,"stimulus":{"type":"text","text":common or ""},"question_ids":[]}
+        images=[]
+        for mid in u.image_ids:
+            img=conn.execute("SELECT id,description FROM bank_media WHERE id=%s AND subject_id=%s AND mime_type IN ('image/png','image/jpeg')",(mid,body.subject_id)).fetchone()
+            if not img or not img[1].strip():raise HTTPException(422,"Imagen de unidad incompatible o sin descripción")
+            images.append({"id":img[0],"alt":img[1]})
+        unit["stimulus"]["images"]=images
+        for key in ("geometries","expressions","charts","tables"):
+            unit["stimulus"][key]=[v.model_dump(mode="json") for v in getattr(u,key)]
         for vid in u.question_version_ids:
             row=conn.execute("SELECT q.id,v.content,v.review_status FROM bank_question_versions v JOIN bank_questions q ON q.id=v.question_id WHERE v.id=%s AND q.subject_id=%s",(vid,body.subject_id)).fetchone()
             if not row or row[2]=="archived":raise HTTPException(422,"Versión de pregunta no disponible")

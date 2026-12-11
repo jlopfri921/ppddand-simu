@@ -202,3 +202,6 @@ Añadido escenario HTTPS con ocho tipos nuevos, banco, composición, convocatori
 
 ## D18.6.10.3 — Previsualización de modalidades
 CI 48878918369 satisfactoria: resuelto empaquetado numérico y comprobaciones de puntuación. Nuevo QuestionPreview común al banco y selector de modelo, controles interactivos para todas las modalidades y soluciones docentes opcionales. Corrige patrón de arrastre que buscaba una barra invertida literal. CI de integración 48879222949 todavía pendiente al iniciar este bloque. No se ha ejecutado navegador.
+
+## D18.7.1 — Recursos visuales por unidad
+CI integral objetiva 48879222949 superada. Unidades compuestas admiten imágenes locales de materia, tablas, gráficos, geometrías y expresiones con límites existentes. Snapshot y entrega al alumno, autorización de imágenes por examen y editor reutilizado. Pendientes CI y pruebas específicas. Audio por unidad queda separado por requerir ámbito de reproducción propio.
