@@ -46,3 +46,6 @@ Migración 0008: catálogo de modelos y versiones JSONB; cuatro ejemplos origina
 
 ## B4 — Selector visual de modelos
 Selección filtrada por materia, versión, número de preguntas, previsualización de estímulo y opciones, soluciones ocultas por defecto con visualización docente explícita y vinculación persistente al borrador. Sin apertura de pruebas ni edición de modelos. Pendiente validación de CI y navegador.
+
+## B8/C1 — Apertura y acceso ficticio
+Migración 0009. Apertura manual autorizada con modelo, participantes y aplicador activo obligatorios. Cierre revoca sesiones. Login del alumnado por convocatoria, usuario y clave aleatoria de tarjeta; cookie independiente, una sesión por plaza, caducidad común desde apertura. No se sirve aún contenido al alumnado. La fecha programada es informativa y la apertura manual define el plazo. Pendientes: limitación de intentos/origen, navegador, comprobación técnica, respuestas, supervisión y cierre automático. No despliegue en producción.

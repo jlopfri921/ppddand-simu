@@ -51,3 +51,6 @@ app.include_router(convocations_router)
 
 from exams import router as exams_router
 app.include_router(exams_router)
+
+from student import router as student_router
+app.include_router(student_router)

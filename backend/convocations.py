@@ -160,3 +160,28 @@ def distribute(cid:int,position:int,body:Distributed,user=Depends(reader)):
         if not row: raise HTTPException(404,"Participante inexistente")
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"distribution_updated:{cid}:{position}:teacher:{user['id']}",))
     return {"ok":True}
+
+
+@router.post("/{cid}/open")
+def open_convocation(cid:int,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        accessible(conn,cid,user)
+        row=conn.execute("SELECT exam_version_id FROM convocations WHERE id=%s",(cid,)).fetchone()
+        if not row[0]: raise HTTPException(409,"Vincule un modelo de prueba")
+        if not conn.execute("SELECT 1 FROM participants WHERE convocation_id=%s",(cid,)).fetchone():
+            raise HTTPException(409,"Genere las credenciales")
+        if not conn.execute("SELECT 1 FROM convocation_applicators a JOIN teachers t ON t.id=a.teacher_id WHERE a.convocation_id=%s AND t.enabled AND t.password_hash IS NOT NULL AND 'applicator'=ANY(t.roles)",(cid,)).fetchone():
+            raise HTTPException(409,"Asigne un aplicador activo")
+        conn.execute("UPDATE convocations SET status='open',opened_at=now() WHERE id=%s",(cid,))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_opened:{cid}:teacher:{user['id']}",))
+    return {"status":"open"}
+
+@router.post("/{cid}/close")
+def close_convocation(cid:int,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT id FROM convocations c WHERE id=%s AND status='open' AND ((%s AND created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) FOR UPDATE",(cid,"manager" in user["roles"],user["id"],"applicator" in user["roles"],user["id"])).fetchone()
+        if not row: raise HTTPException(404,"Convocatoria abierta no disponible")
+        conn.execute("UPDATE convocations SET status='closed',closed_at=now() WHERE id=%s",(cid,))
+        conn.execute("DELETE FROM student_sessions WHERE convocation_id=%s",(cid,))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_closed:{cid}:teacher:{user['id']}",))
+    return {"status":"closed"}
