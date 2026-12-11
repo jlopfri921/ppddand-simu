@@ -73,6 +73,7 @@ def active_attempt(conn,request):
     return cid,pos,p[0],content
 
 class Answer(BaseModel):
+    choices:list[int]|None=Field(default=None,max_length=8)
     choice:int|None=Field(default=None,ge=0)
     review:bool=False
     text:str|None=Field(default=None,max_length=8000)
@@ -82,7 +83,7 @@ def exam(request:Request,response:Response):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect() as conn:
         cid,pos,submitted,content=active_attempt(conn,request)
-        answers=conn.execute("SELECT question_id,choice,review,answer_text FROM student_answers WHERE convocation_id=%s AND position=%s",(cid,pos)).fetchall()
+        answers=conn.execute("SELECT question_id,choice,review,answer_text,choices FROM student_answers WHERE convocation_id=%s AND position=%s",(cid,pos)).fetchall()
         # Explicit allowlist: never send answer keys, scores or teacher metadata.
         questions=[{"id":q["id"],"type":q["type"],"prompt":q["prompt"],"options":q.get("options",[])} for q in content["questions"]]
         if content.get("schema_version")==2:
@@ -98,7 +99,7 @@ def exam(request:Request,response:Response):
         if listening:
             public_listening={k:listening[k] for k in ("mode","repetitions","reading_seconds","pause_seconds")}
             if listening["mode"]=="individual":public_listening["media_ids"]=listening["media_ids"]
-        return {"units":units,"listening":public_listening,"timer":timer,"stimulus":{"type":"text","text":content["stimulus"]["text"],"geometries":[{k:g[k] for k in ("title","kind","a","b","c","unit","show_dimensions","alt")} for g in content["stimulus"].get("geometries",[])],"expressions":[{k:e[k] for k in ("kind","a","b")} for e in content["stimulus"].get("expressions",[])],"charts":[{k:c[k] for k in ("title","kind","unit","labels","values")} for c in content["stimulus"].get("charts",[])],"tables":[{"caption":t["caption"],"headers":t["headers"],"rows":t["rows"]} for t in content["stimulus"].get("tables",[])],"images":[{"id":i["id"],"alt":i["alt"]} for i in content["stimulus"].get("images",[])]},"questions":questions,"answers":{q:{"choice":a,"review":r,**({"text":t} if t is not None else {})} for q,a,r,t in answers},"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
+        return {"units":units,"listening":public_listening,"timer":timer,"stimulus":{"type":"text","text":content["stimulus"]["text"],"geometries":[{k:g[k] for k in ("title","kind","a","b","c","unit","show_dimensions","alt")} for g in content["stimulus"].get("geometries",[])],"expressions":[{k:e[k] for k in ("kind","a","b")} for e in content["stimulus"].get("expressions",[])],"charts":[{k:c[k] for k in ("title","kind","unit","labels","values")} for c in content["stimulus"].get("charts",[])],"tables":[{"caption":t["caption"],"headers":t["headers"],"rows":t["rows"]} for t in content["stimulus"].get("tables",[])],"images":[{"id":i["id"],"alt":i["alt"]} for i in content["stimulus"].get("images",[])]},"questions":questions,"answers":{q:{"choice":a,"review":r,**({"text":t} if t is not None else {}),**({"choices":cs} if cs is not None else {})} for q,a,r,t,cs in answers},"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
 
 @router.put("/answers/{question_id}")
 def save_answer(question_id:str,body:Answer,request:Request):
@@ -107,12 +108,15 @@ def save_answer(question_id:str,body:Answer,request:Request):
         if submitted: raise HTTPException(409,"Prueba entregada")
         q=next((q for q in content["questions"] if q["id"]==question_id),None)
         if not q: raise HTTPException(422,"Pregunta no válida")
-        if q["type"]=="single_choice":
+        if q["type"]!="multiple_choice" and body.choices is not None:raise HTTPException(422,"Selección múltiple incompatible")
+        if q["type"]=="multiple_choice":
+            if body.choice is not None or body.text is not None or (body.choices is not None and (len(set(body.choices))!=len(body.choices) or any(i<0 or i>=len(q["options"]) for i in body.choices))):raise HTTPException(422,"Selección múltiple no válida")
+        elif q["type"]=="single_choice":
             if body.text is not None or (body.choice is not None and body.choice>=len(q["options"])): raise HTTPException(422,"Respuesta no válida")
         elif q["type"] in ("open_text","short_text"):
             if body.choice is not None: raise HTTPException(422,"Respuesta textual requerida")
         else: raise HTTPException(422,"Tipo de pregunta no disponible")
-        conn.execute("INSERT INTO student_answers(convocation_id,position,question_id,choice,review,answer_text) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(convocation_id,position,question_id) DO UPDATE SET choice=excluded.choice,review=excluded.review,answer_text=excluded.answer_text,updated_at=now()",(cid,pos,question_id,body.choice,body.review,body.text))
+        conn.execute("INSERT INTO student_answers(convocation_id,position,question_id,choice,review,answer_text,choices) VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(convocation_id,position,question_id) DO UPDATE SET choice=excluded.choice,review=excluded.review,answer_text=excluded.answer_text,choices=excluded.choices,updated_at=now()",(cid,pos,question_id,body.choice,body.review,body.text,sorted(body.choices) if body.choices else None))
     return {"saved":True}
 
 @router.post("/submit")

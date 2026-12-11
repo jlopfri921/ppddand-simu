@@ -166,3 +166,6 @@ Escala lineal opcional 0–10, 0–100, 0–500 o 0–1000, almacenada en versi�
 
 ## D18.5.4 — Pruebas de puntuación compuesta
 CI ampliada con creación de modelo de dos unidades, pesos 25/75, máximos personalizados 2/10, escala 500, validación de entradas inválidas, protección de soluciones, respuestas completas, omitidas y no realizadas, corrección manual proporcional y comprobaciones de puntuación bruta, ponderada y normalizada. Pendiente ejecución de nueva CI. No cubre todavía todas las escalas ni navegador. Sin migración.
+
+## D18.6.1 — Selección múltiple
+Migración 0023 con array de índices y exclusión de respuesta textual/simple. Banco con 3–8 opciones, al menos dos correctas y una incorrecta; corrección exacta o parcial max(0,aciertos−errores)/correctas. Snapshot en constructor; alumno selecciona, recupera y borra; supervisión cuenta respuestas y vista docente muestra soluciones. Pendientes CI y pruebas específicas, revisión pedagógica de penalización y navegador.

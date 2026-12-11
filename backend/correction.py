@@ -56,8 +56,16 @@ def list_assigned(response:Response,user=Depends(reader)):
           (SELECT 1 FROM convocation_correctors a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) ORDER BY c.id DESC""",
           ("manager" in user["roles"],user["id"],"corrector" in user["roles"],user["id"])).fetchall()}
 
-def score_item(q,choice,text=None):
+def score_item(q,choice,text=None,choices=None):
     maximum=Decimal(str(q["points"]))
+    if q["type"]=="multiple_choice":
+        if not choices:return "omitted",Decimal(0),maximum
+        selected,correct=set(choices),set(q["correct_indices"])
+        if selected==correct:return "correct",maximum,maximum
+        if q.get("scoring")!="partial":return "incorrect",Decimal(0),maximum
+        hits=max(0,len(selected&correct)-len(selected-correct))
+        score=(maximum*Decimal(hits)/Decimal(len(correct))).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP)
+        return ("partial" if score>0 else "incorrect"),score,maximum
     if q["type"] in ("open_text","short_text"):
         return ("pending",None,maximum) if text and text.strip() else ("omitted",Decimal(0),maximum)
     if q["type"]!="single_choice":return "pending",None,maximum
@@ -74,10 +82,10 @@ def run(cid:int,user=Depends(reader)):
             return {"corrected":True,"already_exists":True}
         questions=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]["questions"]
         positions=conn.execute("SELECT position FROM participants WHERE convocation_id=%s AND submitted_at IS NOT NULL",(cid,)).fetchall()
-        answers={(p,q):(a,t) for p,q,a,t in conn.execute("SELECT position,question_id,choice,answer_text FROM student_answers WHERE convocation_id=%s",(cid,)).fetchall()}
+        answers={(p,q):(a,t,cs) for p,q,a,t,cs in conn.execute("SELECT position,question_id,choice,answer_text,choices FROM student_answers WHERE convocation_id=%s",(cid,)).fetchall()}
         for (pos,) in positions:
             for q in questions:
-                status,score,maximum=score_item(q,*answers.get((pos,q["id"]),(None,None)))
+                status,score,maximum=score_item(q,*answers.get((pos,q["id"]),(None,None,None)))
                 conn.execute("INSERT INTO correction_items(convocation_id,position,question_id,status,score,max_score) VALUES (%s,%s,%s,%s,%s,%s)",(cid,pos,q["id"],status,score,maximum))
         conn.execute("INSERT INTO correction_runs(convocation_id,teacher_id) VALUES (%s,%s)",(cid,user["id"]))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"correction_run:{cid}:teacher:{user['id']}",))

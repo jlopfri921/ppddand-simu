@@ -232,7 +232,7 @@ def compose_units(conn,body):
             if common is not None and own and own!=common:raise HTTPException(422,"Estímulo de pregunta distinto del estímulo común")
             question={k:data[k] for k in ("type","prompt","options","points")}
             question.update({"id":f"q{len(questions)+1}","unit_id":uid,"bank_question_version_id":vid,"stimulus_text":"" if common is not None else own})
-            for k in ("correct_index","rubric","rubric_version_id","competency","criterion","content_area","difficulty"):
+            for k in ("correct_index","correct_indices","scoring","rubric","rubric_version_id","competency","criterion","content_area","difficulty"):
                 if k in data:question[k]=data[k]
             original=Decimal(str(question["points"]))
             if vid in u.points_override and original<=0:raise HTTPException(422,"La rúbrica debe tener puntuación máxima positiva")
