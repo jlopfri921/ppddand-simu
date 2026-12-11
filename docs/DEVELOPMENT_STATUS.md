@@ -331,3 +331,6 @@ Migración 0034, creación de planes privados de 1–50 actividades, validación
 
 ## D18.11.8b — Ejecución recuperable de actividades de lote
 Ejecución explícita por actividad, bloqueo asesor PostgreSQL por intento durante inferencia, máximo cinco intentos, recuperación de estado running tras interrupción, persistencia atómica de pregunta y resultado, repetición idempotente de actividad completada, rechazo de enunciado idéntico normalizado dentro de materia. No hay trabajador en segundo plano ni deduplicación semántica. Pendientes interfaz y pruebas de recuperación, concurrencia y proveedor real.
+
+## D18.11.8c — Gestor visual de lotes
+Planificación por temas, selección común de materia, tipo, dificultad y modelo, lista de lotes privados, progreso y ejecución secuencial explícita, detención entre solicitudes y recuperación individual. No ejecuta en segundo plano. Pendientes CI y pruebas de navegador e inferencia real; clasificación individual avanzada disponible en API pero no en este formulario inicial.
