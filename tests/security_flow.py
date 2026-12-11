@@ -77,6 +77,19 @@ call(teacher,bankpath+f"/{bq['id']}/versions","POST",{**bankq,"title":"Lectura r
 call(teacher,bankpath+f"/{bq['id']}/versions","POST",{**bankq,"expected_version":1},409)
 history=call(teacher,bankpath+f"/{bq['id']}/versions")["versions"]
 assert len(history)==2 and history[1]["content"]["title"]=="Lectura CI"
+stimpath="/api/teacher/bank/stimuli"
+stim={"title":"Biblioteca CI","text":"Texto original de prueba","language":"es","source_note":"Original CI"}
+call(anonymous,stimpath,expected=401)
+st=call(teacher,stimpath,"POST",{**stim,"subject_id":subject},201)
+linked=call(teacher,bankpath,"POST",{**bankq,"subject_id":subject,"stimulus_version_id":st["version_id"]},201)
+linked2=call(teacher,bankpath,"POST",{**bankq,"title":"Segunda pregunta CI","subject_id":subject,"stimulus_version_id":st["version_id"]},201)
+call(teacher,stimpath+f"/{st['id']}/versions","POST",{**stim,"text":"Texto revisado","expected_version":1},201)
+call(teacher,stimpath+f"/{st['id']}/versions","POST",{**stim,"expected_version":1},409)
+assert call(teacher,stimpath+f"/{st['id']}/versions")["versions"][1]["content"]["text"]=="Texto original de prueba"
+for linked_id in (linked["id"],linked2["id"]):
+    version=call(teacher,bankpath+f"/{linked_id}/versions")["versions"][0]["content"]
+    assert version["stimulus"]=="Texto original de prueba" and version["stimulus_version_id"]==st["version_id"]
+assert call(teacher,stimpath+f"?subject_id={subject}")["stimuli"][0]["version"]==2
 payload={"group_id":group,"subject_id":subject,"title":"Simulacro ficticio CI","part":"Parte 1","scheduled_at":"2027-01-15T10:00:00+01:00","duration_minutes":60}
 call(anonymous,"/api/teacher/convocations","POST",payload,401)
 cid=call(teacher,"/api/teacher/convocations","POST",payload,201)["id"]

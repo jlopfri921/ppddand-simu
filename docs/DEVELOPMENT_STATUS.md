@@ -91,3 +91,6 @@ Gestor crea preguntas originales reutilizables con selección única (2–8 opci
 
 ## D16.1 — Estímulos textuales compartidos
 Migración 0017, API de biblioteca por materia, creación, historial y revisión por propietario. Preguntas pueden vincular una versión de estímulo compatible con materia; se conserva una copia textual y referencia relacional. Pendiente editor visual, pruebas integrales específicas, multimedia y revisión pedagógica. No se crean contenidos permanentes.
+
+## D16.2–D16.4 — Editor y reutilización de estímulos
+Interfaz de biblioteca con creación, edición, duplicación, lectura, historial, filtro y paginación. Selector de versiones de estímulo por materia en el banco; texto vinculado de solo lectura y copia histórica preservada. Pruebas API de creación, dos preguntas vinculadas a una versión, revisión posterior, conflicto y conservación del contenido. Pendientes CI y navegador, multimedia y constructor de pruebas. No se añaden contenidos permanentes.
