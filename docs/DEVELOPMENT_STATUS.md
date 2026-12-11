@@ -307,3 +307,6 @@ Endpoint de generación con siete tipos autocontenidos, plantilla versionada y c
 
 ## D18.11.4b — Generador visual de preguntas
 Formulario por materia, modelo autorizado, siete tipos, dificultad, contexto y clasificación; consulta y edición versionada de plantilla compartida, generación explícita y vista de borrador con soluciones. Pendientes CI, pruebas reales de Ollama, edición posterior con procedencia conservada y perfiles dinámicos. CI 48891218920 superada.
+
+## D18.11.5a — Generación de unidades competenciales
+API para estímulo común y 2–5 preguntas autocontenidas de tipos elegidos, validación de estructura, rechazo de duplicados exactos y estímulos incompatibles, persistencia transaccional y procedencia IA. Pendientes interfaz y pruebas reales/simuladas; no garantiza coherencia semántica ni calidad pedagógica. El contrato inicial reutiliza GenerateQuestion y requiere también el campo kind, aunque kinds determina los tipos de la unidad.

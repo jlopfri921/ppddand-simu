@@ -187,3 +187,52 @@ def generate_question(body:GenerateQuestion,user=Depends(manager)):
         audit(conn,qid,user)
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"ai_question_generated:{qid}:version:{vid}:teacher:{user['id']}",))
     return {"id":qid,"version_id":vid,"version":1,"review_status":"draft","content":data}
+
+class GenerateUnit(GenerateQuestion):
+    kinds:list[AiKind]=Field(min_length=2,max_length=5)
+
+class GeneratedUnit(BaseModel):
+    title:str=Field(min_length=1,max_length=160)
+    stimulus:str=Field(min_length=1,max_length=12000)
+    questions:list[GeneratedQuestion]=Field(min_length=2,max_length=5)
+
+@router.post("/generate-unit",status_code=201)
+def generate_unit(body:GenerateUnit,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        template=template_for(conn,body.subject_id)
+    if template["version"]!=body.expected_template_version:raise HTTPException(409,"La plantilla ha cambiado")
+    context={"materia":template["subject"],"idioma":template["language"],"perfil":template["profile"],"orientaciones":template["instructions"],"tipos_en_orden":body.kinds,"dificultad":body.difficulty,"tema":body.topic,"competencia":body.competency,"criterio":body.criterion,"ambito":body.content_area}
+    prompt="Genera una unidad original con un estímulo común y exactamente una pregunta por cada tipo solicitado, en el orden indicado. Todas deben depender del estímulo común. Deja vacío el estímulo individual, usa índices desde cero y ___ para huecos. No inventes referencias a archivos ni códigos oficiales. Contexto: "+json.dumps(context,ensure_ascii=False)
+    output=generate_json(body.model,COMMON_SYSTEM,prompt,GeneratedUnit.model_json_schema())
+    try:unit=GeneratedUnit.model_validate(output)
+    except ValidationError:raise HTTPException(422,"Unidad generada técnicamente no válida")
+    if not unit.title.strip() or not unit.stimulus.strip() or [q.type for q in unit.questions]!=body.kinds:raise HTTPException(422,"Estructura de unidad distinta de la solicitada")
+    if any(q.stimulus and q.stimulus!=unit.stimulus for q in unit.questions):raise HTTPException(422,"Estímulos individuales incompatibles")
+    if len({q.prompt.strip().casefold() for q in unit.questions})!=len(unit.questions):raise HTTPException(422,"Preguntas duplicadas")
+    provenance={"provider":"ollama","model":body.model,"template_id":template["id"],"template_version":template["version"],"profile":template["profile"],"topic":body.topic}
+    note="Borrador asistido por IA; requiere revisión independiente."
+    with psycopg.connect() as conn:
+        if not conn.execute("SELECT id FROM teachers WHERE id=%s AND enabled AND 'manager'=ANY(roles) FOR UPDATE",(user["id"],)).fetchone():raise HTTPException(403,"Permiso revocado")
+        if not conn.execute("SELECT id FROM subjects WHERE id=%s AND active FOR UPDATE",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
+        if template_for(conn,body.subject_id)["version"]!=body.expected_template_version:raise HTTPException(409,"La plantilla cambió durante la generación")
+        sid=conn.execute("INSERT INTO bank_stimuli(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(body.subject_id,user["id"])).fetchone()[0]
+        stimulus={"type":"text","title":unit.title,"text":unit.stimulus,"language":template["language"] or "","source_note":note,"provenance":"ai_assisted_draft","ai_generation":provenance}
+        sv=conn.execute("INSERT INTO bank_stimulus_versions(stimulus_id,version,content) VALUES (%s,1,%s) RETURNING id",(sid,Jsonb(stimulus))).fetchone()[0]
+        questions=[]
+        for q in unit.questions:
+            q.stimulus=unit.stimulus
+            q.stimulus_version_id=sv
+            q.difficulty=body.difficulty
+            q.competency=body.competency
+            q.criterion=body.criterion
+            q.content_area=body.content_area
+            q.source_note=note
+            data=snapshot(conn,q,body.subject_id)
+            data["provenance"]="ai_assisted_draft"
+            data["ai_generation"]=provenance
+            qid=conn.execute("INSERT INTO bank_questions(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(body.subject_id,user["id"])).fetchone()[0]
+            vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content,review_status,stimulus_version_id) VALUES (%s,1,%s,'draft',%s) RETURNING id",(qid,Jsonb(data),sv)).fetchone()[0]
+            audit(conn,qid,user)
+            questions.append({"id":qid,"version_id":vid,"review_status":"draft","content":data})
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"ai_unit_generated:{sid}:teacher:{user['id']}",))
+    return {"stimulus_id":sid,"stimulus_version_id":sv,"stimulus":stimulus,"questions":questions}
