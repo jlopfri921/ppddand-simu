@@ -283,3 +283,6 @@ Migración 0030, evaluación humana independiente por recurso inmutable, once co
 
 ## D18.10.7a — Publicación interna por versión
 Migración 0031 y API de diagnóstico y decisiones auditadas. Requiere validación vigente de preguntas del banco y medios asociados para aprobar/publicar; decisión independiente del solicitante. No modifica snapshots ni convocatorias. Pendientes interfaz, filtro de catálogo publicado, comprobación de autoría del modelo (distinción solicitante/autor), bloqueo coordinado de cambios en dependencias y pruebas específicas. Los modelos técnicos permanecen disponibles para ensayos.
+
+## Requisito transversal — Fidelidad adaptable
+La versión 1.0 exige fidelidad visual, funcional, metodológica y procedimental documentada, con perfiles versionados por curso y configuración separada del motor. Véase ADAPTIVE_PROFILES.md. Nueva fase D18.12–D18.19 antes del cierre del constructor. No implica implementación ni verificación oficial.
