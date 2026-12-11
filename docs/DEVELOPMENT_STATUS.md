@@ -28,3 +28,6 @@ Alta por identificador y correo, selección de perfiles, listado, estado de acti
 
 ## A11–A12 — HTTPS y pruebas positivas
 Perfil opcional local: `docker compose -f compose.yml -f compose.https.yml up --build -d`. Requiere Compose compatible con !reset. Caddy usa CA interna, publica 8443 en localhost y retira el puerto HTTP directo del frontend. Importar únicamente el certificado raíz de la instalación autorizada en clientes de prueba; no compartir su clave privada. Acceder por https://localhost:8443. Para red institucional hace falta configurar nombre DNS, certificado de confianza y autorización del centro. CI añade pruebas positivas de login, alta, activación de un uso, aislamiento de roles y revocación por cambios y deshabilitación. Pendientes: verificación CI, protección por cuenta/origen, recuperación integral y revisión de seguridad. No producción.
+
+## B1–B4 — Convocatorias iniciales
+Migración 0006. API para crear, listar, editar y cancelar borradores propios de gestores. Catálogos de grupos del curso activo y materias activas. Fecha con zona horaria, duración 5–240 minutos, parte y título. Sin nombres de alumnado. No se permite abrir convocatorias hasta implementar modelo de prueba versionado, asignaciones de aplicadores, credenciales y sesiones. Interfaz pendiente. CI añade ciclo positivo de creación, edición y cancelación.

@@ -49,6 +49,18 @@ call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password})
 call(teacher,"/api/teacher/spaces/manager")
 call(teacher,"/api/teacher/spaces/corrector",expected=403)
+year=call(admin,"/api/admin/institution/years","POST",{"start_year":2026},201)["id"]
+call(admin,f"/api/admin/institution/years/{year}/activate","PUT")
+group=call(admin,"/api/admin/institution/groups","POST",{"year_id":year,"name":"2 ESO CI","capacity":33},201)["id"]
+catalog=call(teacher,"/api/teacher/convocations/catalog")
+subject=catalog["subjects"][0]["id"]
+payload={"group_id":group,"subject_id":subject,"title":"Simulacro ficticio CI","part":"Parte 1","scheduled_at":"2027-01-15T10:00:00+01:00","duration_minutes":60}
+call(anonymous,"/api/teacher/convocations","POST",payload,401)
+cid=call(teacher,"/api/teacher/convocations","POST",payload,201)["id"]
+assert call(teacher,"/api/teacher/convocations")["convocations"][0]["id"]==cid
+call(teacher,f"/api/teacher/convocations/{cid}","PUT",{**payload,"duration_minutes":75})
+call(teacher,f"/api/teacher/convocations/{cid}/cancel","POST",{})
+call(teacher,f"/api/teacher/convocations/{cid}","PUT",payload,404)
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)
