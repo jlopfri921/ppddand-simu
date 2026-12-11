@@ -253,3 +253,6 @@ Activación explícita mediante creación de borrador, guardado manual y automá
 
 ## D18.9.3 — Recuperación de borradores
 Listado privado con fecha, materia y revisión; restauración de estructura, identificadores de versiones, audios, recursos, pesos y puntuaciones; eliminación con revisión y confirmación, excepto borrador activo. Recuperación desde servidor y aviso de descarte. Pendiente hidratación de metadatos de versiones fuera de la página del banco, normalización estable del snapshot y pruebas. CI 48885175078 superada.
+
+## D18.9.4 — Versiones sucesivas
+API de creación de versiones compuestas sucesivas con bloqueo por modelo y comprobación de versión esperada, historial de versiones y auditoría. Banco compartido entre gestores; materia, código y título fijos, copia para cambiarlos. Solo inserta snapshots nuevos; conserva versiones y convocatorias previas. Pendientes interfaz de edición, duplicación, pruebas específicas y CI.

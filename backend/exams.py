@@ -350,3 +350,31 @@ def finalize_working_draft(did:int,expected_revision:int,user=Depends(manager)):
         vid=conn.execute("INSERT INTO exam_versions(model_id,version,content) VALUES (%s,1,%s) RETURNING id",(model[0],Jsonb(content))).fetchone()[0]
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"exam_draft_finalized:{did}:version:{vid}:teacher:{user['id']}",))
     return {"id":model[0],"version_id":vid}
+
+class NextCompositeVersion(CompositeModel):
+    expected_version:int=Field(ge=1)
+
+@router.post("/exam-models/{model_id}/versions",status_code=201)
+def create_next_composite(model_id:int,body:NextCompositeVersion,user=Depends(manager)):
+    # Managers collaborate on the shared model bank. Serialize writers per model.
+    with psycopg.connect() as conn:
+        model=conn.execute("SELECT subject_id,code,title FROM exam_models WHERE id=%s FOR UPDATE",(model_id,)).fetchone()
+        if not model:raise HTTPException(404,"Modelo inexistente")
+        if (body.subject_id,body.code,body.title)!=tuple(model):raise HTTPException(422,"Materia, código y título del modelo deben conservarse; para cambiarlos cree una copia")
+        if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
+        latest=conn.execute("SELECT max(version) FROM exam_versions WHERE model_id=%s",(model_id,)).fetchone()[0]
+        if latest!=body.expected_version:raise HTTPException(409,"Existe una versión más reciente; revise el historial")
+        content=compose_units(conn,body)
+        version=latest+1
+        vid=conn.execute("INSERT INTO exam_versions(model_id,version,content) VALUES (%s,%s,%s) RETURNING id",(model_id,version,Jsonb(content))).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"exam_version_created:{model_id}:version:{vid}:teacher:{user['id']}",))
+    return {"id":model_id,"version_id":vid,"version":version,"unit_count":len(content["units"]),"question_count":len(content["questions"])}
+
+@router.get("/exam-models/{model_id}/versions")
+def model_history(model_id:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        model=conn.execute("SELECT id,subject_id,code,title FROM exam_models WHERE id=%s",(model_id,)).fetchone()
+        if not model:raise HTTPException(404,"Modelo inexistente")
+        versions=conn.execute("SELECT id AS version_id,version,content->>'review_status' AS review_status,jsonb_array_length(content->'questions') AS question_count FROM exam_versions WHERE model_id=%s ORDER BY version DESC",(model_id,)).fetchall()
+    return {"model":model,"versions":versions}
