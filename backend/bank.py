@@ -15,8 +15,9 @@ class Question(BaseModel):
     prompt:str=Field(min_length=1,max_length=4000)
     stimulus:str=Field(default="",max_length=12000)
     stimulus_version_id:int|None=Field(default=None,gt=0)
-    type:Literal["single_choice","multiple_choice","true_false","open_text","short_text"]
+    type:Literal["single_choice","multiple_choice","matching","true_false","open_text","short_text"]
     options:list[str]=Field(default_factory=list,max_length=8)
+    left_items:list[str]=Field(default_factory=list,max_length=8)
     correct_indices:list[int]=Field(default_factory=list,max_length=8)
     scoring:Literal["exact","partial"]="exact"
     correct_index:int|None=Field(default=None,ge=0)
@@ -32,8 +33,12 @@ class Question(BaseModel):
     def check_shape(self):
         if not self.title.strip() or not self.prompt.strip():raise ValueError("Título y enunciado obligatorios")
         if any(not t.strip() or len(t)>60 for t in self.tags):raise ValueError("Etiquetas no válidas")
-        if self.type!="multiple_choice" and (self.correct_indices or self.scoring!="exact"):raise ValueError("Configuración múltiple incompatible")
-        if self.type=="multiple_choice":
+        if self.type!="matching" and self.left_items:raise ValueError("Elementos de emparejamiento incompatibles")
+        if self.type not in ("multiple_choice","matching") and (self.correct_indices or self.scoring!="exact"):raise ValueError("Configuración múltiple incompatible")
+        if self.type=="matching":
+            n=len(self.left_items)
+            if not 2<=n<=8 or len(self.options)!=n or any(not x.strip() or len(x)>1000 for x in self.left_items+self.options) or len({x.strip().casefold() for x in self.left_items})!=n or len({x.strip().casefold() for x in self.options})!=n or sorted(self.correct_indices)!=list(range(n)) or self.correct_index is not None or self.rubric_version_id is not None:raise ValueError("Emparejamiento requiere correspondencia uno a uno")
+        elif self.type=="multiple_choice":
             if not 3<=len(self.options)<=8 or any(not o.strip() or len(o)>1000 for o in self.options) or len({o.strip().casefold() for o in self.options})!=len(self.options) or not 2<=len(self.correct_indices)<len(self.options) or len(set(self.correct_indices))!=len(self.correct_indices) or any(i<0 or i>=len(self.options) for i in self.correct_indices) or self.correct_index is not None or self.rubric_version_id is not None:raise ValueError("Opciones múltiples y soluciones no válidas")
         elif self.type=="true_false":
             if self.options not in ([],["Verdadero","Falso"]) or self.correct_index not in (0,1) or self.rubric_version_id is not None:raise ValueError("Afirmación de verdadero o falso no válida")

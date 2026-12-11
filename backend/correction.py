@@ -58,6 +58,13 @@ def list_assigned(response:Response,user=Depends(reader)):
 
 def score_item(q,choice,text=None,choices=None):
     maximum=Decimal(str(q["points"]))
+    if q["type"]=="matching":
+        if not choices or all(v<0 for v in choices):return "omitted",Decimal(0),maximum
+        hits=sum(a==b for a,b in zip(choices,q["correct_indices"]))
+        if hits==len(q["correct_indices"]):return "correct",maximum,maximum
+        if q.get("scoring")!="partial":return "incorrect",Decimal(0),maximum
+        score=(maximum*Decimal(hits)/Decimal(len(q["correct_indices"]))).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP)
+        return ("partial" if score>0 else "incorrect"),score,maximum
     if q["type"]=="multiple_choice":
         if not choices:return "omitted",Decimal(0),maximum
         selected,correct=set(choices),set(q["correct_indices"])

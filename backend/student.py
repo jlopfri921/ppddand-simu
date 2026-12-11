@@ -86,6 +86,8 @@ def exam(request:Request,response:Response):
         answers=conn.execute("SELECT question_id,choice,review,answer_text,choices FROM student_answers WHERE convocation_id=%s AND position=%s",(cid,pos)).fetchall()
         # Explicit allowlist: never send answer keys, scores or teacher metadata.
         questions=[{"id":q["id"],"type":q["type"],"prompt":q["prompt"],"options":q.get("options",[])} for q in content["questions"]]
+        for public,source in zip(questions,content["questions"]):
+            if source["type"]=="matching":public["left_items"]=source["left_items"]
         if content.get("schema_version")==2:
             for public,source in zip(questions,content["questions"]):
                 public["unit_id"]=source["unit_id"]
@@ -108,15 +110,21 @@ def save_answer(question_id:str,body:Answer,request:Request):
         if submitted: raise HTTPException(409,"Prueba entregada")
         q=next((q for q in content["questions"] if q["id"]==question_id),None)
         if not q: raise HTTPException(422,"Pregunta no válida")
-        if q["type"]!="multiple_choice" and body.choices is not None:raise HTTPException(422,"Selección múltiple incompatible")
-        if q["type"]=="multiple_choice":
+        if q["type"] not in ("multiple_choice","matching") and body.choices is not None:raise HTTPException(422,"Selección múltiple incompatible")
+        if q["type"]=="matching":
+            if body.choice is not None or body.text is not None:raise HTTPException(422,"Emparejamiento no válido")
+            if body.choices is not None:
+                n=len(q["left_items"])
+                assigned=[v for v in body.choices if v!=-1]
+                if len(body.choices)!=n or any(v< -1 or v>=len(q["options"]) for v in body.choices) or len(set(assigned))!=len(assigned):raise HTTPException(422,"Correspondencias no válidas")
+        elif q["type"]=="multiple_choice":
             if body.choice is not None or body.text is not None or (body.choices is not None and (len(set(body.choices))!=len(body.choices) or any(i<0 or i>=len(q["options"]) for i in body.choices))):raise HTTPException(422,"Selección múltiple no válida")
         elif q["type"] in ("single_choice","true_false"):
             if body.text is not None or (body.choice is not None and body.choice>=len(q["options"])): raise HTTPException(422,"Respuesta no válida")
         elif q["type"] in ("open_text","short_text"):
             if body.choice is not None: raise HTTPException(422,"Respuesta textual requerida")
         else: raise HTTPException(422,"Tipo de pregunta no disponible")
-        conn.execute("INSERT INTO student_answers(convocation_id,position,question_id,choice,review,answer_text,choices) VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(convocation_id,position,question_id) DO UPDATE SET choice=excluded.choice,review=excluded.review,answer_text=excluded.answer_text,choices=excluded.choices,updated_at=now()",(cid,pos,question_id,body.choice,body.review,body.text,sorted(body.choices) if body.choices else None))
+        conn.execute("INSERT INTO student_answers(convocation_id,position,question_id,choice,review,answer_text,choices) VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(convocation_id,position,question_id) DO UPDATE SET choice=excluded.choice,review=excluded.review,answer_text=excluded.answer_text,choices=excluded.choices,updated_at=now()",(cid,pos,question_id,body.choice,body.review,body.text,(body.choices if any(v>=0 for v in body.choices) else None) if q["type"]=="matching" and body.choices else sorted(body.choices) if body.choices else None))
     return {"saved":True}
 
 @router.post("/submit")
