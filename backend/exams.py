@@ -2,7 +2,7 @@ import psycopg
 from typing import Literal
 from psycopg.rows import dict_row
 from fastapi import APIRouter,Depends,HTTPException,Response
-from pydantic import BaseModel,Field
+from pydantic import BaseModel,Field,model_validator
 from teachers import require_roles
 from convocations import owned_draft
 
@@ -40,6 +40,18 @@ from decimal import Decimal
 from psycopg.types.json import Jsonb
 from rubrics import Rubric
 
+class ListeningPolicy(BaseModel):
+    mode:Literal["individual","collective"]
+    repetitions:int=Field(default=2,ge=1,le=5)
+    reading_seconds:int=Field(default=60,ge=0,le=300)
+    pause_seconds:int=Field(default=30,ge=0,le=300)
+    media_ids:list[int]=Field(min_length=1,max_length=20)
+    @model_validator(mode="after")
+    def unique_media(self):
+        if any(i<=0 for i in self.media_ids) or len(set(self.media_ids))!=len(self.media_ids):
+            raise ValueError("Identificadores de audio no válidos")
+        return self
+
 class OpenModel(BaseModel):
     subject_id:int=Field(gt=0)
     code:str=Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{2,39}$")
@@ -48,6 +60,7 @@ class OpenModel(BaseModel):
     prompt:str=Field(min_length=1,max_length=4000)
     rubric_version_id:int=Field(gt=0)
     question_type:Literal["open_text","short_text"]="open_text"
+    listening:ListeningPolicy|None=None
 
 @router.post("/exam-models/open",status_code=201)
 def create_open_model(body:OpenModel,user=Depends(manager)):
@@ -55,11 +68,17 @@ def create_open_model(body:OpenModel,user=Depends(manager)):
         rv=conn.execute("""SELECT v.content FROM rubric_versions v JOIN rubrics r ON r.id=v.rubric_id
            JOIN subjects s ON s.id=r.subject_id WHERE v.id=%s AND r.subject_id=%s AND s.active""",(body.rubric_version_id,body.subject_id)).fetchone()
         if not rv:raise HTTPException(422,"Rúbrica incompatible con la materia")
+        if body.listening:
+            count=conn.execute("SELECT count(*) FROM bank_media WHERE subject_id=%s AND mime_type=\'audio/wav\' AND id=ANY(%s)",(body.subject_id,body.listening.media_ids)).fetchone()[0]
+            if count!=len(body.listening.media_ids):raise HTTPException(422,"Audios incompatibles con la materia")
         rubric=Rubric.model_validate(rv[0])
         maximum=sum(c.levels[-1].points for c in rubric.criteria)
         model=conn.execute("INSERT INTO exam_models(subject_id,code,title) VALUES (%s,%s,%s) ON CONFLICT(code) DO NOTHING RETURNING id",(body.subject_id,body.code,body.title)).fetchone()
         if not model:raise HTTPException(409,"Código de modelo existente")
         content={"schema_version":1,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.stimulus},"questions":[{"id":"q1","type":body.question_type,"prompt":body.prompt,"options":[],"points":float(maximum),"rubric_version_id":body.rubric_version_id,"rubric":rubric.model_dump(mode="json")}]}
+        if body.listening:content["listening"]=body.listening.model_dump(mode="json")
         vid=conn.execute("INSERT INTO exam_versions(model_id,version,content) VALUES (%s,1,%s) RETURNING id",(model[0],Jsonb(content))).fetchone()[0]
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"open_model_created:{model[0]}:teacher:{user['id']}",))
     return {"id":model[0],"version_id":vid}
+
+

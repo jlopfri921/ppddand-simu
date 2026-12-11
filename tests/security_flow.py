@@ -214,7 +214,11 @@ rb=call(teacher,"/api/teacher/rubrics","POST",{**open_rubric,"subject_id":subjec
 model_body={"subject_id":subject,"code":"CI-OPEN","title":"Actividad escrita CI","stimulus":"Una biblioteca de una localidad ficticia organiza actividades.","prompt":"Explica dos ventajas de la lectura.","rubric_version_id":rb["version_id"],"question_type":"open_text"}
 call(anonymous,"/api/teacher/exam-models/open","POST",model_body,401)
 call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"subject_id":other["subject_id"]},422)
-written_model=call(teacher,"/api/teacher/exam-models/open","POST",model_body,201)
+policy={"mode":"collective","repetitions":2,"reading_seconds":60,"pause_seconds":30,"media_ids":[asset["id"]]}
+call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"listening":{**policy,"repetitions":0}},422)
+call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"listening":{**policy,"media_ids":[2147483647]}},422)
+written_model=call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"listening":policy},201)
+assert call(teacher,f"/api/teacher/exam-models/versions/{written_model['version_id']}")["content"]["listening"]==policy
 call(teacher,"/api/teacher/exam-models/open","POST",model_body,409)
 call(teacher,f"/api/teacher/rubrics/{rb['id']}/versions","POST",{**open_rubric,"title":"Versión posterior","expected_version":1},201)
 snapshot=call(teacher,f"/api/teacher/exam-models/versions/{written_model['version_id']}")["content"]["questions"][0]
