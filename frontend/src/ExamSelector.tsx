@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 type Model={id:number;subject_id:number;code:string;title:string;version_id:number;version:number;review_status:string;question_count:number};
-type Preview={title:string;code:string;version:number;content:{stimulus:{type:string;text:string};questions:{id:string;type:string;prompt:string;options:string[];correct_index:number;points:number}[]}};
+import {TableView,type DataTable} from "./DataTables";
+type Preview={title:string;code:string;version:number;content:{stimulus:{type:string;text:string;tables?:DataTable[]};questions:{id:string;type:string;prompt:string;options:string[];correct_index:number;points:number}[]}};
 async function api(path:string,method="GET",body?:unknown){
  const r=await fetch("/api/teacher/"+path,{method,headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
  const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Operación no disponible ("+r.status+")");return d;
@@ -14,6 +15,6 @@ export default function ExamSelector({cid,subjectId,current,onSaved}:{cid:number
  {!models.length&&<p>No hay modelos de esta materia.</p>}
  <button disabled={busy||!selected} onClick={()=>void act(async()=>{setPreview(await api("exam-models/versions/"+selected));setSolutions(false)})}>Previsualizar</button> <button disabled={busy||!selected||selected===current} onClick={()=>void act(async()=>{await api("convocations/"+cid+"/exam-version","PUT",{exam_version_id:selected});await onSaved();setMessage("Versión vinculada a la convocatoria")})}>Vincular versión</button>
  <p>{current?"Versión vinculada: "+(models.find(m=>m.version_id===current)?.code??current)+" · v"+(models.find(m=>m.version_id===current)?.version??"?"):"Sin modelo vinculado"}</p></>}
- {preview&&<article><h4>{preview.title} · v{preview.version}</h4><p>{preview.content.stimulus.text}</p><button onClick={()=>setSolutions(!solutions)}>{solutions?"Ocultar soluciones":"Mostrar soluciones (docente)"}</button>{preview.content.questions.map((q,i)=><div key={q.id}><h5>{i+1}. {q.prompt}</h5><ol type="A">{(q.options??[]).map((o,j)=><li key={j}>{o}{solutions&&j===q.correct_index?" — Correcta":""}</li>)}</ol>{solutions&&<p>Puntuación: {q.points}</p>}</div>)}</article>}
+ {preview&&<article><h4>{preview.title} · v{preview.version}</h4><p>{preview.content.stimulus.text}</p>{preview.content.stimulus.tables?.map((t,i)=><TableView key={i} table={t}/>)}<button onClick={()=>setSolutions(!solutions)}>{solutions?"Ocultar soluciones":"Mostrar soluciones (docente)"}</button>{preview.content.questions.map((q,i)=><div key={q.id}><h5>{i+1}. {q.prompt}</h5><ol type="A">{(q.options??[]).map((o,j)=><li key={j}>{o}{solutions&&j===q.correct_index?" — Correcta":""}</li>)}</ol>{solutions&&<p>Puntuación: {q.points}</p>}</div>)}</article>}
  </div>
 }

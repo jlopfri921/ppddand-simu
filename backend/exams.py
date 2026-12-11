@@ -73,6 +73,18 @@ class EvaluationPolicy(BaseModel):
 def profiles(user=Depends(manager)):
     return {"profiles":[{"id":"and-eso-2025-2026","title":"Andalucía · 2.º ESO · 2025/2026","duration_minutes":60,"listening_mode":"collective","source":"Referencia histórica; no certificación oficial del simulador"}],"modes":["faithful","training"]}
 
+class DataTable(BaseModel):
+    caption:str=Field(min_length=1,max_length=200)
+    headers:list[str]=Field(min_length=1,max_length=12)
+    rows:list[list[str]]=Field(min_length=1,max_length=40)
+    @model_validator(mode="after")
+    def rectangular(self):
+        if not self.caption.strip() or any(not h.strip() or len(h)>200 for h in self.headers):
+            raise ValueError("Título y encabezados obligatorios")
+        if any(len(r)!=len(self.headers) or any(len(c)>500 for c in r) for r in self.rows):
+            raise ValueError("Tabla rectangular y celdas de hasta 500 caracteres")
+        return self
+
 class OpenModel(BaseModel):
     subject_id:int=Field(gt=0)
     code:str=Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{2,39}$")
@@ -81,6 +93,7 @@ class OpenModel(BaseModel):
     prompt:str=Field(min_length=1,max_length=4000)
     rubric_version_id:int=Field(gt=0)
     question_type:Literal["open_text","short_text"]="open_text"
+    tables:list[DataTable]=Field(default_factory=list,max_length=5)
     image_ids:list[int]=Field(default_factory=list,max_length=10)
     listening:ListeningPolicy|None=None
     evaluation:EvaluationPolicy=Field(default_factory=EvaluationPolicy)
@@ -111,6 +124,7 @@ def create_open_model(body:OpenModel,user=Depends(manager)):
         if not model:raise HTTPException(409,"Código de modelo existente")
         content={"schema_version":1,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.stimulus},"questions":[{"id":"q1","type":body.question_type,"prompt":body.prompt,"options":[],"points":float(maximum),"rubric_version_id":body.rubric_version_id,"rubric":rubric.model_dump(mode="json")}]}
         content["stimulus"]["images"]=images
+        content["stimulus"]["tables"]=[t.model_dump(mode="json") for t in body.tables]
         content["evaluation"]=body.evaluation.model_dump(mode="json")
         if body.listening:content["listening"]=body.listening.model_dump(mode="json")
         vid=conn.execute("INSERT INTO exam_versions(model_id,version,content) VALUES (%s,1,%s) RETURNING id",(model[0],Jsonb(content))).fetchone()[0]

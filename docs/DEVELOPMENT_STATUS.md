@@ -130,3 +130,6 @@ Migración 0022, importación MP3/OGG con decodificación local FFmpeg acotada y
 
 ## D17.13 — Imágenes en modelos escritos
 Selección visual de hasta diez imágenes de la misma materia, vista previa docente y referencias inmutables con texto alternativo en la versión del modelo. El alumnado recibe únicamente imágenes vinculadas, con endpoint protegido por sesión activa y no entregada. Pendiente CI, pruebas específicas de permisos, revisión de accesibilidad pedagógica, asociación individual por pregunta y constructor de unidades múltiples. Los modelos antiguos siguen funcionando sin imágenes.
+
+## D17.14 — Tablas de datos editables
+Editor visual de tablas rectangulares, título, encabezados, celdas, filas/columnas, orden de tablas y vista previa. Hasta cinco tablas por estímulo, 12 columnas y 40 filas por tabla. Validación backend y persistencia en versión JSON del modelo, sin migración. Renderizado semántico con caption y encabezados en vista docente y alumnado. Pendientes CI, pruebas específicas, importación CSV/TSV, asociación por pregunta y reutilización en biblioteca.
