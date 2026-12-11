@@ -197,6 +197,7 @@ class CompositeModel(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     instructions:str=Field(default="",max_length=12000)
     units:list[UnitInput]=Field(min_length=1,max_length=20)
+    result_scale:Literal[10,100,500,1000]|None=None
     evaluation:EvaluationPolicy=Field(default_factory=EvaluationPolicy)
     @model_validator(mode="after")
     def unique_questions(self):
@@ -243,7 +244,7 @@ def compose_units(conn,body):
             if sum(Decimal(str(q["points"])) for q in questions if q["unit_id"]==uid)<=0:raise HTTPException(422,"Unidad ponderada sin puntuación positiva")
             unit["weight"]=float(u.weight)
         units.append(unit)
-    return {"schema_version":2,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.instructions},"units":units,"questions":questions,"evaluation":body.evaluation.model_dump(mode="json")}
+    return {"schema_version":2,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.instructions},"units":units,"questions":questions,"result_scale":body.result_scale,"evaluation":body.evaluation.model_dump(mode="json")}
 
 @router.post("/exam-models/composite",status_code=201)
 def create_composite(body:CompositeModel,user=Depends(manager)):

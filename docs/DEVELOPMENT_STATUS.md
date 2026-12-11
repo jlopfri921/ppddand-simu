@@ -160,3 +160,6 @@ El constructor permite sobrescribir el máximo de cada pregunta (0,01–100 punt
 
 ## D18.5.2 — Pesos por unidad
 Ponderación opcional, todos los pesos positivos con hasta dos decimales y suma exacta 100. Snapshot de pesos y cálculo de aportaciones a partir de puntuaciones efectivas. Resultados brutos permanecen intactos; puntuación ponderada /100 solo al completar corrección. Desglose por unidad en corrector. Pendientes CI y pruebas específicas, escalas configurables y agregación institucional. Sin migración.
+
+## D18.5.3 — Escalas internas normalizadas
+Escala lineal opcional 0–10, 0–100, 0–500 o 0–1000, almacenada en versión compuesta. Se aplica a proporción bruta o ponderada según configuración, únicamente con corrección completa y denominador positivo. Se conserva puntuación bruta y ponderada, redondeo a cuatro decimales en backend y presentación a dos. Constructor y corrector muestran escala interna explícita, no oficial ni psicométrica. Pendientes CI y pruebas específicas de puntuaciones y escalas. Sin migración.

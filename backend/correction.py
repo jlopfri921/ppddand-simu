@@ -92,6 +92,7 @@ def results(cid:int,response:Response,user=Depends(reader)):
         content=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone() if row[2] else None
         units=content[0].get("units",[]) if content else []
         weighted=bool(units) and all("weight" in u for u in units)
+        result_scale=content[0].get("result_scale") if content else None
         corrected=bool(conn.execute("SELECT 1 FROM correction_runs WHERE convocation_id=%s",(cid,)).fetchone())
         participants=conn.execute("SELECT position,submitted_at IS NOT NULL,finish_reason FROM participants WHERE convocation_id=%s ORDER BY position",(cid,)).fetchall()
         items=conn.execute("SELECT position,question_id,status,score,max_score,manual_levels IS NOT NULL FROM correction_items WHERE convocation_id=%s ORDER BY position,question_id",(cid,)).fetchall()
@@ -111,8 +112,12 @@ def results(cid:int,response:Response,user=Depends(reader)):
             contribution=(earned*Decimal(str(u["weight"]))/maximum) if weighted and earned is not None and maximum>0 else None
             unit_results.append({"id":u["id"],"title":u["title"],"weight":u.get("weight"),"score":float(earned) if earned is not None else None,"max_score":float(maximum) if subset else None,"weighted_points":float(contribution) if contribution is not None else None})
         weighted_score=sum(Decimal(str(u["weighted_points"])) for u in unit_results).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP) if weighted and complete and all(u["weighted_points"] is not None for u in unit_results) else None
-        rows.append({"unit_results":unit_results,"weighted_score":float(weighted_score) if weighted_score is not None else None,"position":p,"submitted":submitted,"finish_reason":reason,"items":records,"score":sum(i["score"] for i in records) if complete else None,"max_score":sum(i["max_score"] for i in records) if records else None})
-    return {"weighted":weighted,"corrected":corrected,"corrector_ids":assigned,"participants":rows}
+        raw_max=sum(Decimal(str(i["max_score"])) for i in records)
+        raw_score=sum(Decimal(str(i["score"])) for i in records) if complete else None
+        ratio=weighted_score/Decimal(100) if weighted and weighted_score is not None else (raw_score/raw_max if not weighted and raw_score is not None and raw_max>0 else None)
+        normalized=(ratio*Decimal(result_scale)).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP) if result_scale is not None and ratio is not None else None
+        rows.append({"normalized_score":float(normalized) if normalized is not None else None,"unit_results":unit_results,"weighted_score":float(weighted_score) if weighted_score is not None else None,"position":p,"submitted":submitted,"finish_reason":reason,"items":records,"score":sum(i["score"] for i in records) if complete else None,"max_score":sum(i["max_score"] for i in records) if records else None})
+    return {"result_scale":result_scale,"weighted":weighted,"corrected":corrected,"corrector_ids":assigned,"participants":rows}
 
 
 from psycopg.types.json import Jsonb
