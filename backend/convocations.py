@@ -353,7 +353,7 @@ def download_convocation_audio(cid:int,uid:str,mid:int,user=Depends(reader)):
     return response
 
 @router.get("/{cid}/audio-downloads/zip")
-def download_audio_zip(cid:int,unit_id:str|None=None,user=Depends(reader)):
+def download_audio_zip(cid:int,unit_id:str|None=None,application:bool=False,user=Depends(reader)):
     import re
     import unicodedata
     from zipfile import ZipFile,ZIP_STORED
@@ -362,17 +362,20 @@ def download_audio_zip(cid:int,unit_id:str|None=None,user=Depends(reader)):
         content=export_audio_policy(conn,cid,user)
         scopes=[{"id":"general","title":"Audio general","listening":content.get("listening")}]+content.get("units",[])
         tracks=[]
+        policies={}
         for scope in scopes:
             policy=scope.get("listening")
             if not policy or policy["mode"]!="collective" or (unit_id is not None and unit_id!=scope["id"]):continue
             for index,mid in enumerate(policy["media_ids"],1):
                 tracks.append((scope["id"],index,mid))
+                policies[scope["id"]]=policy
         if not tracks:raise HTTPException(404,"No hay audios colectivos disponibles")
         if len(tracks)>100:raise HTTPException(422,"Descargue las unidades por separado (máximo 100 audios por paquete)")
         ids=list({mid for _,_,mid in tracks})
         size=conn.execute("SELECT COALESCE(sum(octet_length(payload)),0) FROM bank_media WHERE id=ANY(%s)",(ids,)).fetchone()[0]
         if size>100*1024*1024:raise HTTPException(422,"Paquete demasiado grande; descargue por unidad")
         out=BytesIO()
+        manifest=[]
         with ZipFile(out,"w",compression=ZIP_STORED) as z:
             for uid,index,mid in tracks:
                 row=conn.execute("SELECT title,mime_type,payload FROM bank_media WHERE id=%s AND mime_type IN ('audio/wav','audio/mpeg','audio/ogg')",(mid,)).fetchone()
@@ -382,6 +385,52 @@ def download_audio_zip(cid:int,unit_id:str|None=None,user=Depends(reader)):
                 folder="00_general" if uid=="general" else f"{int(uid[1:]):02d}_unidad"
                 data=export_mp3(row[1],bytes(row[2]))
                 if out.tell()+len(data)>100*1024*1024:raise HTTPException(422,"Paquete demasiado grande; descargue por unidad")
-                z.writestr(f"{folder}/{index:02d}_{name}_{mid}.mp3",data)
-        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_audio_zip:{cid}:{unit_id or 'all'}:{len(tracks)}:teacher:{user['id']}",))
-    return Response(content=out.getvalue(),media_type="application/zip",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":f'attachment; filename="SIM-{cid}-audios.zip"'})
+                filename=f"{folder}/{index:02d}_{name}_{mid}.mp3"
+                z.writestr(filename,data)
+                manifest.append((uid,filename))
+            if application:
+                pdf=BytesIO()
+                c=canvas.Canvas(pdf,pagesize=A4)
+                w,h=A4
+                c.setTitle(f"SIM-{cid} - Control de escucha")
+                def header():
+                    c.setFont("Helvetica-Bold",15)
+                    c.drawString(40,h-45,f"SIM-{cid} | Hoja de aplicación")
+                    c.setFont("Helvetica",9)
+                    c.drawString(40,h-62,"Simulador no oficial. Uso exclusivo del profesorado autorizado.")
+                    return h-85
+                y=header()
+                for line in ("Compruebe el equipo de sonido antes de comenzar.",
+                    "Respete el número de escuchas y los tiempos de la versión vinculada.",
+                    "Marque cada escucha efectivamente realizada y anote incidencias.",
+                    "El registro externo no se sincroniza automáticamente con el simulador.",
+                    "No entregue ni difunda los audios al alumnado antes de la prueba."):
+                    c.drawString(40,y,line)
+                    y-=15
+                y-=12
+                for uid,filename in manifest:
+                    if y<115:
+                        c.showPage()
+                        y=header()
+                    p=policies[uid]
+                    c.setFont("Helvetica-Bold",9)
+                    c.drawString(40,y,filename)
+                    y-=14
+                    c.setFont("Helvetica",9)
+                    c.drawString(40,y,f"Lectura: {p['reading_seconds']} s | Pausa: {p['pause_seconds']} s | Escuchas: {p['repetitions']}")
+                    y-=16
+                    for i in range(p["repetitions"]):
+                        c.rect(40+i*90,y-2,10,10)
+                        c.drawString(55+i*90,y,f"Escucha {i+1}")
+                    y-=18
+                    c.drawString(40,y,"Incidencias: ________________________________________________________")
+                    y-=25
+                if y<80:
+                    c.showPage()
+                    y=header()
+                c.drawString(40,y,"Fecha: __________________   Aplicador/a: __________________________")
+                c.save()
+                z.writestr("00_Hoja_de_aplicacion.pdf",pdf.getvalue())
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_audio_zip:{cid}:{unit_id or 'all'}:{len(tracks)}:application:{application}:teacher:{user['id']}",))
+    suffix="aplicacion" if application else "audios"
+    return Response(content=out.getvalue(),media_type="application/zip",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":f'attachment; filename="SIM-{cid}-{suffix}.zip"'})
