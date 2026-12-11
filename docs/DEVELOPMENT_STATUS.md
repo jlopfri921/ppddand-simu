@@ -313,3 +313,6 @@ API para estímulo común y 2–5 preguntas autocontenidas de tipos elegidos, va
 
 ## D18.11.5b — Constructor visual de unidades IA
 Formulario unificado de pregunta/unidad, selección ordenada de 2–5 tipos, generación explícita, previsualización de estímulo común y todas las actividades con soluciones, identificación de borradores y actualización del banco. No crea ni publica modelos automáticamente. Pendientes CI, navegador, inferencia real y traslado directo al constructor de exámenes.
+
+## D18.11.6a — Generación de actividades escritas y rúbricas
+API de respuesta corta/abierta con respuesta de referencia y rúbrica analítica validada (1–6 criterios, 2–5 niveles), creación transaccional de rúbrica versionada y pregunta borrador, procedencia IA y auditoría. Pendientes interfaz, conservación de referencia y procedencia al editar, comprobación explícita de no filtración de respuestas y pruebas de inferencia. No realiza corrección automática por IA. CI 48892157611 superada.

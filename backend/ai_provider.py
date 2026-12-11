@@ -236,3 +236,55 @@ def generate_unit(body:GenerateUnit,user=Depends(manager)):
             questions.append({"id":qid,"version_id":vid,"review_status":"draft","content":data})
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"ai_unit_generated:{sid}:teacher:{user['id']}",))
     return {"stimulus_id":sid,"stimulus_version_id":sv,"stimulus":stimulus,"questions":questions}
+
+from rubrics import Rubric
+class GenerateWritten(BaseModel):
+    subject_id:int=Field(gt=0)
+    model:str=Field(min_length=1,max_length=160)
+    kind:Literal["short_text","open_text"]
+    difficulty:Literal["basic","intermediate","advanced"]="intermediate"
+    topic:str=Field(min_length=1,max_length=1000)
+    competency:str=Field(default="",max_length=160)
+    criterion:str=Field(default="",max_length=300)
+    content_area:str=Field(default="",max_length=160)
+    expected_template_version:int=Field(ge=0)
+class WrittenDraft(BaseModel):
+    title:str=Field(min_length=1,max_length=160)
+    prompt:str=Field(min_length=1,max_length=4000)
+    stimulus:str=Field(default="",max_length=12000)
+    reference_answer:str=Field(min_length=1,max_length=4000)
+    rubric:Rubric
+    @model_validator(mode="after")
+    def check_written(self):
+        if not all(x.strip() for x in (self.title,self.prompt,self.reference_answer,self.rubric.title)):raise ValueError("Campos vacíos")
+        if len(self.rubric.criteria)>6 or any(len(c.levels)>5 for c in self.rubric.criteria):raise ValueError("Rúbrica demasiado compleja")
+        if any(not c.title.strip() or any(not l.label.strip() or not l.descriptor.strip() for l in c.levels) for c in self.rubric.criteria):raise ValueError("Descriptores vacíos")
+        if len({c.title.strip().casefold() for c in self.rubric.criteria})!=len(self.rubric.criteria):raise ValueError("Criterios duplicados")
+        return self
+
+@router.post("/generate-written",status_code=201)
+def generate_written(body:GenerateWritten,user=Depends(manager)):
+    if not body.topic.strip():raise HTTPException(422,"Tema requerido")
+    with psycopg.connect() as conn:template=template_for(conn,body.subject_id)
+    if template["version"]!=body.expected_template_version:raise HTTPException(409,"La plantilla ha cambiado")
+    context={"materia":template["subject"],"idioma":template["language"],"perfil":template["profile"],"orientaciones":template["instructions"],"tipo":body.kind,"dificultad":body.difficulty,"tema":body.topic,"competencia":body.competency,"criterio":body.criterion,"ambito":body.content_area}
+    prompt="Genera una actividad escrita original, una respuesta de referencia no exclusiva y una rúbrica analítica de 1 a 6 criterios con 2 a 5 niveles crecientes por criterio, desde cero. Describe evidencias observables y admite respuestas equivalentes. No incluyas soluciones en el enunciado ni estímulo. Contexto: "+json.dumps(context,ensure_ascii=False)
+    output=generate_json(body.model,COMMON_SYSTEM,prompt,WrittenDraft.model_json_schema())
+    try:written=WrittenDraft.model_validate(output)
+    except ValidationError:raise HTTPException(422,"Actividad escrita o rúbrica técnicamente no válida")
+    provenance={"provider":"ollama","model":body.model,"template_id":template["id"],"template_version":template["version"],"profile":template["profile"],"topic":body.topic}
+    with psycopg.connect() as conn:
+        if not conn.execute("SELECT id FROM teachers WHERE id=%s AND enabled AND 'manager'=ANY(roles) FOR UPDATE",(user["id"],)).fetchone():raise HTTPException(403,"Permiso revocado")
+        if not conn.execute("SELECT id FROM subjects WHERE id=%s AND active FOR UPDATE",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
+        if template_for(conn,body.subject_id)["version"]!=body.expected_template_version:raise HTTPException(409,"La plantilla cambió durante la generación")
+        rid=conn.execute("INSERT INTO rubrics(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(body.subject_id,user["id"])).fetchone()[0]
+        rubric={**written.rubric.model_dump(mode="json"),"provenance":"ai_assisted_draft","ai_generation":provenance}
+        rv=conn.execute("INSERT INTO rubric_versions(rubric_id,version,content) VALUES (%s,1,%s) RETURNING id",(rid,Jsonb(rubric))).fetchone()[0]
+        question=Question(title=written.title,prompt=written.prompt,stimulus=written.stimulus,type=body.kind,rubric_version_id=rv,difficulty=body.difficulty,competency=body.competency,criterion=body.criterion,content_area=body.content_area,source_note="Borrador IA; revisar pregunta, respuesta y rúbrica.")
+        data=snapshot(conn,question,body.subject_id)
+        data.update(provenance="ai_assisted_draft",ai_generation=provenance,reference_answer=written.reference_answer)
+        qid=conn.execute("INSERT INTO bank_questions(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(body.subject_id,user["id"])).fetchone()[0]
+        vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content,review_status) VALUES (%s,1,%s,'draft') RETURNING id",(qid,Jsonb(data))).fetchone()[0]
+        audit(conn,qid,user)
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"ai_written_generated:{qid}:rubric:{rv}:teacher:{user['id']}",))
+    return {"id":qid,"version_id":vid,"review_status":"draft","rubric_id":rid,"rubric_version_id":rv,"content":data}
