@@ -223,3 +223,6 @@ Exportación por unidad o convocatoria en ZIP con nombres ASCII seguros, orden y
 
 ## D18.7.8 — Paquete de aplicación externo
 Opción application=true del ZIP autorizado: MP3 ordenados y PDF de instrucciones, pausas, lectura, casillas de escuchas e incidencias. No incluye respuestas, transcripciones, credenciales ni datos de alumnado. Registro de exportación; no sincroniza marcas impresas. Pendiente CI, validación de PDF y control manual de escucha externa. Sin migración.
+
+## D18.7.9 — Escucha externa declarada
+Migración 0025, inicio/finalización por aplicador autorizado, contador común, una escucha externa pendiente por convocatoria, bloqueo de nuevos inicios colectivos mientras esté pendiente, auditoría y finalización previa a restitución. No verifica el dispositivo físico. Pendientes CI y pruebas; la pausa se conserva desde autorización original, pendiente ajuste desde finalización real.

@@ -278,7 +278,7 @@ def recoverable_listening(cid:int,user=Depends(reader)):
         with conn.cursor(row_factory=psycopg.rows.tuple_row) as cur:
             row=cur.execute("SELECT id FROM convocations c WHERE id=%s AND status='open' AND opened_at+duration_minutes*interval '1 minute'>clock_timestamp() AND ((%s AND created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) FOR UPDATE",(cid,"manager" in user["roles"],user["id"],"applicator" in user["roles"],user["id"])).fetchone()
         if not row:raise HTTPException(404,"Convocatoria no disponible")
-        return {"plays":conn.execute("""SELECT p.id,p.position,p.media_id,p.started_at,m.title,p.unit_id
+        return {"plays":conn.execute("""SELECT p.id,p.position,p.media_id,p.started_at,m.title,p.unit_id,p.external,p.finished_at
             FROM listening_plays p JOIN bank_media m ON m.id=p.media_id LEFT JOIN listening_recoveries r ON r.play_id=p.id
             WHERE p.convocation_id=%s AND r.play_id IS NULL AND (p.position=0 OR EXISTS (SELECT 1 FROM participants t WHERE t.convocation_id=p.convocation_id AND t.position=p.position AND t.submitted_at IS NULL))
             ORDER BY p.id DESC LIMIT 200""",(cid,)).fetchall()}
@@ -288,8 +288,9 @@ def recover_listening(cid:int,body:ListeningRecovery,user=Depends(reader)):
     with psycopg.connect() as conn:
         if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Prueba cerrada")
         if not conn.execute("SELECT 1 FROM convocations WHERE id=%s AND opened_at+duration_minutes*interval '1 minute'>clock_timestamp()",(cid,)).fetchone():raise HTTPException(409,"Tiempo agotado")
-        p=conn.execute("SELECT position,started_at FROM listening_plays WHERE id=%s AND convocation_id=%s",(body.play_id,cid)).fetchone()
+        p=conn.execute("SELECT position,started_at,external,finished_at FROM listening_plays WHERE id=%s AND convocation_id=%s",(body.play_id,cid)).fetchone()
         if not p:raise HTTPException(404,"Reproducción no disponible")
+        if p[2] and p[3] is None:raise HTTPException(409,"Finalice primero la escucha externa")
         if p[0] and not conn.execute("SELECT 1 FROM participants WHERE convocation_id=%s AND position=%s AND submitted_at IS NULL",(cid,p[0])).fetchone():raise HTTPException(409,"Participante no disponible")
         incident=conn.execute("SELECT position,created_at FROM application_incidents WHERE id=%s AND convocation_id=%s AND category='audio' AND resolved_at IS NULL",(body.incident_id,cid)).fetchone()
         if not incident or incident[0]!=(p[0] or None) or incident[1]<p[1]:raise HTTPException(422,"Se requiere incidencia de audio posterior a la reproducción y del mismo ámbito")
@@ -434,3 +435,22 @@ def download_audio_zip(cid:int,unit_id:str|None=None,application:bool=False,user
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_audio_zip:{cid}:{unit_id or 'all'}:{len(tracks)}:application:{application}:teacher:{user['id']}",))
     suffix="aplicacion" if application else "audios"
     return Response(content=out.getvalue(),media_type="application/zip",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":f'attachment; filename="SIM-{cid}-{suffix}.zip"'})
+
+@router.post("/{cid}/listening/{mid}/external",status_code=201)
+def start_external(cid:int,mid:int,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        return authorize_play(conn,cid,0,mid,collective_policy(conn,cid,user),user["id"],external=True)
+
+@router.post("/{cid}/units/{uid}/listening/{mid}/external",status_code=201)
+def start_external_unit(cid:int,uid:str,mid:int,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        return authorize_play(conn,cid,0,mid,collective_unit_policy(conn,cid,uid,user),user["id"],uid,external=True)
+
+@router.post("/{cid}/listening/external/{play_id}/finish")
+def finish_external(cid:int,play_id:int,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        supervision_access(conn,cid,user)
+        row=conn.execute("UPDATE listening_plays SET finished_at=clock_timestamp(),next_allowed_at=GREATEST(next_allowed_at,clock_timestamp()) WHERE id=%s AND convocation_id=%s AND external AND finished_at IS NULL RETURNING id",(play_id,cid)).fetchone()
+        if not row:raise HTTPException(404,"Escucha externa pendiente no disponible")
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"external_listening_finished:{cid}:{play_id}:teacher:{user['id']}",))
+    return {"ok":True}
