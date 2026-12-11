@@ -85,6 +85,12 @@ def exam(request:Request,response:Response):
         answers=conn.execute("SELECT question_id,choice,review,answer_text FROM student_answers WHERE convocation_id=%s AND position=%s",(cid,pos)).fetchall()
         # Explicit allowlist: never send answer keys, scores or teacher metadata.
         questions=[{"id":q["id"],"type":q["type"],"prompt":q["prompt"],"options":q.get("options",[])} for q in content["questions"]]
+        if content.get("schema_version")==2:
+            for public,source in zip(questions,content["questions"]):
+                public["unit_id"]=source["unit_id"]
+                public["stimulus_text"]=source.get("stimulus_text","")
+        units=[{"id":u["id"],"title":u["title"],"stimulus":{"type":"text","text":u["stimulus"]["text"]},"question_ids":u["question_ids"]} for u in content.get("units",[])]
+
         policy=content.get("evaluation",{})
         timer={"show_timer":policy.get("show_timer",True),"show_progress":policy.get("show_progress",True),"warning_minutes":policy.get("warning_minutes",[10,5,1])}
         listening=content.get("listening")
@@ -92,7 +98,7 @@ def exam(request:Request,response:Response):
         if listening:
             public_listening={k:listening[k] for k in ("mode","repetitions","reading_seconds","pause_seconds")}
             if listening["mode"]=="individual":public_listening["media_ids"]=listening["media_ids"]
-        return {"listening":public_listening,"timer":timer,"stimulus":{"type":"text","text":content["stimulus"]["text"],"geometries":[{k:g[k] for k in ("title","kind","a","b","c","unit","show_dimensions","alt")} for g in content["stimulus"].get("geometries",[])],"expressions":[{k:e[k] for k in ("kind","a","b")} for e in content["stimulus"].get("expressions",[])],"charts":[{k:c[k] for k in ("title","kind","unit","labels","values")} for c in content["stimulus"].get("charts",[])],"tables":[{"caption":t["caption"],"headers":t["headers"],"rows":t["rows"]} for t in content["stimulus"].get("tables",[])],"images":[{"id":i["id"],"alt":i["alt"]} for i in content["stimulus"].get("images",[])]},"questions":questions,"answers":{q:{"choice":a,"review":r,**({"text":t} if t is not None else {})} for q,a,r,t in answers},"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
+        return {"units":units,"listening":public_listening,"timer":timer,"stimulus":{"type":"text","text":content["stimulus"]["text"],"geometries":[{k:g[k] for k in ("title","kind","a","b","c","unit","show_dimensions","alt")} for g in content["stimulus"].get("geometries",[])],"expressions":[{k:e[k] for k in ("kind","a","b")} for e in content["stimulus"].get("expressions",[])],"charts":[{k:c[k] for k in ("title","kind","unit","labels","values")} for c in content["stimulus"].get("charts",[])],"tables":[{"caption":t["caption"],"headers":t["headers"],"rows":t["rows"]} for t in content["stimulus"].get("tables",[])],"images":[{"id":i["id"],"alt":i["alt"]} for i in content["stimulus"].get("images",[])]},"questions":questions,"answers":{q:{"choice":a,"review":r,**({"text":t} if t is not None else {})} for q,a,r,t in answers},"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
 
 @router.put("/answers/{question_id}")
 def save_answer(question_id:str,body:Answer,request:Request):

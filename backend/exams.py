@@ -175,3 +175,70 @@ def create_open_model(body:OpenModel,user=Depends(manager)):
     return {"id":model[0],"version_id":vid}
 
 
+
+# D18: immutable composition of existing question versions into ordered units.
+class UnitInput(BaseModel):
+    title:str=Field(min_length=1,max_length=160)
+    question_version_ids:list[int]=Field(min_length=1,max_length=100)
+    stimulus_version_id:int|None=Field(default=None,gt=0)
+    @model_validator(mode="after")
+    def check_ids(self):
+        if not self.title.strip() or any(v<=0 for v in self.question_version_ids) or len(set(self.question_version_ids))!=len(self.question_version_ids):
+            raise ValueError("Unidad o versiones de preguntas no válidas")
+        return self
+
+class CompositeModel(BaseModel):
+    subject_id:int=Field(gt=0)
+    code:str=Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{2,39}$")
+    title:str=Field(min_length=1,max_length=160)
+    instructions:str=Field(default="",max_length=12000)
+    units:list[UnitInput]=Field(min_length=1,max_length=20)
+    evaluation:EvaluationPolicy=Field(default_factory=EvaluationPolicy)
+    @model_validator(mode="after")
+    def unique_questions(self):
+        ids=[i for u in self.units for i in u.question_version_ids]
+        if len(ids)>100 or len(ids)!=len(set(ids)) or not self.title.strip():
+            raise ValueError("Máximo 100 preguntas sin versiones duplicadas")
+        return self
+
+def compose_units(conn,body):
+    units=[]
+    questions=[]
+    seen=set()
+    for index,u in enumerate(body.units,1):
+        uid=f"u{index}"
+        common=None
+        if u.stimulus_version_id:
+            row=conn.execute("SELECT v.content FROM bank_stimulus_versions v JOIN bank_stimuli s ON s.id=v.stimulus_id WHERE v.id=%s AND s.subject_id=%s",(u.stimulus_version_id,body.subject_id)).fetchone()
+            if not row:raise HTTPException(422,"Estímulo de unidad incompatible")
+            common=row[0]["text"]
+        unit={"id":uid,"title":u.title,"stimulus_version_id":u.stimulus_version_id,"stimulus":{"type":"text","text":common or ""},"question_ids":[]}
+        for vid in u.question_version_ids:
+            row=conn.execute("SELECT q.id,v.content,v.review_status FROM bank_question_versions v JOIN bank_questions q ON q.id=v.question_id WHERE v.id=%s AND q.subject_id=%s",(vid,body.subject_id)).fetchone()
+            if not row or row[2]=="archived":raise HTTPException(422,"Versión de pregunta no disponible")
+            if row[0] in seen:raise HTTPException(422,"Una pregunta no puede aparecer varias veces")
+            seen.add(row[0])
+            data=row[1]
+            # Do not silently discard a question's own stimulus.
+            own=data.get("stimulus","")
+            if common is not None and own and own!=common:raise HTTPException(422,"Estímulo de pregunta distinto del estímulo común")
+            question={k:data[k] for k in ("type","prompt","options","points")}
+            question.update({"id":f"q{len(questions)+1}","unit_id":uid,"bank_question_version_id":vid,"stimulus_text":"" if common is not None else own})
+            for k in ("correct_index","rubric","rubric_version_id","competency","criterion","content_area","difficulty"):
+                if k in data:question[k]=data[k]
+            question["points"]=float(Decimal(str(question["points"])))
+            questions.append(question)
+            unit["question_ids"].append(question["id"])
+        units.append(unit)
+    return {"schema_version":2,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.instructions},"units":units,"questions":questions,"evaluation":body.evaluation.model_dump(mode="json")}
+
+@router.post("/exam-models/composite",status_code=201)
+def create_composite(body:CompositeModel,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
+        content=compose_units(conn,body)
+        model=conn.execute("INSERT INTO exam_models(subject_id,code,title) VALUES (%s,%s,%s) ON CONFLICT(code) DO NOTHING RETURNING id",(body.subject_id,body.code,body.title)).fetchone()
+        if not model:raise HTTPException(409,"Código de modelo existente")
+        vid=conn.execute("INSERT INTO exam_versions(model_id,version,content) VALUES (%s,1,%s) RETURNING id",(model[0],Jsonb(content))).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"composite_model_created:{model[0]}:teacher:{user['id']}",))
+    return {"id":model[0],"version_id":vid,"unit_count":len(content["units"]),"question_count":len(content["questions"])}
