@@ -310,3 +310,6 @@ Formulario por materia, modelo autorizado, siete tipos, dificultad, contexto y c
 
 ## D18.11.5a — Generación de unidades competenciales
 API para estímulo común y 2–5 preguntas autocontenidas de tipos elegidos, validación de estructura, rechazo de duplicados exactos y estímulos incompatibles, persistencia transaccional y procedencia IA. Pendientes interfaz y pruebas reales/simuladas; no garantiza coherencia semántica ni calidad pedagógica. El contrato inicial reutiliza GenerateQuestion y requiere también el campo kind, aunque kinds determina los tipos de la unidad.
+
+## D18.11.5b — Constructor visual de unidades IA
+Formulario unificado de pregunta/unidad, selección ordenada de 2–5 tipos, generación explícita, previsualización de estímulo común y todas las actividades con soluciones, identificación de borradores y actualización del banco. No crea ni publica modelos automáticamente. Pendientes CI, navegador, inferencia real y traslado directo al constructor de exámenes.
