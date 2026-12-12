@@ -289,3 +289,64 @@ def transfer(iid:int,cid:int,body:Transfer,response:Response,user=Depends(manage
             VALUES (%s,%s,%s,%s,%s,%s)""",(cid,revision,qid,vid,user["id"],justification))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"released_transfer:{cid}:question:{qid}:teacher:{user['id']}",))
     return {"question_id":qid,"version_id":vid,"review_status":"draft","publication_allowed":False}
+
+
+class MediaTransfer(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    expected_revision:int=Field(ge=2)
+    subject_id:int=Field(gt=0)
+    title:str=Field(min_length=1,max_length=160)
+    description:str=Field(min_length=1,max_length=2000)
+    transcript:str=Field(default="",max_length=12000)
+    justification:str=Field(min_length=12,max_length=2000)
+    association_confirmed:Literal[True]
+    rights_confirmed:Literal[True]
+
+@router.post("/{iid}/candidates/{cid}/media/{kind}/{digest}/transfer",status_code=201)
+def transfer_media(iid:int,cid:int,kind:Literal["images","audio"],digest:str,body:MediaTransfer,response:Response,user=Depends(manager)):
+    import hashlib
+    import re
+    from media import normalize,MAX_BYTES
+    response.headers["Cache-Control"]="no-store"
+    if not re.fullmatch(HASH,digest):raise HTTPException(404,"Recurso no disponible")
+    if not body.title.strip() or not body.description.strip() or len(body.justification.strip())<12:
+        raise HTTPException(422,"Complete título, descripción y justificación")
+    if kind=="audio" and not body.transcript.strip():
+        raise HTTPException(422,"El audio requiere transcripción")
+    def check(conn,lock=False):
+        owned(conn,iid,user)
+        row=conn.execute("""SELECT revision,review_status,rights_status,variant FROM released_candidates
+            WHERE id=%s AND import_id=%s"""+(" FOR UPDATE" if lock else ""),(cid,iid)).fetchone()
+        if not row:raise HTTPException(404,"Candidato no disponible")
+        if row[0]!=body.expected_revision:raise HTTPException(409,"Existe una revisión posterior")
+        if row[1]!="reviewed" or row[2]!="permitted" or row[3]=="unknown":
+            raise HTTPException(409,"Revisión, derechos y variante deben estar confirmados")
+        if conn.execute("SELECT 1 FROM released_media_transfers WHERE candidate_id=%s AND source_sha256=%s AND kind=%s",(cid,digest,kind)).fetchone():
+            raise HTTPException(409,"Recurso ya incorporado para este candidato")
+        if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():
+            raise HTTPException(422,"Materia no disponible")
+    with psycopg.connect() as conn:check(conn)
+    root,index=private_media_index(iid,cid,user)
+    item=next((x for x in index[kind] if x["object_id"]==digest),None)
+    if not item:raise HTTPException(404,"Recurso no disponible")
+    folder=root/("derived_images" if kind=="images" else "objects")
+    path=folder/digest
+    try:
+        if folder.is_symlink() or path.is_symlink() or not path.is_file() or path.stat().st_size>MAX_BYTES:raise ValueError()
+        with path.open("rb") as stream:raw=stream.read(MAX_BYTES+1)
+        if len(raw)>MAX_BYTES or hashlib.sha256(raw).hexdigest()!=digest:raise ValueError()
+    except (OSError,ValueError):
+        raise HTTPException(422,"Original no verificado o superior al límite de la biblioteca")
+    mime,payload=normalize(raw)
+    if len(payload)>MAX_BYTES or not mime.startswith("image/" if kind=="images" else "audio/"):
+        raise HTTPException(422,"Tipo o tamaño normalizado incompatible")
+    normalized_sha=hashlib.sha256(payload).hexdigest()
+    note=("Recurso liberado; candidato "+str(cid)+"; SHA256 "+digest+"; "+item["path"])[:500]
+    with psycopg.connect() as conn:
+        check(conn,True)
+        mid=conn.execute("""INSERT INTO bank_media(subject_id,owner_id,title,mime_type,sha256,payload,description,transcript,source_note)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(body.subject_id,user["id"],body.title.strip(),mime,normalized_sha,payload,body.description.strip(),body.transcript.strip(),note)).fetchone()[0]
+        conn.execute("""INSERT INTO released_media_transfers(candidate_id,candidate_revision,media_id,source_sha256,kind,teacher_id,justification)
+            VALUES (%s,%s,%s,%s,%s,%s,%s)""",(cid,body.expected_revision,mid,digest,kind,user["id"],body.justification.strip()))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"released_media_transfer:{cid}:media:{mid}:teacher:{user['id']}",))
+    return {"id":mid,"mime_type":mime,"sha256":normalized_sha,"source_sha256":digest,"size":len(payload),"review_required":True,"publication_allowed":False}
