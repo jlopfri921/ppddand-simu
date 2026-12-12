@@ -142,3 +142,8 @@ def logout(request:Request,response:Response):
             conn.execute("DELETE FROM teacher_sessions WHERE token_hash=%s",(digest(token),))
     response.delete_cookie(COOKIE,path="/api/teacher",secure=True,httponly=True,samesite="strict")
     return {"authenticated":False}
+
+def owned_draft(conn,cid,user):
+    row=conn.execute("SELECT c.id,g.capacity FROM convocations c JOIN training_groups g ON g.id=c.group_id WHERE c.id=%s AND c.created_by=%s AND c.status='draft' FOR UPDATE OF c",(cid,user["id"])).fetchone()
+    if not row: raise HTTPException(404,"Borrador no disponible")
+    return row
