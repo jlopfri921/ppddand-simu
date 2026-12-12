@@ -1859,6 +1859,28 @@ updated=call(report_owner,dp,"PUT",{**body,"expected_revision":1})
 assert updated["revision"]==2
 for fmt in ("pdf","docx"):
     call(report_owner,dp+"/"+fmt+"?expected_revision=1",expected=409)
+# Exercise the maximum number of improvement actions and multi-page PDF output.
+long_actions=[{"need":"Necesidad sintética "+str(n),"action":("Refuerzo de comprensión y expresión. "*12)+f" FIN-ACTUACION-{n:02d}","responsible":"Departamento","deadline":"2027-01-30","indicator":"Seguimiento","target":"80 %","review":"Revisión final"} for n in range(1,21)]
+extended=call(report_owner,dp,"PUT",{**body,"actions":long_actions,"expected_revision":2})
+assert extended["revision"]==3
+for fmt in ("pdf","docx"):
+    with report_owner.open(base+dp+"/"+fmt+"?expected_revision=3",timeout=30) as result:
+        data=result.read()
+    if fmt=="pdf":
+        pages=PdfReader(BytesIO(data)).pages
+        assert len(pages)>1
+        for number,page in enumerate(pages,1):
+            page_text=page.extract_text()
+            assert "SIMULADOR" in page_text and "NO OFICIAL" in page_text
+            assert f"Página {number}" in page_text
+        text=" ".join(page.extract_text() for page in pages)
+    else:
+        with ZipFile(BytesIO(data)) as z:
+            assert z.testzip() is None
+            text=" ".join(ET.fromstring(z.read("word/document.xml")).itertext())
+    for n in range(1,21):
+        assert f"FIN-ACTUACION-{n:02d}" in text,(fmt,n)
+print("Multi-page report and maximum action count checks passed",flush=True)
 call(report_owner,dp,"DELETE")
 call(report_owner,dp,expected=404)
 print("Authenticated report export, ownership, revision and suppression checks passed",flush=True)
