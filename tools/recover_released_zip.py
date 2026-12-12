@@ -7,18 +7,21 @@ import zlib
 from pathlib import PurePosixPath
 from inventory_released import MAX_ENTRY, MAX_TOTAL, MAX_ENTRIES
 
-def recover(raw):
+def recover(raw,max_total=MAX_TOTAL,max_entries=MAX_ENTRIES):
+    if not 0<=max_total<=MAX_TOTAL or not 0<=max_entries<=MAX_ENTRIES:raise ValueError("Invalid recovery limits")
     if len(raw)>MAX_ENTRY:raise ValueError("Archive size limit")
     pos=0
     total=0
     seen=set()
     recovered=[]
     issues=[]
+    count=0
     while pos+30<=len(raw):
         if raw[pos:pos+4]!=b"PK\x03\x04":
             issues.append({"offset":pos,"reason":"local_header_missing"})
             break
-        if len(recovered)+len(issues)>=MAX_ENTRIES:raise ValueError("Entry count limit")
+        if count>=max_entries:raise ValueError("Entry count limit")
+        count+=1
         _,version,flags,method,mtime,mdate,crc,packed,size,nlen,xlen=struct.unpack_from("<4s5H3I2H",raw,pos)
         start=pos+30+nlen+xlen
         end=start+packed
@@ -30,7 +33,7 @@ def recover(raw):
             path=PurePosixPath(name.replace(chr(92),"/"))
             if not name or path.is_absolute() or ".." in path.parts or ":" in name or "\x00" in name or str(path) in seen:raise ValueError("unsafe_or_duplicate_path")
             seen.add(str(path))
-            if size>MAX_ENTRY or total+size>MAX_TOTAL:raise ValueError("size_limit")
+            if size>MAX_ENTRY or total+size>max_total:raise ValueError("size_limit")
             payload=raw[start:end]
             if method==0:data=payload
             elif method==8:
