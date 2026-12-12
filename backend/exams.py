@@ -267,7 +267,7 @@ def compose_units(conn,body):
             if common is not None and own and own!=common:raise HTTPException(422,"Estímulo de pregunta distinto del estímulo común")
             question={k:data[k] for k in ("type","prompt","options","points")}
             question.update({"id":f"q{len(questions)+1}","unit_id":uid,"bank_question_version_id":vid,"stimulus_text":"" if common is not None else own})
-            for k in ("correct_index","correct_indices","scoring","selection_score_rules","left_items","gaps","case_sensitive","numeric_value","numeric_tolerance","image_id","image_alt","zones","table_headers","table_rows","rubric","rubric_version_id","competency","criterion","content_area","difficulty","reference_answer","reference_requires_review","provenance","ai_generation"):
+            for k in ("correct_index","correct_indices","scoring","selection_score_rules","left_items","gaps","case_sensitive","numeric_value","numeric_tolerance","image_id","image_alt","option_images","zones","table_headers","table_rows","rubric","rubric_version_id","competency","criterion","content_area","difficulty","reference_answer","reference_requires_review","provenance","ai_generation"):
                 if k in data:question[k]=data[k]
             original=Decimal(str(question["points"]))
             if vid in u.points_override and original<=0:raise HTTPException(422,"La rúbrica debe tener puntuación máxima positiva")
@@ -450,6 +450,20 @@ def publication_blockers(conn,content):
             if source and (source[0]!="reviewed" or source[1]!="permitted" or source[2]=="unknown" or source[3]!=source[4]):
                 blockers.append("Pregunta "+str(q.get("id","?"))+" con autorización de origen no vigente")
         if q.get("image_id"):mids.add(q["image_id"])
+        options_images=q.get("option_images",[])
+        if options_images:
+            if q.get("type") not in ("single_choice","multiple_choice") or len(options_images)!=len(q.get("options",[])):
+                blockers.append("Pregunta "+str(q.get("id","?"))+" con imágenes de alternativas incompatibles")
+            else:
+                ids=set()
+                for image in options_images:
+                    if image is None:continue
+                    if not isinstance(image,dict) or type(image.get("id")) is not int or image["id"]<=0 or image["id"] in ids or not isinstance(image.get("alt"),str) or not image["alt"].strip():
+                        blockers.append("Pregunta "+str(q.get("id","?"))+" con imagen de alternativa inválida")
+                        continue
+                    ids.add(image["id"])
+                    mids.add(image["id"])
+                if not ids:blockers.append("Pregunta "+str(q.get("id","?"))+" sin imágenes de alternativas válidas")
     for scope in [content,*content.get("units",[])]:
         mids.update(i["id"] for i in scope.get("stimulus",{}).get("images",[]))
         mids.update((scope.get("listening") or {}).get("media_ids",[]))
