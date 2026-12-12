@@ -1,0 +1,23 @@
+{
+  "candidate": "internal-1.0.0-validation-01",
+  "application_version": "0.1.0-dev",
+  "schema": "0054",
+  "scope": "synthetic internal validation only",
+  "required_workflows": [
+    "CI",
+    "Candidate clean installation",
+    "Database upgrade",
+    "Database recovery",
+    "Container inventory",
+    "Dependency inventory",
+    "Container network policy",
+    "Secret review",
+    "Resource distribution review"
+  ],
+  "open_manual_checks": [
+    "real Ollama provider",
+    "manual visual and accessibility review",
+    "institutional authorization and distribution licensing"
+  ],
+  "release_authorized": false
+}
