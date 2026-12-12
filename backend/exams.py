@@ -178,6 +178,16 @@ def create_open_model(body:OpenModel,user=Depends(manager)):
 
 
 # D18: immutable composition of existing question versions into ordered units.
+class GroupedRubricInput(BaseModel):
+    title:str=Field(min_length=1,max_length=160)
+    question_version_ids:list[int]=Field(min_length=2,max_length=20)
+    rubric_version_id:int=Field(gt=0)
+    @model_validator(mode="after")
+    def check_members(self):
+        if not self.title.strip() or any(v<=0 for v in self.question_version_ids) or len(set(self.question_version_ids))!=len(self.question_version_ids):
+            raise ValueError("Grupo de rúbrica no válido")
+        return self
+
 class UnitInput(BaseModel):
     listening:ListeningPolicy|None=None
     geometries:list[Geometry]=Field(default_factory=list,max_length=10)
@@ -188,6 +198,7 @@ class UnitInput(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     question_version_ids:list[int]=Field(min_length=1,max_length=100)
     weight:Decimal|None=Field(default=None,gt=0,le=100,decimal_places=2)
+    grouped_rubrics:list[GroupedRubricInput]=Field(default_factory=list,max_length=20)
     points_override:dict[int,Decimal]=Field(default_factory=dict,max_length=100)
     stimulus_version_id:int|None=Field(default=None,gt=0)
     @model_validator(mode="after")
@@ -195,6 +206,9 @@ class UnitInput(BaseModel):
         if any(i<=0 for i in self.image_ids) or len(set(self.image_ids))!=len(self.image_ids):raise ValueError("Imágenes de unidad no válidas")
         if any(k not in self.question_version_ids or not v.is_finite() or v<Decimal("0.01") or v>100 or v!=v.quantize(Decimal("0.01")) for k,v in self.points_override.items()):
             raise ValueError("Puntuaciones personalizadas no válidas")
+        grouped=[v for g in self.grouped_rubrics for v in g.question_version_ids]
+        if len(set(grouped))!=len(grouped) or any(v not in self.question_version_ids or v in self.points_override for v in grouped):
+            raise ValueError("Los grupos deben ser disjuntos, pertenecer a la unidad y no tener puntuaciones individuales personalizadas")
         if not self.title.strip() or any(v<=0 for v in self.question_version_ids) or len(set(self.question_version_ids))!=len(self.question_version_ids):
             raise ValueError("Unidad o versiones de preguntas no válidas")
         return self
@@ -263,6 +277,20 @@ def compose_units(conn,body):
             question["points"]=float(u.points_override.get(vid,original))
             questions.append(question)
             unit["question_ids"].append(question["id"])
+        if u.grouped_rubrics:
+            by_version={q["bank_question_version_id"]:q for q in questions if q["unit_id"]==uid}
+            groups=[]
+            for gindex,g in enumerate(u.grouped_rubrics,1):
+                members=[by_version[v] for v in g.question_version_ids]
+                if any(q["type"] not in ("open_text","short_text") for q in members):
+                    raise HTTPException(422,"Las rúbricas agrupadas requieren respuestas escritas")
+                rv=conn.execute("SELECT v.content FROM rubric_versions v JOIN rubrics r ON r.id=v.rubric_id WHERE v.id=%s AND r.subject_id=%s",(g.rubric_version_id,body.subject_id)).fetchone()
+                if not rv:raise HTTPException(422,"Rúbrica agrupada incompatible con materia")
+                rubric=Rubric.model_validate(rv[0])
+                maximum=sum(c.levels[-1].points for c in rubric.criteria)
+                if maximum<=0:raise HTTPException(422,"Rúbrica agrupada sin puntuación positiva")
+                groups.append({"id":f"{uid}-g{gindex}","title":g.title,"question_ids":[q["id"] for q in members],"rubric_version_id":g.rubric_version_id,"rubric":rubric.model_dump(mode="json"),"points":str(maximum)})
+            unit["grouped_rubrics"]=groups
         if u.weight is not None:
             if sum(Decimal(str(q["points"])) for q in questions if q["unit_id"]==uid)<=0:raise HTTPException(422,"Unidad ponderada sin puntuación positiva")
             unit["weight"]=float(u.weight)
@@ -386,6 +414,8 @@ def publication_blockers(conn,content):
     blockers=[]
     questions=content.get("questions",[])
     if not questions:blockers.append("Examen sin preguntas")
+    if any(u.get("grouped_rubrics") for u in content.get("units",[])):
+        blockers.append("Corrección conjunta de rúbricas pendiente de habilitación")
     mids=set()
     for q in questions:
         vid=q.get("bank_question_version_id")
