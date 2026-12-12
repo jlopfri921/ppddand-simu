@@ -1123,6 +1123,17 @@ assert v2["content"]["official_assessment"] is False
 review_path=bankpath+f"/versions/{v2['id']}/review"
 call(teacher,review_path,"POST",{"expected_status":"draft","next_status":"in_review"})
 call(teacher,review_path,"POST",{"expected_status":"in_review","next_status":"validated"},403)
+# A distinct manager must complete all criteria before validation.
+review_info=call(other_manager,review_path)
+checks={key:"pass" for key in review_info["criteria"]}
+call(other_manager,review_path,"POST",{"expected_status":"in_review","next_status":"validated","note":"Revisión independiente CI","checklist":{}},422)
+call(teacher,bankpath+f"/versions/{v2['id']}/reviewer","PUT",{"reviewer_id":other_account["id"]})
+approved=call(other_manager,review_path,"POST",{"expected_status":"in_review","next_status":"validated","note":"Revisión independiente favorable de material sintético CI","checklist":checks})
+assert approved["review_status"]=="validated"
+validated=call(teacher,versions_path)["versions"][0]
+assert validated["review_status"]=="validated" and validated["content"]["released_source"]==source
+assert call(teacher,review_path)["events"][0]["actor_id"]==other_account["id"]
+
 # Multimedia transfer must reject other owners, stale revisions and unconfirmed association.
 media_transfer=released_detail+"/media/images/"+("a"*64)+"/transfer"
 media_request={"expected_revision":4,"subject_id":subject,"title":"Imagen ficticia","description":"Descripción sintética CI","justification":"Autorización de prueba sintética CI","association_confirmed":True,"rights_confirmed":True}
