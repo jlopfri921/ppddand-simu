@@ -421,6 +421,12 @@ def publication_blockers(conn,content):
         vid=q.get("bank_question_version_id")
         row=conn.execute("SELECT review_status FROM bank_question_versions WHERE id=%s",(vid,)).fetchone() if vid else None
         if not row or row[0]!="validated":blockers.append("Pregunta "+str(q.get("id","?"))+" sin validación vigente")
+        if vid:
+            source=conn.execute("""SELECT c.review_status,c.rights_status,c.variant,c.revision,t.candidate_revision
+                FROM bank_question_versions v JOIN released_bank_transfers t ON t.question_id=v.question_id
+                JOIN released_candidates c ON c.id=t.candidate_id WHERE v.id=%s""",(vid,)).fetchone()
+            if source and (source[0]!="reviewed" or source[1]!="permitted" or source[2]=="unknown" or source[3]!=source[4]):
+                blockers.append("Pregunta "+str(q.get("id","?"))+" con autorización de origen no vigente")
         if q.get("image_id"):mids.add(q["image_id"])
     for scope in [content,*content.get("units",[])]:
         mids.update(i["id"] for i in scope.get("stimulus",{}).get("images",[]))
@@ -428,6 +434,10 @@ def publication_blockers(conn,content):
     for mid in sorted(mids):
         row=conn.execute("SELECT decision FROM media_reviews WHERE media_id=%s ORDER BY id DESC LIMIT 1",(mid,)).fetchone()
         if not row or row[0]!="validated":blockers.append("Recurso "+str(mid)+" sin validación vigente")
+        source=conn.execute("""SELECT c.review_status,c.rights_status,c.variant,c.revision,t.candidate_revision
+            FROM released_media_transfers t JOIN released_candidates c ON c.id=t.candidate_id WHERE t.media_id=%s""",(mid,)).fetchone()
+        if source and (source[0]!="reviewed" or source[1]!="permitted" or source[2]=="unknown" or source[3]!=source[4]):
+            blockers.append("Recurso "+str(mid)+" con autorización de origen no vigente")
     return blockers
 
 class PublicationDecision(BaseModel):
