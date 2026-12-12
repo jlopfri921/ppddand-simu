@@ -267,6 +267,15 @@ call(teacher,f"/api/teacher/convocations/{cid}/cancel","POST",{},404)
 call(teacher,f"/api/teacher/convocations/{cid}","PUT",payload,404)
 # Second full workflow: open response, immutable rubric snapshot and manual scoring.
 open_rubric={"title":"Expresión escrita CI","criteria":[{"title":"Adecuación","levels":[{"label":"Inicial","descriptor":"Insuficiente","points":"0"},{"label":"Parcial","descriptor":"Desarrollo parcial","points":"1.5"},{"label":"Completo","descriptor":"Desarrollo completo","points":"3"}]},{"title":"Claridad","levels":[{"label":"Inicial","descriptor":"No se entiende","points":"0"},{"label":"Completo","descriptor":"Se entiende","points":"2"}]}]}
+# Codes deliberately differ from points and can repeat between distinct criteria.
+for criterion in open_rubric["criteria"]:
+    for index,level in enumerate(criterion["levels"]):
+        level["response_code"]="C"+str(index)
+for invalid_codes in (["C0","C0","C2"],["C0",None,"C2"],["C0"," ","C2"]):
+    invalid=json.loads(json.dumps(open_rubric))
+    for level,code in zip(invalid["criteria"][0]["levels"],invalid_codes):
+        level["response_code"]=code
+    call(teacher,"/api/teacher/rubrics","POST",{**invalid,"subject_id":subject},422)
 rb=call(teacher,"/api/teacher/rubrics","POST",{**open_rubric,"subject_id":subject},201)
 model_body={"subject_id":subject,"code":"CI-OPEN","title":"Actividad escrita CI","stimulus":"Una biblioteca de una localidad ficticia organiza actividades.","prompt":"Explica dos ventajas de la lectura.","rubric_version_id":rb["version_id"],"question_type":"open_text"}
 call(anonymous,"/api/teacher/exam-models/open","POST",model_body,401)
@@ -706,12 +715,14 @@ assert call(corrector,pdetail)["max_score"]==10
 assert call(corrector,pdetail,"PUT",{"levels":[1,1],"expected_revision":0})["score"]==7
 pr=call(corrector,ppath+"/correction")["participants"][0]
 assert pr["score"]==9 and pr["max_score"]==12
+assert [x["response_code"] for x in next(i for i in pr["items"] if i["question_id"]=="q2")["criterion_codes"]]==["C1","C1"]
 assert {i["question_id"]:i["response_code"] for i in pr["items"]}=={"q1":"1","q2":"1"}
 assert pr["weighted_score"]==77.5 and pr["normalized_score"]==387.5
 assert [u["weighted_points"] for u in pr["unit_results"]]==[25,52.5]
 call(corrector,pdetail,"PUT",{"levels":[2,1],"expected_revision":1})
 pr=call(corrector,ppath+"/correction")["participants"][0]
 assert pr["score"]==12 and pr["weighted_score"]==100 and pr["normalized_score"]==500
+assert [x["response_code"] for x in next(i for i in pr["items"] if i["question_id"]=="q2")["criterion_codes"]]==["C2","C1"]
 assert {i["question_id"]:i["response_code"] for i in pr["items"]}=={"q1":"1","q2":"2"}
 print("Item-specific response codes, manual revision and historical isolation passed",flush=True)
 # Option images: independent synthetic asset, mixed text/image choices and shape checks.
@@ -1397,12 +1408,14 @@ assert len(gd["responses"])==2 and gd["responses"][1]["answer"]=="" and gd["stat
 before=call(corrector,gp+"/correction")["participants"]
 assert before[0]["score"] is None and before[0]["max_score"]==9 and len(before[0]["items"])==1
 assert before[1]["score"]==0 and before[1]["grouped_items"][0]["status"]=="omitted"
+assert before[0]["grouped_items"][0]["criterion_codes"]==[] and before[1]["grouped_items"][0]["criterion_codes"]==[]
 call(corrector,detail_path,"PUT",{"levels":[99,1],"expected_revision":0},422)
 saved=call(corrector,detail_path,"PUT",{"levels":[1,1],"expected_revision":0})
 assert saved["score"]==3.5 and saved["revision"]==1
 call(corrector,detail_path,"PUT",{"levels":[2,1],"expected_revision":0},409)
 after=call(corrector,gp+"/correction")["participants"][0]
 assert after["score"]==4.75 and after["max_score"]==9
+assert [x["response_code"] for x in after["grouped_items"][0]["criterion_codes"]]==["C1","C1"]
 assert after["weighted_score"]==54.5 and after["normalized_score"]==54.5
 assert call(corrector,detail_path)["levels"]==[1,1]
 assert ci_sql(f"SELECT count(*) FROM grouped_correction_items WHERE convocation_id={gcid}")== "2"
@@ -1467,7 +1480,7 @@ print("Short-answer publication, student privacy, persistence and scoring integr
 # Independent competency rubrics on identical written responses (synthetic technical exercise).
 comp_rubrics=[]
 for competency in ("CE2","CE3"):
-    comp_rubrics.append(call(teacher,"/api/teacher/rubrics","POST",{"subject_id":subject,"title":"Rúbrica sintética "+competency,"competency":competency,"criteria":[{"title":"Criterio sintético","levels":[{"label":"Inicial","descriptor":"No alcanza","points":"0"},{"label":"Intermedio","descriptor":"Alcanza parcialmente","points":"2"},{"label":"Completo","descriptor":"Alcanza","points":"4"}]}]},201)["version_id"])
+    comp_rubrics.append(call(teacher,"/api/teacher/rubrics","POST",{"subject_id":subject,"title":"Rúbrica sintética "+competency,"competency":competency,"criteria":[{"title":"Criterio sintético","levels":[{"label":"Inicial","descriptor":"No alcanza","points":"0","response_code":"A"},{"label":"Intermedio","descriptor":"Alcanza parcialmente","points":"2","response_code":"B"},{"label":"Completo","descriptor":"Alcanza","points":"4","response_code":"C"}]}]},201)["version_id"])
 comp_groups=[{"title":"Evaluación "+ce,"question_version_ids":gvids,"rubric_version_id":rv,"competency_only":True} for ce,rv in zip(("CE2","CE3"),comp_rubrics)]
 comp_body={**complete,"code":"CI-COMPETENCY","title":"Evaluación competencial sintética CI","result_scale":100,"units":[{"title":"Bloque escrito","question_version_ids":gvids,"grouped_rubrics":comp_groups}]}
 for invalid in [
@@ -1525,6 +1538,8 @@ assert after["evaluation_complete"] and after["global_score_blocked"]
 assert all(after[k] is None for k in ("score","max_score","normalized_score","weighted_score"))
 assert after["items"]==[]
 assert {g["competency"]:g["score"] for g in after["competency_results"]}=={"CE2":4,"CE3":2}
+assert {g["competency"]:g["criterion_codes"][0]["response_code"] for g in after["competency_results"]}=={"CE2":"C","CE3":"B"}
+assert all(not g["criterion_codes"] for g in before[1]["competency_results"])
 call(corrector,paths[0],"PUT",{"levels":[0],"expected_revision":0},409)
 assert ci_sql(f"SELECT count(*) FROM grouped_correction_items WHERE convocation_id={comp_cid}")=="4"
 assert ci_sql(f"SELECT count(*) FROM correction_items WHERE convocation_id={comp_cid}")=="0"
