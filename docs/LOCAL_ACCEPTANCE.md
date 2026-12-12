@@ -1,0 +1,61 @@
+# Ensayo local de aceptación — candidata interna 01
+
+Referencia exacta: cb4d05446f29d74d1403ebc5e144f92dc5467866. Versión 0.1.0-dev, esquema 0054. Uso sintético, sin publicación ni exposición a Internet. Este protocolo posterior se consulta por separado de la copia de código nominada.
+
+## Preparación
+
+En una copia de trabajo nueva y autorizada del repositorio, ejecutar:
+
+```powershell
+git checkout --detach cb4d05446f29d74d1403ebc5e144f92dc5467866
+git rev-parse HEAD
+docker version
+docker compose version
+Copy-Item .env.example .env
+```
+
+No ejecutar checkout sobre cambios locales sin protegerlos. Editar .env: contraseña PostgreSQL aleatoria exclusiva, BIND_HOST=127.0.0.1, PPDD_SITE=localhost, HTTPS_PORT=8443. Usar proyecto Compose independiente (por ejemplo COMPOSE_PROJECT_NAME=ppdd-local-acceptance-01 en .env; comprobar que no existe previamente). Seguir INSTALLATION.md para arranque HTTPS, certificado raíz, bootstrap y recuperación. No compartir PDF de recuperación ni .env. Mantener IA desactivada durante el ensayo esencial.
+
+Registrar fecha, SHA, SO, versiones Docker/Compose, RAM/CPU y navegador, sin secretos. No copiar datos reales.
+
+## Pruebas esenciales
+
+| ID | Actuación | Resultado esperado |
+|---|---|---|
+| L01 | Arranque HTTPS y health | PostgreSQL disponible, esquema 0054, certificado verificado |
+| L02 | Inicializar admin y recuperación | 25 códigos privados, acceso solo tras enrolamiento |
+| L03 | Configurar centro ficticio, curso y grupo | Identidad visible y aviso no oficial |
+| L04 | Crear gestor, aplicador, corrector, analista e informes | Activación independiente, permisos y denegaciones coherentes |
+| L05 | Crear rúbrica, pregunta escrita y selección única, publicar modelo | Versiones y puntuaciones preservadas |
+| L06 | Preparar dos convocatorias, clásica y moderna | Plantilla guardada antes de apertura |
+| L07 | Generar tarjetas, repartir, abrir y realizar intentos | Respuestas confirmadas, revisión, contador y entrega |
+| L08 | Suspender y reanudar un intento ficticio | Tiempo y respuesta conservados según autorización |
+| L09 | Cerrar y corregir | Automática y manual, omisión diferenciada de ausencia |
+| L10 | Analizar cohorte de al menos 8 plazas con resultados completos | Agregados interpretables; supresión cuando corresponda |
+| L11 | Generar informe ETCP con acciones y exportar PDF/Word | Ambos legibles, paginación, centro y aviso no oficial |
+| L12 | Reiniciar y comprobar datos | Configuración, resultados e informes conservados |
+
+No reutilizar credenciales entre perfiles. Crear otra cohorte pequeña para comprobar supresión. Comparar puntuaciones con cálculo manual previamente anotado.
+
+## Revisión visual y accesibilidad
+
+| ID | Actuación | Resultado esperado |
+|---|---|---|
+| V01 | Inicio, admin y espacios docentes en claro/oscuro | Texto y controles legibles |
+| V02 | Clásica y moderna a 1366x768 y 1920x1080, además de ventana estrecha | Sin recortes que impidan responder o entregar |
+| V03 | Navegar con Tab, Shift+Tab, Enter y Espacio | Foco visible, orden comprensible, sin trampas |
+| V04 | Zoom 200 % y lector de pantalla (Narrador/NVDA u otro disponible) | Etiquetas, instrucciones, errores y estados comprensibles |
+| V05 | Audio y recursos con alternativa textual | Controles accesibles según tipología; registrar barreras |
+| V06 | Abrir PDF y DOCX en visor y Word/compatible | Tablas, saltos, caracteres y acciones completos |
+
+Registrar navegador y lector utilizados. No declarar conformidad WCAG integral a partir de este ensayo. Guardar capturas sintéticas sin contraseñas ni códigos.
+
+## IA opcional — ensayo separado
+
+En equipo autorizado con Ollama instalado: comprobar ollama list, elegir modelo instalado y seguir AI_SETUP.md, usando los tres archivos Compose (base, HTTPS, IA). Activar ambos indicadores solo para comprobar corrección. Usar respuesta, pregunta y rúbrica sintéticas. Registrar modelo y versión, si se obtiene propuesta válida, latencia, revisión humana, rechazo y aceptación/modificación. Verificar que la nota no cambia hasta confirmación. Desactivar ambos indicadores y recrear backend; comprobar corrección manual. Si Ollama no responde o devuelve estructura inválida, registrar fallo, no sustituir por mock ni habilitar en uso real.
+
+## Registro de resultado
+
+Para cada ID: esperado, observado, estado (superado/fallido/bloqueado/no ejecutado), evidencia redactada, incidencia y responsable. No incluir identificadores reales. Los resultados se incorporan al acta solo después de observación. No borrar volúmenes para resolver fallos; detener con stop y consultar BACKUP_RESTORE.md.
+
+Este protocolo no autoriza publicación, cambio de licencia, despliegue institucional ni tratamiento de datos reales.
