@@ -13,3 +13,14 @@ backups/
 *.key
 
 ppdd-recovery*.pdf
+
+# Private educational resources; provision outside the repository.
+released-private/
+private-resources/
+resource-imports/
+*.zip
+*.pdf
+*.mp3
+*.wav
+*.ogg
+*.m4a
