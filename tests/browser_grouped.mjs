@@ -36,6 +36,8 @@ try {
   else if(path==="/api/teacher/convocations")data={convocations:[templateFixture]};
   else if(path==="/api/teacher/convocations/501/visual-template"&&method==="PUT"){templateFixture.visual_template=route.request().postDataJSON().visual_template;templateWrites++;data={ok:true,visual_template:templateFixture.visual_template};}
   else if(path==="/api/teacher/convocations/501/open"&&method==="POST"){templateFixture.status="open";data={ok:true};}
+  else if(path==="/api/teacher/bank/questions/inventory")data={subjects:[{id:1,code:"LCL",name:"Lengua CI",active:true},{id:2,code:"MAT",name:"Matemáticas CI",active:true}],counts:{question_entities:5,revisions:8},groups:[{subject_id:1,subject_code:"LCL",subject_name:"Lengua CI",provenance:"teacher_original",review_status:"validated",question_type:"single_choice",question_count:2},{subject_id:1,subject_code:"LCL",subject_name:"Lengua CI",provenance:"released_resource_digitized",review_status:"validated",question_type:"single_choice",question_count:1},{subject_id:1,subject_code:"LCL",subject_name:"Lengua CI",provenance:"ai_assisted_draft",review_status:"draft",question_type:"open_text",question_count:2}]};
+  else if(path==="/api/teacher/bank/media/inventory")data={counts:{media_count:3,unique_hashes:2,audio_count:3,unique_audio_hashes:2,reviewed_audio_hashes:1},duplicates:{duplicate_hash_groups:1,duplicate_records:1},groups:[{subject_id:1,subject_code:"LCL",subject_name:"Lengua CI",provenance:"unclassified",review_status:"validated",mime_type:"audio/wav",media_count:2,unique_hashes:1},{subject_id:1,subject_code:"LCL",subject_name:"Lengua CI",provenance:"released_transfer",review_status:"unreviewed",mime_type:"audio/mpeg",media_count:1,unique_hashes:1}]};
   else if(path==="/api/teacher/profile-management/approved")data={profiles:profileEntries.filter(p=>p.status==="approved")};
   else if(path==="/api/teacher/profile-management"){if(method==="POST"){profileImported=route.request().postDataJSON();profileEntries.push({id:703,owner_id:1,version_id:704,revision:1,key:profileImported.key,status:"draft",content:profileImported});data={id:703,version_id:704,revision:1,status:"draft"};}else data={profiles:profileEntries,user_id:1};}
   else if(path==="/api/teacher/profile-management/versions/704/status"){const body=route.request().postDataJSON();assert.equal(body.expected_status,"draft");assert.equal(body.status,"in_review");assert.equal(body.note,"Revisión sintética");profileEntries[1].status=body.status;data={version_id:704,status:body.status};}
@@ -80,6 +82,20 @@ try {
  assert.equal(templateWrites,1);
  await page.getByText(/Abierta.*Plantilla: Clásica/).waitFor();
  console.log("Manager template picker save, reload and open lock passed (mock API)");
+ await page.getByRole("button",{name:"Inventario de contenidos",exact:true}).click();
+ await page.getByText("Preguntas originales docentes validadas: 2 / 1000",{exact:true}).waitFor();
+ await page.getByText("Audios únicos con revisión favorable: 1 / 150",{exact:true}).waitFor();
+ await page.getByText("Matemáticas CI: 0 preguntas, 0 validadas; 0 registros de audio.",{exact:true}).waitFor();
+ assert.equal(await page.getByRole("progressbar",{name:"Objetivo de preguntas originales"}).getAttribute("value"),"2");
+ await page.getByRole("combobox",{name:"Materia del desglose"}).selectOption("2");
+ await page.getByText("No hay preguntas en el desglose.",{exact:true}).waitFor();
+ await page.getByText("No hay recursos en el desglose.",{exact:true}).waitFor();
+ await page.getByRole("combobox",{name:"Materia del desglose"}).selectOption("0");
+ await page.getByText("Liberado digitalizado",{exact:true}).waitFor();
+ await page.getByText("Sin clasificar",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"Actualizar inventario"}).click();
+ await page.getByText("Preguntas originales docentes validadas: 2 / 1000",{exact:true}).waitFor();
+ console.log("Inventory coverage, origin separation, empty subject and refresh passed (mock API)");
  await page.getByRole("button",{name:"Perfiles de evaluación",exact:true}).click();
  await page.getByRole("heading",{name:"Perfiles de evaluación",exact:true}).waitFor();
  const originalProfile=page.locator("article").filter({has:page.getByRole("heading",{name:profileFixture.title,exact:true})});
