@@ -11,11 +11,20 @@ class Level(BaseModel):
     label:str=Field(min_length=1,max_length=100)
     descriptor:str=Field(min_length=1,max_length=1000)
     points:Decimal=Field(ge=0,le=100,decimal_places=2,max_digits=5)
+    response_code:str|None=Field(default=None,min_length=1,max_length=32)
 class Criterion(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     levels:list[Level]=Field(min_length=2,max_length=10)
     @model_validator(mode="after")
     def check_levels(self):
+        codes=[]
+        for level in self.levels:
+            if level.response_code is not None:
+                level.response_code=level.response_code.strip()
+                if not level.response_code:raise ValueError("Código de nivel vacío")
+                codes.append(level.response_code)
+        if codes and (len(codes)!=len(self.levels) or len(set(codes))!=len(codes)):
+            raise ValueError("Configure códigos distintos para todos los niveles del criterio o ninguno")
         points=[l.points for l in self.levels]
         if points[0]!=0 or any(a>=b for a,b in zip(points,points[1:])):
             raise ValueError("Los niveles deben comenzar en cero y aumentar estrictamente")
