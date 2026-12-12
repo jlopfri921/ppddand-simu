@@ -1672,6 +1672,66 @@ imported_revision=call(teacher,bankpath+f"/{imported_question['id']}/versions","
 assert call(teacher,bankpath+f"/versions/{imported_revision['version_id']}/detail")["content"]["provenance"]=="imported_unverified"
 print("Portable question package round trip and provenance retention passed",flush=True)
 
+# Round trip for linked content, graphic alternatives and standalone audio.
+import copy
+def validate_package_question(item):
+    vid=item["version_id"]
+    path=bankpath+f"/versions/{vid}/review"
+    checklist={k:"pass" for k in call(teacher,path)["criteria"]}
+    call(teacher,path,"POST",{"expected_status":"draft","next_status":"in_review","note":"Revisión dependencias CI"})
+    call(teacher,bankpath+f"/versions/{vid}/reviewer","PUT",{"reviewer_id":rev_user["id"]})
+    call(reviewer,path,"POST",{"expected_status":"in_review","next_status":"validated","note":"Validación independiente CI","checklist":checklist})
+    return vid
+linked_export=bankpath+"/packages/export-linked"
+linked_import=bankpath+"/packages/import-linked"
+linked_items=[call(teacher,bankpath,"POST",{**bankq,"subject_id":subject,"title":"Estímulo portable CI "+str(i),"stimulus_version_id":st["version_id"]},201) for i in range(2)]
+linked_versions=[validate_package_question(item) for item in linked_items]
+written_item=call(teacher,bankpath,"POST",{"subject_id":subject,"title":"Rúbrica portable CI","prompt":"Explica el texto","type":"open_text","rubric_version_id":rub["version_id"]},201)
+linked_versions.append(validate_package_question(written_item))
+linked_package=call(teacher,linked_export,"POST",{"version_ids":linked_versions,"rights_confirmed":True})
+assert linked_package["schema_version"]==2
+assert len(linked_package["stimuli"])==1 and len(linked_package["rubrics"])==1
+assert linked_package["questions"][0]["stimulus_key"]==linked_package["questions"][1]["stimulus_key"]
+bad_link=copy.deepcopy(linked_package)
+bad_link["questions"][0]["stimulus_key"]="missing"
+call(teacher,linked_import,"POST",bad_link,422)
+linked_result=call(teacher,linked_import,"POST",linked_package,201)
+assert linked_result["imported"]==3 and linked_result["stimuli"]==1 and linked_result["rubrics"]==1
+details=[call(teacher,bankpath+f"/versions/{item['version_id']}/detail") for item in linked_result["questions"]]
+assert all(d["review_status"]=="draft" and d["content"]["provenance"]=="imported_unverified" for d in details)
+assert details[0]["content"]["stimulus_version_id"]==details[1]["content"]["stimulus_version_id"]!=st["version_id"]
+assert details[2]["content"]["rubric_version_id"]!=rub["version_id"]
+assert details[2]["content"]["rubric"]==call(teacher,bankpath+f"/versions/{linked_versions[2]}/detail")["content"]["rubric"]
+graphic_package=call(teacher,linked_export,"POST",{"version_ids":[qvid],"rights_confirmed":True})
+assert graphic_package["schema_version"]==3 and graphic_package["images"]
+bad_graphic=copy.deepcopy(graphic_package)
+next(iter(bad_graphic["images"].values()))["sha256"]="0"*64
+before_graphic=call(teacher,media_path+"/inventory")["counts"]
+call(teacher,linked_import,"POST",bad_graphic,422)
+assert call(teacher,media_path+"/inventory")["counts"]==before_graphic
+graphic_result=call(teacher,linked_import,"POST",graphic_package,201)
+graphic_detail=call(teacher,bankpath+f"/versions/{graphic_result['questions'][0]['version_id']}/detail")
+assert graphic_detail["review_status"]=="draft"
+assert graphic_detail["content"]["option_image_ids"]!=call(teacher,bankpath+f"/versions/{qvid}/detail")["content"]["option_image_ids"]
+audio_export=media_path+"/packages/export"
+audio_import=media_path+"/packages/import"
+audio_request={"media_ids":[asset["id"]],"rights_confirmed":True}
+call(anonymous,audio_export,"POST",audio_request,401)
+call(applicator,audio_export,"POST",audio_request,403)
+audio_package=call(teacher,audio_export,"POST",audio_request)
+assert audio_package["audio"][0]["sha256"]==asset["sha256"]
+assert audio_package["audio"][0]["transcript"]==media_body["transcript"]
+bad_audio=copy.deepcopy(audio_package)
+bad_audio["audio"][0]["sha256"]="0"*64
+call(teacher,audio_import,"POST",bad_audio,422)
+audio_result=call(teacher,audio_import,"POST",audio_package,201)
+assert audio_result["review_status"]=="unreviewed"
+assert audio_result["media_ids"][0]!=asset["id"]
+assert not call(teacher,media_path+f"/{audio_result['media_ids'][0]}/review")["events"]
+call(teacher,audio_export,"POST",{"media_ids":audio_result["media_ids"],"rights_confirmed":True},422)
+print("Linked, graphic and standalone audio package round trips passed",flush=True)
+
+
 print("Difficulty provenance and historical isolation passed",flush=True)
 print("Optional curriculum metadata, invalid mappings and immutable snapshots passed",flush=True)
 
