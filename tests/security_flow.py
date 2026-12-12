@@ -1852,6 +1852,31 @@ assert not ({"participants","position","items","corrector_ids"} & selected["stat
 print("Temporal comparison preserves suppression and does not pool attempts",flush=True)
 
 
+# External references remain declared, versioned and non-equated.
+ref_path=analysis_path+"references"
+ref={"schema_version":1,"reference_key":"ci-synthetic-isec","subject_id":subject,"scope":"similar_isec","source_kind":"synthetic","title":"Referencia sintética CI","source":"Datos ficticios de integración","academic_year":"2026-2027","population":"Cohorte ficticia","methodology":"Media descriptiva no equiparada","isec_context":"Contexto ficticio, sin datos personales","scale_label":"Escala sintética","scale_min":"0","scale_max":"100","mean":"65","sample_size":25}
+ref_body={"expected_revision":0,"reference":ref}
+call(anonymous,ref_path,"POST",ref_body,401)
+for denied in (report_analyst,report_owner,applicator):
+    call(denied,ref_path,"POST",ref_body,403)
+for invalid in ({"isec_context":None},{"academic_year":"2026-2028"},{"mean":"101"},{"scale_max":"0"},{"sample_size":4},{"schema_version":2}):
+    call(report_other,ref_path,"POST",{"expected_revision":0,"reference":{**ref,**invalid}},422)
+created_ref=call(report_other,ref_path,"POST",ref_body,201)
+assert created_ref["revision"]==1 and created_ref["verification"]=="declared_unverified" and created_ref["comparison_enabled"] is False
+call(report_other,ref_path,"POST",ref_body,409)
+revised_ref=call(report_other,ref_path,"POST",{"expected_revision":1,"reference":{**ref,"mean":"70"}},201)
+assert revised_ref["revision"]==2
+for actor in (report_analyst,report_other):
+    listing=call(actor,ref_path+f"?subject_id={subject}")
+    assert listing["comparison_enabled"] is False
+    current=next(r for r in listing["references"] if r["reference_key"]==ref["reference_key"])
+    assert current["revision"]==2 and current["content"]["verification"]=="declared_unverified"
+    history=call(actor,ref_path+"/"+ref["reference_key"]+"/history")["references"]
+    assert [r["revision"] for r in history]==[2,1]
+    assert [r["content"]["mean"] for r in history]==["70","65"]
+call(report_owner,ref_path+"/"+ref["reference_key"]+"/history",expected=403)
+print("External reference validation, permissions, immutable revisions and non-equating passed",flush=True)
+
 rp="/api/teacher/reports/"
 body={"request":{"convocation_id":short_cid,"recipient":"etcp","purpose":"Contraste sintético de comprensión & expresión"},"actions":[{"need":"Lectura","action":"Refuerzo de comprensión","responsible":"Departamento","deadline":"2027-01-30","indicator":"Seguimiento","target":"80 %","review":"Revisión final"}]}
 call(anonymous,rp+"drafts",expected=401)
