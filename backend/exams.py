@@ -354,6 +354,56 @@ class WorkingDraft(BaseModel):
         if len(json.dumps(self.payload,ensure_ascii=False).encode("utf-8"))>512*1024:raise ValueError("Borrador demasiado grande")
         return self
 
+class ListeningUnitManifest(BaseModel):
+    model_config={"extra":"forbid"}
+    schema_version:Literal[1]
+    title:str=Field(min_length=1,max_length=160)
+    question_positions:list[int]=Field(min_length=1,max_length=100)
+    audio_positions:list[int]=Field(min_length=1,max_length=20)
+    mode:Literal["individual","collective"]
+    repetitions:int=Field(default=2,ge=1,le=5)
+    reading_seconds:int=Field(default=60,ge=0,le=300)
+    pause_seconds:int=Field(default=30,ge=0,le=300)
+    @model_validator(mode="after")
+    def positions(self):
+        for positions in (self.question_positions,self.audio_positions):
+            if any(p<0 for p in positions) or len(set(positions))!=len(positions):
+                raise ValueError("Posiciones de paquete no válidas")
+        return self
+
+class ListeningDraftImport(BaseModel):
+    model_config={"extra":"forbid"}
+    subject_id:int=Field(gt=0)
+    code:str=Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{2,39}$")
+    manifest:ListeningUnitManifest
+    question_version_ids:list[int]=Field(min_length=1,max_length=100)
+    media_ids:list[int]=Field(min_length=1,max_length=20)
+    @model_validator(mode="after")
+    def resolve(self):
+        for ids,positions in ((self.question_version_ids,self.manifest.question_positions),(self.media_ids,self.manifest.audio_positions)):
+            if any(i<=0 for i in ids) or len(set(ids))!=len(ids) or any(p>=len(ids) for p in positions):
+                raise ValueError("Referencias locales o posiciones incompatibles")
+        if not self.manifest.title.strip():raise ValueError("Título obligatorio")
+        return self
+
+@router.post("/exam-drafts/listening-package",status_code=201)
+def reconstruct_listening_draft(body:ListeningDraftImport,user=Depends(manager)):
+    """Resolve zero-based positions from imported packages using explicit local IDs."""
+    m=body.manifest
+    unit=UnitInput(title=m.title,question_version_ids=[body.question_version_ids[p] for p in m.question_positions],
+        listening=ListeningPolicy(mode=m.mode,repetitions=m.repetitions,reading_seconds=m.reading_seconds,
+            pause_seconds=m.pause_seconds,media_ids=[body.media_ids[p] for p in m.audio_positions]))
+    model=CompositeModel(subject_id=body.subject_id,code=body.code,title=m.title,units=[unit],evaluation=EvaluationPolicy(mode="training"))
+    with psycopg.connect() as conn:
+        if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():
+            raise HTTPException(422,"Materia no disponible")
+        compose_units(conn,model)
+        payload=model.model_dump(mode="json",exclude_none=True)
+        did=conn.execute("INSERT INTO exam_drafts(subject_id,owner_id,title,payload) VALUES (%s,%s,%s,%s) RETURNING id",
+            (body.subject_id,user["id"],m.title,Jsonb(payload))).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"listening_package_draft:{did}:teacher:{user['id']}",))
+    return {"id":did,"revision":1,"status":"draft"}
+
 @router.get("/exam-drafts")
 def list_working_drafts(response:Response,user=Depends(manager)):
     response.headers["Cache-Control"]="no-store"
