@@ -642,7 +642,10 @@ def report_pdf(draft):
 def export_report_pdf(did:int,response:Response,expected_revision:int,user=Depends(report_reader)):
     draft=report_draft_detail(did,response,user)
     if draft["revision"]!=expected_revision:raise HTTPException(409,"Revisión desactualizada. Actualice la lista de borradores.")
-    return Response(content=report_pdf(draft),media_type="application/pdf",headers={
+    document=report_pdf(draft)
+    with psycopg.connect() as conn:
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"report_draft_exported:pdf:{did}:revision:{expected_revision}:teacher:{user['id']}",))
+    return Response(content=document,media_type="application/pdf",headers={
         "Cache-Control":"no-store","X-Content-Type-Options":"nosniff",
         "Content-Disposition":f'attachment; filename="informe-{did}-r{draft["revision"]}-borrador.pdf"'})
 
@@ -686,7 +689,10 @@ def report_docx(draft):
 def export_report_docx(did:int,response:Response,expected_revision:int,user=Depends(report_reader)):
     draft=report_draft_detail(did,response,user)
     if draft["revision"]!=expected_revision:raise HTTPException(409,"Revisión desactualizada. Actualice la lista de borradores.")
-    return Response(content=report_docx(draft),media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",headers={
+    document=report_docx(draft)
+    with psycopg.connect() as conn:
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"report_draft_exported:docx:{did}:revision:{expected_revision}:teacher:{user['id']}",))
+    return Response(content=document,media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",headers={
         "Cache-Control":"no-store","X-Content-Type-Options":"nosniff",
         "Content-Disposition":f'attachment; filename="informe-{did}-r{draft["revision"]}-borrador.docx"'})
 
