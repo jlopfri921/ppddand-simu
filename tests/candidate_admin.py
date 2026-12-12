@@ -524,6 +524,48 @@ assert [h["revision"] for h in history]==[2,1]
 assert [h["content"]["mean"] for h in history]==["70","65"]
 assert all(h["content"]["verification"]=="declared_unverified" for h in history)
 print("Candidate institutional comparison passed")
+# Reports are private drafts; choosing a recipient does not share the document.
+reporter=client()
+rpw=secrets.token_urlsafe(24)
+rr=call(admin,"/api/admin/teachers","POST",{"idea_id":"exam_reporter","email":"exam_reporter@example.invalid","roles":["results"]},201)
+call(reporter,"/api/teacher/activate","POST",{"code":rr["activation_code"],"password":rpw})
+call(reporter,"/api/teacher/login","POST",{"idea_id":"exam_reporter","password":rpw})
+rp="/api/teacher/reports/"
+request={"convocation_id":kid,"recipient":"etcp","purpose":"Mejora de la comprension lectora"}
+call(anon,rp+"preview","POST",request,401)
+call(analyst,rp+"preview","POST",request,403)
+call(corrector,rp+"preview","POST",request,403)
+assert kid in {x["id"] for x in call(reporter,rp+"convocations")["convocations"]}
+for recipient in ("direction","etcp","faculty","department","other"):
+    detail={"recipient_detail":"Lengua"} if recipient in ("department","other") else {}
+    preview=call(reporter,rp+"preview","POST",{**request,"recipient":recipient,**detail})
+    assert preview["recipient"]==recipient and preview["status"]=="draft"
+    assert preview["reference_kind"]=="simulator" and preview["external_comparison_enabled"] is False
+    assert preview["statistics"]["mean_percent"]==50
+    assert "participants" not in preview["statistics"]
+for recipient in ("department","other"):
+    call(reporter,rp+"preview","POST",{**request,"recipient":recipient},422)
+preview=call(reporter,rp+"preview","POST",request)
+available=[i for i in preview["competencies"]["indicators"] if not i["suppressed"] and i["mean_percent"] is not None and i["eligible"] is not None]
+action={"evidence_index":0,"evidence_token":available[0]["evidence_token"],"need":"Comprension","action":"Refuerzo lector","responsible":"Departamento","deadline":"2027-01-30","indicator":"Seguimiento","target":"75 %","review":"Revision trimestral"}
+body={"request":request,"actions":[action]}
+call(reporter,rp+"drafts","POST",{**body,"actions":[{**action,"evidence_token":"0"*64}]},409)
+call(reporter,rp+"drafts","POST",{**body,"actions":[{**action,"evidence_index":99}]},422)
+saved=call(reporter,rp+"drafts","POST",body,201)
+assert saved["revision"]==1 and saved["content"]["actions"][0]["evidence"]["mean_percent"]==50
+dp=rp+"drafts/"+str(saved["id"])
+call(leader,dp,expected=404)
+assert saved["id"] not in {x["id"] for x in call(leader,rp+"drafts")["drafts"]}
+assert call(reporter,dp)["revision"]==1
+assert saved["id"] in {x["id"] for x in call(reporter,rp+"drafts")["drafts"]}
+updated=call(reporter,dp,"PUT",{**body,"expected_revision":1})
+assert updated["revision"]==2
+call(reporter,dp,"PUT",{**body,"expected_revision":1},409)
+suppressed=call(reporter,rp+"drafts","POST",{"request":{**request,"convocation_id":pcid},"actions":[]},201)
+assert suppressed["content"]["report"]["statistics"]["suppressed"]
+assert suppressed["content"]["report"]["statistics"]["mean_percent"] is None
+print("Candidate report drafts passed")
+
 
 
 
