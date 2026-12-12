@@ -71,8 +71,12 @@ jobs:
         run: |
           image=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["services"]["db"]["image"])' "$RUNNER_TEMP/compose-inventory.json")
           docker run --rm --entrypoint sh "$image" -ec '
-            dpkg-query -W libxml2
-            apt-cache rdepends --installed libxml2
+            if command -v dpkg-query >/dev/null; then
+              dpkg-query -W libxml2
+              apt-cache rdepends --installed libxml2
+            else
+              apk info -v
+            fi
             ldd "$(command -v postgres)"
             echo "=== Executable inventory ==="
             find /usr/local/bin /usr/lib/postgresql -type f -executable
