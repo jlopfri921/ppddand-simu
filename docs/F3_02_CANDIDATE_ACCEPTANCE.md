@@ -21,8 +21,8 @@ PR #1 borrador, feature/initial-architecture. Secret review #74 y Resource distr
 | 05 | Alumnado | acceso, navegación, temporizador, guardado, entrega y aislamiento | Superada por API en #6–7 |
 | 06 | Corrección | resultados esperados, manual, automática y asistencia IA supervisada | Automática #8, manual #9, ponderación #19, IA determinista #18 y Chromium #1363 superadas; Ollama real pendiente |
 | 07 | Análisis e informes | agregación, privacidad, destinatario y exportaciones disponibles | Aceptación funcional interna: análisis #20–22, informes #23 y exportaciones #24 superados; revisión visual documental pendiente |
-| 08 | Usabilidad | capturas, teclado, contraste, tamaños de pantalla y errores | CI #1381 superada, Chromium #1388 superado; recuperación #1390 en ejecución; revisión visual y lectores de pantalla pendientes |
-| 09 | Persistencia y rendimiento | reinicio, copia/restauración, actualización y carga medida | Pendiente |
+| 08 | Usabilidad | capturas, teclado, contraste, tamaños de pantalla y errores | CI #1381 superada, Chromium #1388 superado; recuperación #1390 superada; revisión visual y lectores de pantalla pendientes |
+| 09 | Persistencia y rendimiento | reinicio, copia/restauración, actualización y carga medida | Reinicios #28, restauración #29, HTTPS recuperado #30, lectura concurrente #31 superados; aulas #32 en ejecución; actualización final pendiente |
 | 10 | Documentación | instalación reproducible, operación y recuperación | Pendiente |
 | 11 | Aceptación de candidata | CI y auditorías del SHA exacto, incidencias y decisión | Pendiente |
 | 12 | Preparación 1.0.0 | versión, notas, licencia y autorización de publicación | Pendiente |
@@ -71,3 +71,31 @@ Pendiente al registrar: [candidata #24](https://github.com/jlopfri921/ppddand-si
 - [CI #1390](https://github.com/jlopfri921/ppddand-simu/actions/runs/49030432440), SHA 3e9871d407e130926256940acb1eb926211b29b2: recuperación de guardado tras HTTP 503 en ambas plantillas, pendiente de resultado observado.
 
 No declarar conformidad WCAG completa ni recuperación de borradores no guardados tras cierre del navegador. La revisión manual de lectores de pantalla y escritorios institucionales sigue abierta. No bloquear las pruebas de persistencia y rendimiento independientes. Repetir los controles pertinentes en la candidata definitiva.
+
+
+## F3.02.09 — Evidencias de estabilidad y carga
+
+| Ejecución | SHA | Resultado observado |
+|---|---|---|
+| [Candidata #28](https://github.com/jlopfri921/ppddand-simu/actions/runs/49030653112) | 044ab4522e8cb2004af352270a8d2064dc700eb3 | Reinicios backend, frontend y db, 21 comparaciones API y controles de acceso |
+| [Candidata #29](https://github.com/jlopfri921/ppddand-simu/actions/runs/49030798161) | 0399c9fa060d607ec082c06c27a7ee9fcd804680 | pg_dump/pg_restore y huellas de todas las tablas públicas, esquema 0053 |
+| [Candidata #30](https://github.com/jlopfri921/ppddand-simu/actions/runs/49030929049) | 79976e85fbd627808723052408d9620794e80828 | Backend conectado realmente a base restaurada, HTTPS, resultados y exportaciones |
+| [Candidata #31](https://github.com/jlopfri921/ppddand-simu/actions/runs/49031027146) | c255049b3141a29145bf8eaa624c73b88becc5c5 | 200 lecturas HTTPS sin errores, 10/30/60 clientes concurrentes |
+| [CI #1390](https://github.com/jlopfri921/ppddand-simu/actions/runs/49030432440) | 3e9871d407e130926256940acb1eb926211b29b2 | CI completa superada; recuperación de respuesta tras HTTP 503 en ambas plantillas |
+
+### Métricas observadas de candidata #31 (ms)
+
+| Clientes | Endpoint | P50 | P95 | Máximo |
+|---|---|---:|---:|---:|
+| 10 | health | 72.9 | 82.2 | 82.2 |
+| 10 | subjects | 68.0 | 79.3 | 79.3 |
+| 30 | health | 165.6 | 217.9 | 218.9 |
+| 30 | subjects | 182.5 | 219.8 | 220.9 |
+| 60 | health | 367.6 | 452.0 | 453.9 |
+| 60 | subjects | 360.0 | 438.1 | 443.0 |
+
+Carga sintética breve, no capacidad garantizada de producción. [Candidata #32](https://github.com/jlopfri921/ppddand-simu/actions/runs/49031139072), SHA 782856daa3838d2b7453099dc311c56880c4976e, sigue en ejecución al registrar: 60 alumnos, dos grupos, hasta 30 trabajadores concurrentes de realización. No cerrar bloque 09 hasta verificar ese resultado y repetir actualización de esquema en la candidata definitiva. Recuperación física en otro servidor, recursos externos y RTO/RPO institucionales no acreditados.
+
+### Endurecimiento pendiente antes de fijar candidata
+
+La restricción SQL ai_proposal_review_consistency de 0053 permite UNKNOWN cuando result_revision es NULL en estado accepted/modified. Añadir migración posterior que exija explícitamente result_revision IS NOT NULL y probar rechazo de escritura inconsistente; preservar historial de migraciones. Actualizar expectativas de esquema de workflows y pruebas conjuntamente. No declarar resuelto hasta comprobar migración y regresión.
