@@ -942,6 +942,78 @@ call(corrector,"/api/teacher/ai/configuration",expected=403)
 assert call(teacher,"/api/teacher/ai/configuration")["enabled"] is False
 call(teacher,"/api/teacher/ai/connection",expected=503)
 call(anonymous,"/api/teacher/ai/batches",expected=401)
+# VI01–VI15: six-part series, stable roster and advisory-only rest.
+subject_codes=dict(line.split("|") for line in ci_sql("SELECT code,id FROM subjects WHERE code IN ('LEN','MAT','ENG')").splitlines())
+series_parts=[]
+for day,code in enumerate(("LEN","MAT","ENG"),1):
+    sub=int(subject_codes[code])
+    rubric=call(teacher,"/api/teacher/rubrics","POST",{**open_rubric,"title":f"Rúbrica serie {code}","subject_id":sub},201)
+    for part in (1,2):
+        model=call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"subject_id":sub,"rubric_version_id":rubric["version_id"],"code":f"CI-SERIES-{code}-{part}","title":f"Serie CI {code} parte {part}"},201)
+        series_parts.append({"day_number":day,"part_number":part,"exam_version_id":model["version_id"],"groups":[{"group_id":group,"scheduled_at":f"2027-01-{14+day:02d}T09:{(part-1)*15:02d}:00+01:00"}]})
+series_path="/api/teacher/campaigns/diagnostic-series"
+series_body={"title":"Serie integral CI","minimum_break_minutes":15,"parts":series_parts}
+call(anonymous,series_path,"POST",series_body,401)
+call(teacher,series_path,"POST",{**series_body,"parts":series_parts[:5]},422)
+call(teacher,series_path,"POST",{**series_body,"parts":[*series_parts[:5],{**series_parts[5],"exam_version_id":series_parts[0]["exam_version_id"]}]},422)
+series=call(teacher,series_path,"POST",series_body,201)
+sid=series["id"]
+assert len(series["parts"])==6
+spath=series_path+"/"+str(sid)
+assert any(x["id"]==sid for x in call(teacher,series_path)["series"])
+call(reviewer,spath,expected=404)
+roster_path=spath+f"/groups/{group}/roster"
+req=urllib.request.Request(base+roster_path,data=b'{"count":3}',method="PUT",headers={"Content-Type":"application/json"})
+assert call(teacher,roster_path,"PUT",{"count":3})["created"]
+assert not call(teacher,roster_path,"PUT",{"count":3})["created"]
+call(teacher,roster_path,"PUT",{"count":2},409)
+matrix=call(teacher,roster_path)
+assert len(matrix["attendance"])==18 and len(matrix["parts"])==6
+assert all(x["attendance"]=="not_prepared" for x in matrix["attendance"])
+fixtures=[]
+for part in series["parts"]:
+    mid=part["convocation_ids"][0]
+    path=f"/api/teacher/convocations/{mid}"
+    call(teacher,path+"/applicators","PUT",{"teacher_ids":[app["id"]]})
+    request=urllib.request.Request(base+path+"/credentials",data=b'{"count":3}',method="POST",headers={"Content-Type":"application/json"})
+    with teacher.open(request,timeout=30) as result:
+        keys=re.findall(r"Clave: ([A-Za-z0-9_-]+)","\n".join(page.extract_text() for page in PdfReader(BytesIO(result.read())).pages))
+    assert len(keys)==3
+    fixtures.append((mid,path,keys))
+assert len({k for _,_,keys in fixtures for k in keys})==18
+assert ci_sql(f"SELECT count(*) FROM (SELECT p.roster_pseudonym FROM participants p JOIN convocations c ON c.id=p.convocation_id JOIN evaluation_campaigns e ON e.id=c.campaign_id WHERE e.series_id={sid} GROUP BY p.roster_pseudonym HAVING count(*)=6) x")=="3"
+call(teacher,fixtures[0][1]+"/timing","PUT",{"positions":[1],"custom_minutes":90})
+def series_login(index,pos):
+    mid,_,keys=fixtures[index]
+    return {"convocation":f"SIM-{mid}","username":f"SIM{mid}-{pos:02d}","password":keys[pos-1]}
+p1,p2=client(),client()
+call(applicator,fixtures[0][1]+"/open","POST",{})
+call(applicator,fixtures[1][1]+"/open","POST",{})
+call(p1,"/api/student/login","POST",series_login(0,1))
+call(p2,"/api/student/login","POST",series_login(1,1),409)
+call(applicator,fixtures[0][1]+"/participants/2/attendance","PUT",{"absent":True})
+assert call(applicator,fixtures[0][1]+"/supervision")["participants"][0]["assigned_seconds"]==5400
+question=call(p1,"/api/student/exam")["questions"][0]["id"]
+call(p1,"/api/student/answers/"+question,"PUT",{"text":"Primera parte CI"})
+call(p1,"/api/student/submit","POST",{})
+# A 15-minute reference must never impose a login delay.
+before=call(applicator,fixtures[1][1]+"/supervision")
+assert next(r for r in before["rest_status"] if r["position"]==1)["state"]=="resting"
+call(p2,"/api/student/login","POST",series_login(1,1))
+after=call(applicator,fixtures[1][1]+"/supervision")
+rest=next(r for r in after["rest_status"] if r["position"]==1)
+assert rest["second_started_at"] and rest["elapsed_seconds"]<900
+assert call(p2,"/api/student/exam")["answers"]=={}
+call(p2,"/api/student/submit","POST",{})
+call(applicator,fixtures[0][1]+"/close","POST",{})
+call(applicator,fixtures[1][1]+"/close","POST",{})
+for _,path,_ in fixtures[2:]:
+    call(applicator,path+"/open","POST",{})
+    call(applicator,path+"/close","POST",{})
+matrix=call(teacher,roster_path)
+assert next(r for r in matrix["attendance"] if r["position"]==2 and r["convocation_id"]==fixtures[0][0])["attendance"]=="absent"
+assert all(p["status"]=="closed" for p in matrix["parts"])
+print("Diagnostic series integration passed",flush=True)
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)
