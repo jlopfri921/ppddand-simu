@@ -20,8 +20,8 @@ PR #1 borrador, feature/initial-architecture. Secret review #74 y Resource distr
 | 04 | Preparación de prueba | preguntas, rúbricas, competencia, publicación y plantilla elegida | Superada en alcance de convocatoria y apertura #4; autoría escrita en revisión |
 | 05 | Alumnado | acceso, navegación, temporizador, guardado, entrega y aislamiento | Superada por API en #6–7 |
 | 06 | Corrección | resultados esperados, manual, automática y asistencia IA supervisada | Automática #8, manual #9, ponderación #19, IA determinista #18 y Chromium #1363 superadas; Ollama real pendiente |
-| 07 | Análisis e informes | agregación, privacidad, destinatario y exportaciones disponibles | Análisis #20–22 e informes #23 superados; exportaciones #24 en ejecución |
-| 08 | Usabilidad | capturas, teclado, contraste, tamaños de pantalla y errores | Pendiente |
+| 07 | Análisis e informes | agregación, privacidad, destinatario y exportaciones disponibles | Aceptación funcional interna: análisis #20–22, informes #23 y exportaciones #24 superados; revisión visual documental pendiente |
+| 08 | Usabilidad | capturas, teclado, contraste, tamaños de pantalla y errores | CI #1381 superada, Chromium #1388 superado; recuperación #1390 en ejecución; revisión visual y lectores de pantalla pendientes |
 | 09 | Persistencia y rendimiento | reinicio, copia/restauración, actualización y carga medida | Pendiente |
 | 10 | Documentación | instalación reproducible, operación y recuperación | Pendiente |
 | 11 | Aceptación de candidata | CI y auditorías del SHA exacto, incidencias y decisión | Pendiente |
@@ -60,3 +60,14 @@ La brecha descrita anteriormente es histórica: se ha implementado asistencia de
 | [Candidata #23](https://github.com/jlopfri921/ppddand-simu/actions/runs/49029647520) | 2e47ec7669ac7271568bdb57adb76f928ea16153 | Borradores, evidencias, destinatarios y titularidad |
 
 Pendiente al registrar: [candidata #24](https://github.com/jlopfri921/ppddand-simu/actions/runs/49029765243), SHA c2fd116b049a14df84c525eba8247ae94b5bb473, exportaciones PDF y DOCX. La revisión estructural de documentos no equivale a revisión visual. No cerrar aún bloques 06 y 07 completos. Repetir pruebas en el SHA definitivo. Mantener Ollama real y revisión institucional de privacidad como pendientes explícitos; continuar usabilidad de forma independiente.
+
+
+## F3.02.07–08 — Exportaciones y usabilidad
+
+- [Candidata #24](https://github.com/jlopfri921/ppddand-simu/actions/runs/49029765243), SHA c2fd116b049a14df84c525eba8247ae94b5bb473: exportaciones reales PDF/DOCX por HTTPS, permisos, revisiones, supresión estadística, contenido de veinte actuaciones, estructura OOXML y paginación PDF superadas. Bloque 07 aceptado funcionalmente en su alcance interno. Pendiente revisión visual de documentos en aplicaciones de escritorio.
+- [CI #1381](https://github.com/jlopfri921/ppddand-simu/actions/runs/49030039083), SHA ee03f2eff3c80792796edaa5ab4fad7e147ee47e: ejecución completa superada; navegación e identidad sintética, tema persistente y recuperación de respuestas públicas malformadas.
+- [Candidata #27](https://github.com/jlopfri921/ppddand-simu/actions/runs/49030238867), SHA 26583e827bae28fdb0132fb400bfb4a628f20e79: instalación y flujo funcional con cambios de accesibilidad superados.
+- [CI #1388](https://github.com/jlopfri921/ppddand-simu/actions/runs/49030327294), SHA cda808f713da160a467d7e8c6628d7abb9d3736c: etapas Chromium superadas; contraste de muestras de pantalla inicial, enlace de salto y foco, anchuras 320/390/768/1366/1920. CI completa aún en ejecución al registrar.
+- [CI #1390](https://github.com/jlopfri921/ppddand-simu/actions/runs/49030432440), SHA 3e9871d407e130926256940acb1eb926211b29b2: recuperación de guardado tras HTTP 503 en ambas plantillas, pendiente de resultado observado.
+
+No declarar conformidad WCAG completa ni recuperación de borradores no guardados tras cierre del navegador. La revisión manual de lectores de pantalla y escritorios institucionales sigue abierta. No bloquear las pruebas de persistencia y rendimiento independientes. Repetir los controles pertinentes en la candidata definitiva.
