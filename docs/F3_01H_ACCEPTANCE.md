@@ -1,6 +1,6 @@
 # F3.01h — Aceptación técnica general de arquitectura
 
-Fecha: 2026-12-12. Estado: abierta; consolidación inicial completada. PR #1, rama feature/initial-architecture.
+Fecha: 2026-12-12. Estado: aceptación técnica interna de arquitectura completada; aceptación de candidata final pendiente. PR #1, rama feature/initial-architecture.
 
 ## Base técnica verificada
 
@@ -22,7 +22,7 @@ Evidencia posterior complementaria: [Dependency inventory #6](https://github.com
 | 04 Persistencia y migraciones | Aceptada técnicamente en las bases verificadas |
 | 05 Seguridad y autorización | Aceptada técnicamente en la base #1287 |
 | 06 Infraestructura | Aceptada técnicamente en las bases verificadas |
-| 07 Aceptación técnica integral | Pendiente |
+| 07 Aceptación técnica integral | Completada para las bases verificadas; candidata final pendiente |
 
 Consultar F3_01G_ACCEPTANCE.md, BASE_IMAGES.md, DISTRIBUTION_CHECKLIST.md y RESOURCE_RIGHTS.md. La evidencia de varios commits no constituye aceptación de una candidata única. Repetir pruebas relevantes en la candidata final y registrar resultados. No certificar instalación real en centro, inferencia real de Ollama ni ausencia absoluta de vulnerabilidades. F3.01e permanece abierta; la licencia propia, avisos completos y obligaciones de distribución no quedan resueltos por la aceptación técnica interna. No fusionar ni publicar mediante este registro.
 
@@ -49,3 +49,9 @@ CI #1287, job 150793845576: matriz docente con 768 comprobaciones sobre 64 combi
 [Network policy #9](https://github.com/jlopfri921/ppddand-simu/actions/runs/49017258881), job 150770203553: 8/8 etapas positivas, topología Compose e instalación limpia, UID efectivo del backend, capacidades y NoNewPrivs verificados. [Base image lock #22](https://github.com/jlopfri921/ppddand-simu/actions/runs/49017258828), job 150770203208: 6/6 etapas positivas, resolución de manifiestos fijados. [Configuration review #5](https://github.com/jlopfri921/ppddand-simu/actions/runs/49024355528), job 150793251383: 7/7 etapas positivas, configuración base y perfiles opcionales, secretos y archivos privados. CI #1287 superó HTTPS y montaje privado persistente. Las ejecuciones especializadas pertenecen a distintas bases: no equivalen a una candidata única.
 
 [Secret review #72](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025770236) y [Resource distribution review #25](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025770231) superadas para cc39290; CI #1309 en ejecución al registrar este apartado. Aceptación técnica interna de infraestructura: no certifica exposición a Internet, instalación real en centro, reproducibilidad binaria, ausencia absoluta de vulnerabilidades, cumplimiento jurídico ni inferencia real con Ollama. Repetir auditorías pertinentes en candidata final. No publicar imágenes ni fusionar main mediante este registro.
+
+## F3.01h.07 — Cierre interno de arquitectura
+
+[CI #1293](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025054214) superada para d0378928d9fbe08519ee86145fec6fc190176908, mismo commit que Dependency inventory #6 y auditorías de secretos #64 y recursos #9 positivas. Consolida una regresión posterior a la incorporación de controles de distribución. Para 0c4f50f se confirmaron [Secret review #73](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025913689) y [Resource distribution review #27](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025913665); CI #1311 pendiente al registrar el cierre.
+
+Se cierran 7/7 bloques de revisión técnica de arquitectura sobre las bases verificadas, no sobre una única candidata final. F3.01e sigue abierta y F3.01 alcanza 7/8 bloques de seguimiento. Se puede comenzar F3.02 (preparación de candidata interna): fijar commit, repetir CI y auditorías especializadas, comprobar instalación limpia, actualización, recuperación, simulacro completo con datos sintéticos, usabilidad y accesibilidad, y documentar requisitos del centro y límites de IA. Mantener la publicación bloqueada hasta autorización expresa y cumplimiento de las condiciones de distribución. No declarar 1.0.0 estable ni fusionar main mediante este cierre.
