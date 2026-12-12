@@ -39,5 +39,18 @@ router_modules = {n.module for n in app_tree.body if isinstance(n,ast.ImportFrom
 registered = [n for n in ast.walk(app_tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute) and n.func.attr=="include_router"]
 assert len(registered)==len(router_modules), "Router registration count mismatch"
 assert router_modules <= set(modules)
-print(json.dumps({"modules":inventory,"router_modules":sorted(router_modules)},indent=2))
+# Report cycles conservatively: imports inside functions and conditional
+# branches count as edges, so a cycle is a review signal, not proof of failure.
+cycles=set()
+def visit(node, path):
+    for target in graph[node]:
+        if target in path:
+            cycle=path[path.index(target):]
+            rotations=[tuple(cycle[i:]+cycle[:i]) for i in range(len(cycle))]
+            cycles.add(min(rotations))
+        else:
+            visit(target,path+[target])
+for module in sorted(graph):
+    visit(module,[module])
+print(json.dumps({"modules":inventory,"router_modules":sorted(router_modules),"local_import_cycles":[list(c)+[c[0]] for c in sorted(cycles)]},indent=2))
 print(f"Backend architecture inventory: {len(modules)} modules, {len(registered)} router registrations")
