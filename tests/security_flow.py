@@ -1818,10 +1818,10 @@ def report_actor(name,role):
     secret=secrets.token_urlsafe(24)
     call(actor,"/api/teacher/activate","POST",{"code":account["activation_code"],"password":secret})
     call(actor,"/api/teacher/login","POST",{"idea_id":name,"password":secret})
-    return actor,account["id"]
-report_owner,report_owner_id=report_actor("ci_report_owner","results")
-report_other,_=report_actor("ci_report_other","leadership")
-report_analyst,_=report_actor("ci_report_analyst","analysis")
+    return actor,account["id"],secret
+report_owner,report_owner_id,report_owner_secret=report_actor("ci_report_owner","results")
+report_other,report_other_id,report_other_secret=report_actor("ci_report_other","leadership")
+report_analyst,report_analyst_id,report_analyst_secret=report_actor("ci_report_analyst","analysis")
 # Institutional roles are separate from individual correction and draft ownership.
 analysis_path="/api/teacher/analysis/"
 for route in ("convocations",f"convocations/{short_cid}",f"convocations/{short_cid}/competencies",f"comparison?exam_version_id={short_exam_vid}","references","references/subjects"):
@@ -1902,6 +1902,30 @@ for fmt in ("pdf","docx"):
     for n in range(1,21):
         assert f"FIN-ACTUACION-{n:02d}" in text,(fmt,n)
 print("Multi-page report and maximum action count checks passed",flush=True)
+# Revocation invalidates every active session; re-login alone cannot restore removed privileges.
+second_report_session=client()
+call(second_report_session,"/api/teacher/login","POST",{"idea_id":"ci_report_owner","password":report_owner_secret})
+assert call(second_report_session,dp)["revision"]==3
+call(admin,f"/api/admin/teachers/{report_owner_id}/permissions","PUT",{"enabled":True,"roles":["analysis"]})
+for actor in (report_owner,second_report_session):
+    call(actor,"/api/teacher/me",expected=401)
+    for route in (rp+"drafts",dp,dp+"/pdf?expected_revision=3",dp+"/docx?expected_revision=3"):
+        call(actor,route,expected=401)
+call(report_owner,"/api/teacher/login","POST",{"idea_id":"ci_report_owner","password":report_owner_secret})
+call(report_owner,analysis_path+"convocations")
+for route in (rp+"drafts",dp,dp+"/pdf?expected_revision=3",dp+"/docx?expected_revision=3"):
+    call(report_owner,route,expected=403)
+call(report_owner,dp,"PUT",{**body,"expected_revision":3},403)
+call(report_owner,dp,"DELETE",expected=403)
+call(admin,f"/api/admin/teachers/{report_owner_id}/permissions","PUT",{"enabled":True,"roles":["results"]})
+call(report_owner,"/api/teacher/me",expected=401)
+call(report_owner,"/api/teacher/login","POST",{"idea_id":"ci_report_owner","password":report_owner_secret})
+assert call(report_owner,dp)["revision"]==3
+call(admin,f"/api/admin/teachers/{report_other_id}/permissions","PUT",{"enabled":False,"roles":["leadership"]})
+call(report_other,analysis_path+"convocations",expected=401)
+call(report_other,rp+"drafts",expected=401)
+call(report_other,"/api/teacher/login","POST",{"idea_id":"ci_report_other","password":report_other_secret},401)
+print("Report role revocation, multiple sessions and disabled leadership checks passed",flush=True)
 call(report_owner,dp,"DELETE")
 call(report_owner,dp,expected=404)
 print("Authenticated report export, ownership, revision and suppression checks passed",flush=True)
