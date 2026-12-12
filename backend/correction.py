@@ -181,16 +181,20 @@ def results(cid:int,response:Response,user=Depends(reader)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect() as conn:
         row=access(conn,cid,user)
-        if row[1]!="closed":raise HTTPException(409,"Convocatoria no cerrada")
-        content=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone() if row[2] else None
-        units=content[0].get("units",[]) if content else []
-        weighted=bool(units) and all("weight" in u for u in units)
-        result_scale=content[0].get("result_scale") if content else None
-        corrected=bool(conn.execute("SELECT 1 FROM correction_runs WHERE convocation_id=%s",(cid,)).fetchone())
-        participants=conn.execute("SELECT position,submitted_at IS NOT NULL,finish_reason FROM participants WHERE convocation_id=%s ORDER BY position",(cid,)).fetchall()
-        items=conn.execute("SELECT position,question_id,status,score,max_score,manual_levels FROM correction_items WHERE convocation_id=%s ORDER BY position,question_id",(cid,)).fetchall()
-        grouped_items=conn.execute("SELECT position,group_id,status,score,max_score,manual_levels FROM grouped_correction_items WHERE convocation_id=%s ORDER BY position,group_id",(cid,)).fetchall()
-        assigned=[r[0] for r in conn.execute("SELECT teacher_id FROM convocation_correctors WHERE convocation_id=%s ORDER BY teacher_id",(cid,)).fetchall()]
+        return correction_snapshot(conn,cid,row)
+
+
+def correction_snapshot(conn,cid,row):
+    if row[1]!="closed":raise HTTPException(409,"Convocatoria no cerrada")
+    content=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone() if row[2] else None
+    units=content[0].get("units",[]) if content else []
+    weighted=bool(units) and all("weight" in u for u in units)
+    result_scale=content[0].get("result_scale") if content else None
+    corrected=bool(conn.execute("SELECT 1 FROM correction_runs WHERE convocation_id=%s",(cid,)).fetchone())
+    participants=conn.execute("SELECT position,submitted_at IS NOT NULL,finish_reason FROM participants WHERE convocation_id=%s ORDER BY position",(cid,)).fetchall()
+    items=conn.execute("SELECT position,question_id,status,score,max_score,manual_levels FROM correction_items WHERE convocation_id=%s ORDER BY position,question_id",(cid,)).fetchall()
+    grouped_items=conn.execute("SELECT position,group_id,status,score,max_score,manual_levels FROM grouped_correction_items WHERE convocation_id=%s ORDER BY position,group_id",(cid,)).fetchall()
+    assigned=[r[0] for r in conn.execute("SELECT teacher_id FROM convocation_correctors WHERE convocation_id=%s ORDER BY teacher_id",(cid,)).fetchall()]
     groups={g["id"]:g for u in units for g in u.get("grouped_rubrics",[])}
     competency_group_ids={gid for gid,g in groups.items() if g.get("competency_only")}
     member_ids={qid for g in groups.values() for qid in g["question_ids"]}
@@ -240,6 +244,44 @@ def results(cid:int,response:Response,user=Depends(reader)):
         normalized=(ratio*Decimal(result_scale)).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP) if result_scale is not None and ratio is not None else None
         rows.append({"normalized_score":float(normalized) if normalized is not None else None,"unit_results":unit_results,"weighted_score":float(weighted_score) if weighted_score is not None else None,"position":p,"submitted":submitted,"finish_reason":reason,"items":records,"grouped_items":grouped,"competency_results":competency_results,"evaluation_complete":evaluation_complete,"global_score_blocked":bool(competency_group_ids),"score":float(raw_score) if complete else None,"max_score":float(raw_max) if all_records and not competency_group_ids else None})
     return {"result_scale":result_scale,"weighted":weighted,"corrected":corrected,"corrector_ids":assigned,"participants":rows}
+
+# Institutional statistics expose aggregates only; never the individual correction rows.
+analyst=require_roles("analysis","leadership")
+MIN_AGGREGATE_SIZE=5
+
+def aggregate_snapshot(snapshot):
+    rows=snapshot["participants"]
+    submitted=[r for r in rows if r["submitted"]]
+    complete=[r for r in submitted if r["evaluation_complete"]]
+    ratios=[]
+    for r in complete:
+        if r["global_score_blocked"]:continue
+        if snapshot["weighted"]:
+            if r["weighted_score"] is not None:ratios.append(Decimal(str(r["weighted_score"])))
+        elif r["score"] is not None and r["max_score"] and r["max_score"]>0:
+            ratios.append(Decimal(str(r["score"]))*100/Decimal(str(r["max_score"])))
+    # Suppress the whole breakdown when a nonempty complementary cell is too small.
+    cells=[len(rows)-len(submitted),len(submitted)-len(complete),len(complete)-len(ratios),len(ratios)]
+    suppressed=len(rows)<MIN_AGGREGATE_SIZE or any(0<n<MIN_AGGREGATE_SIZE for n in cells)
+    return {"suppressed":suppressed,"minimum_cell_size":MIN_AGGREGATE_SIZE,
+        "registered":None if suppressed else len(rows),
+        "submitted":None if suppressed else len(submitted),
+        "evaluation_complete":None if suppressed else len(complete),
+        "global_score_eligible":None if suppressed else len(ratios),
+        "mean_percent":None if suppressed or not ratios else float((sum(ratios)/len(ratios)).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)),
+        "corrected":snapshot["corrected"],"weighted":snapshot["weighted"],
+        "result_scale":snapshot["result_scale"],"reference_kind":"simulator"}
+
+@router.get("/analysis/convocations/{cid}")
+def analysis_convocation(cid:int,response:Response,user=Depends(analyst)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        with conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            row=conn.execute("SELECT id,status,exam_version_id FROM convocations WHERE id=%s AND status='closed'",(cid,)).fetchone()
+            if not row:raise HTTPException(404,"Convocatoria cerrada no disponible")
+            return aggregate_snapshot(correction_snapshot(conn,cid,row))
+
 
 
 from psycopg.types.json import Jsonb
