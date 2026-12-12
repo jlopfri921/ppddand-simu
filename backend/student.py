@@ -13,14 +13,14 @@ router=APIRouter(prefix="/api/student")
 COOKIE="ppdd_student"
 class Login(BaseModel):
     convocation:str=Field(pattern=r"^SIM-[1-9][0-9]{0,8}$")
-    username:str=Field(pattern=r"^SIM[1-9][0-9]{0,8}-[0-9]{2}$")
+    username:str=Field(pattern=r"^SIM[1-9][0-9]{0,8}-[0-9]{2,10}$")
     password:str=Field(min_length=16,max_length=64)
 
 @router.post("/login")
 def login(body:Login,response:Response):
     cid=int(body.convocation[4:])
     pos=int(body.username.rsplit("-",1)[1])
-    if body.username!=f"SIM{cid}-{pos:02d}" or not 1<=pos<=33:
+    if body.username!=f"SIM{cid}-{pos:02d}" or not 1<=pos<=2147483647:
         raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
     token=secrets.token_urlsafe(32)
     with psycopg.connect() as conn:
