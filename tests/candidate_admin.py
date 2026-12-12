@@ -209,6 +209,29 @@ assert call(applicator,path+"/supervision")["status"]=="closed"
 call(student,"/api/student/exam",expected=401)
 call(second,"/api/student/exam",expected=401)
 print("Candidate closing and interruption passed")
+# Independent corrector, with explicit assignment and idempotent scoring.
+corrector=client()
+cor_pw=secrets.token_urlsafe(24)
+cor=call(admin,"/api/admin/teachers","POST",{"idea_id":"exam_corrector","email":"exam_corrector@example.invalid","roles":["corrector"]},201)
+call(corrector,"/api/teacher/activate","POST",{"code":cor["activation_code"],"password":cor_pw})
+call(corrector,"/api/teacher/login","POST",{"idea_id":"exam_corrector","password":cor_pw})
+call(corrector,path+"/correction",expected=404)
+call(manager,path+"/correctors","PUT",{"teacher_ids":[cor["id"]]})
+assert call(manager,path+"/correctors")["teacher_ids"]==[cor["id"]]
+call(applicator,path+"/correction",expected=403)
+call(anon,path+"/correction",expected=401)
+call(corrector,path+"/correction/run","POST",{})
+result=call(corrector,path+"/correction")
+assert result["corrected"]
+assert result["participants"][0]["score"]==1
+assert result["participants"][1]["score"]==0
+assert result["participants"][2]["score"] is None
+assert {i["status"] for i in result["participants"][0]["items"]}=={"correct","omitted"}
+assert {i["status"] for i in result["participants"][1]["items"]}=={"incorrect","omitted"}
+assert all(p["score"] is None for p in result["participants"][2:])
+assert call(corrector,path+"/correction/run","POST",{})["already_exists"]
+print("Candidate automatic correction passed")
+
 
 
 
