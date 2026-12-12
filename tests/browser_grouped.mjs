@@ -492,6 +492,7 @@ try {
  await institutional.route("**/api/**",async route=>{
   const url=new URL(route.request().url()),path=url.pathname,method=route.request().method();
   const reply=(json,status=200)=>route.fulfill({json,status});
+  if(path==="/api/health")return reply({database:"postgresql"});
   if(path==="/api/spaces")return reply({spaces:[{id:"analysis",name:"Análisis",description:"Docente"}]});
   if(path==="/api/teacher/me")return reply({id:9,idea_id:"ci_leadership",roles:["leadership"]});
   if(path.startsWith("/api/teacher/spaces/"))return reply({available:true});
@@ -567,6 +568,7 @@ try {
  await staffAdmin.route("**/api/**",async route=>{
   const path=new URL(route.request().url()).pathname,method=route.request().method();
   const reply=(json,status=200)=>route.fulfill({json,status});
+  if(path==="/api/health")return reply({database:"postgresql"});
   if(path==="/api/spaces")return reply({spaces:[{id:"admin",name:"Administración",description:"CI"}]});
   if(path==="/api/admin/status")return reply({configured:true});
   if(path==="/api/admin/institution")return reply({institution:{name:"Centro CI",code:"",locality:"",province:"",contact_email:"",ordinary_capacity:30,administrative_capacity:33},years:[],subjects:[],groups:[]});
@@ -607,7 +609,8 @@ try {
   await staffPage.route("**/api/**",async route=>{
    const url=new URL(route.request().url()),path=url.pathname;
    let data={};
-   if(path==="/api/spaces")data={spaces:[{id:"applicator",name:"Profesorado",description:"CI"}]};
+   if(path==="/api/health")data={database:"postgresql"};
+   else if(path==="/api/spaces")data={spaces:[{id:"applicator",name:"Profesorado",description:"CI"}]};
    if(path==="/api/teacher/me")data={id:501,idea_id:"ci_staff",roles:roleSet};
    if(path.startsWith("/api/teacher/spaces/"))data={available:true};
    if(path==="/api/teacher/convocations"){
