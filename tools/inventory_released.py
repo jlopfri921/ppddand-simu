@@ -53,7 +53,32 @@ def inventory(source, store=None):
                             row["status"]="quarantined"
                             row["reason"]="nesting_limit"
                         else:
-                            scan(io.BytesIO(data),parent+"!/"+name,depth+1)
+                            nested=parent+"!/"+name
+                            # Recover only when the central directory cannot be opened.
+                            # Do not retry a partially traversed archive or bypass global limits.
+                            try:
+                                with zipfile.ZipFile(io.BytesIO(data)):pass
+                            except zipfile.BadZipFile:
+                                from recover_released_zip import recover
+                                recovered,issues=recover(data,max_total=remaining,max_entries=MAX_ENTRIES-seen)
+                                row["status"]="quarantined"
+                                row["reason"]="damaged_central_directory"
+                                row["recovery_issues"]=issues
+                                row["recovered_count"]=0
+                                for item in recovered:
+                                    seen+=1
+                                    blob=item.pop("data")
+                                    remaining-=len(blob)
+                                    entry={**item,"archive":nested,"status":"inventoried","recovery":"local_header_crc_verified"}
+                                    entries.append(entry)
+                                    if PurePosixPath(item["path"].replace(chr(92),"/")).suffix.lower()==".zip":
+                                        entry["status"]="quarantined"
+                                        entry["reason"]="recovered_nested_zip_requires_review"
+                                    elif store is not None:
+                                        entry["object_id"]=store(blob,item["sha256"])
+                                    if entry["status"]=="inventoried":row["recovered_count"]+=1
+                            else:
+                                scan(io.BytesIO(data),nested,depth+1)
                 except (zipfile.BadZipFile,RuntimeError,NotImplementedError,OSError,ValueError) as exc:
                     row["status"]="quarantined"
                     row["reason"]=type(exc).__name__
