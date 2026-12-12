@@ -85,8 +85,8 @@ def create_diagnostic_series(body:DiagnosticSeries,user=Depends(manager)):
                 second=validated[i+1][0]
                 a=next(g.scheduled_at for g in first.groups if g.group_id==gid)
                 b=next(g.scheduled_at for g in second.groups if g.group_id==gid)
-                if a.astimezone(zone).date()!=b.astimezone(zone).date() or b<a+timedelta(minutes=duration+body.minimum_break_minutes):
-                    raise HTTPException(422,"Horarios incompatibles con duración ordinaria y descanso")
+                if a.astimezone(zone).date()!=b.astimezone(zone).date() or b<a:
+                    raise HTTPException(422,"La segunda parte no puede programarse antes de la primera ni en otra fecha")
                 dates.append(a.astimezone(zone).date())
             if not dates[0]<dates[1]<dates[2]:
                 raise HTTPException(422,"Las tres jornadas deben tener fechas distintas y ordenadas")
