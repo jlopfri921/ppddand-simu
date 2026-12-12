@@ -1,6 +1,9 @@
 services:
   db:
-    image: postgres:17
+    image: ppddand-simu-db:local
+    build:
+      context: ./deploy
+      dockerfile: Dockerfile.postgres
     environment:
       POSTGRES_DB: ppdd
       POSTGRES_USER: ppdd
