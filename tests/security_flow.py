@@ -274,7 +274,10 @@ call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"subject_id":o
 policy={"mode":"collective","repetitions":2,"reading_seconds":60,"pause_seconds":30,"media_ids":[asset["id"]]}
 call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"listening":{**policy,"repetitions":0}},422)
 call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"listening":{**policy,"media_ids":[2147483647]}},422)
-assert call(teacher,"/api/teacher/evaluation-profiles")["profiles"][0]["duration_minutes"]==60
+profile=call(teacher,"/api/teacher/evaluation-profiles")["profiles"][0]
+assert profile["duration_minutes"]==60
+assert profile["allowed_duration_minutes"]==[30,60]
+assert profile["part_duration_minutes"]==30 and profile["complete_duration_minutes"]==60
 call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"evaluation":{"mode":"faithful","duration_minutes":75}},422)
 call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"listening":{**policy,"mode":"individual"}},422)
 training=call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"code":"CI-TRAINING","evaluation":{"mode":"training","duration_minutes":45},"listening":{**policy,"mode":"individual"}},201)
@@ -981,6 +984,23 @@ series_body={"title":"Serie integral CI","minimum_break_minutes":15,"parts":seri
 call(anonymous,series_path,"POST",series_body,401)
 call(teacher,series_path,"POST",{**series_body,"parts":series_parts[:5]},422)
 call(teacher,series_path,"POST",{**series_body,"parts":[*series_parts[:5],{**series_parts[5],"exam_version_id":series_parts[0]["exam_version_id"]}]},422)
+# Independent 30-minute parts: preserve the legacy 60-minute fixture below.
+short_parts=[]
+for p in series_parts:
+    code=("LEN","MAT","ENG")[p["day_number"]-1]
+    sub=int(subject_codes[code])
+    original=call(teacher,f"/api/teacher/exam-models/versions/{p['exam_version_id']}")["content"]
+    # Reuse the subject-specific rubric created for the legacy series.
+    rubric30=call(teacher,"/api/teacher/rubrics","POST",{**open_rubric,"title":f"Rúbrica temporal {code} {p['part_number']}","subject_id":sub},201)
+    model30=call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"subject_id":sub,"rubric_version_id":rubric30["version_id"],"code":f"CI-TIME30-{code}-{p['part_number']}","title":f"Parte temporal {code} {p['part_number']}","evaluation":{"mode":"faithful","duration_minutes":30}},201)
+    assert original["evaluation"]["duration_minutes"]==60
+    assert call(teacher,f"/api/teacher/exam-models/versions/{model30['version_id']}")["content"]["evaluation"]["duration_minutes"]==30
+    short_parts.append({**p,"exam_version_id":model30["version_id"],"groups":[{"group_id":group,"scheduled_at":f"2027-01-{20+p['day_number']:02d}T09:{(p['part_number']-1)*45:02d}:00+01:00"}]})
+short_series=call(teacher,series_path,"POST",{**series_body,"title":"Serie temporal CI 30 minutos","parts":short_parts},201)
+short_detail=call(teacher,series_path+"/"+str(short_series["id"]))
+assert len(short_detail["parts"])==6
+assert all(p["duration_minutes"]==30 for p in short_detail["parts"])
+assert ci_sql(f"SELECT count(*) FROM convocations c JOIN evaluation_campaigns e ON e.id=c.campaign_id WHERE e.series_id={short_series['id']} AND c.duration_minutes=30")=="6"
 series=call(teacher,series_path,"POST",series_body,201)
 sid=series["id"]
 assert len(series["parts"])==6
