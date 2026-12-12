@@ -331,6 +331,22 @@ def close_admission(cid:int,user=Depends(reader)):
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"admission_closed:{cid}:teacher:{user['id']}",))
     return {"ok":True}
 
+class AttendanceInput(BaseModel):
+    absent:bool
+
+@router.put("/{cid}/participants/{position}/attendance")
+def set_attendance(cid:int,position:int,body:AttendanceInput,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"La convocatoria debe estar abierta")
+        row=conn.execute("SELECT absent,started_at,submitted_at FROM participants WHERE convocation_id=%s AND position=%s FOR UPDATE",(cid,position)).fetchone()
+        if not row:raise HTTPException(404,"Participante inexistente")
+        if row[1] is not None or row[2] is not None:
+            raise HTTPException(409,"No se puede modificar la asistencia de un intento iniciado")
+        if row[0]==body.absent:return {"absent":body.absent,"changed":False}
+        conn.execute("UPDATE participants SET absent=%s WHERE convocation_id=%s AND position=%s",(body.absent,cid,position))
+        conn.execute("INSERT INTO attendance_events(convocation_id,position,teacher_id,absent) VALUES (%s,%s,%s,%s)",(cid,position,user["id"],body.absent))
+    return {"absent":body.absent,"changed":True}
+
 class PauseAttempt(BaseModel):
     reason:str=Field(pattern="^(connection|computer|browser|audio|peripherals|power|other)$")
 
@@ -451,7 +467,7 @@ def supervision(cid:int,response:Response,user=Depends(reader)):
             (p.last_seen>now()-interval '30 seconds' AND EXISTS (SELECT 1 FROM student_sessions s WHERE s.convocation_id=p.convocation_id AND s.position=p.position AND s.expires_at>now())) IS TRUE,
             (SELECT count(*) FROM student_answers a WHERE a.convocation_id=p.convocation_id AND a.position=p.position AND (a.choice IS NOT NULL OR cardinality(a.choices)>0 OR NULLIF(btrim(a.answer_text),\'\') IS NOT NULL))
             ,COALESCE(p.custom_duration_minutes,(SELECT duration_minutes FROM convocations WHERE id=p.convocation_id))*60+p.extra_time_seconds,
-            p.effective_deadline,p.custom_duration_minutes,p.last_seen,p.paused_at,p.paused_remaining_seconds,p.resume_remaining_seconds,
+            p.effective_deadline,p.custom_duration_minutes,p.last_seen,p.paused_at,p.paused_remaining_seconds,p.resume_remaining_seconds,p.absent,
             (SELECT max(updated_at) FROM student_answers a WHERE a.convocation_id=p.convocation_id AND a.position=p.position)
             FROM participants p WHERE p.convocation_id=%s ORDER BY p.position""",(cid,)).fetchall()
         total=conn.execute("SELECT jsonb_array_length(v.content->'questions') FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id WHERE c.id=%s",(cid,)).fetchone()[0]
@@ -463,7 +479,7 @@ def supervision(cid:int,response:Response,user=Depends(reader)):
         outages=conn.execute("""SELECT o.id,o.last_tick_at,o.detected_at,p.position,p.previous_deadline,p.last_seen_at
             FROM server_outage_candidates p JOIN server_outages o ON o.id=p.outage_id
             WHERE p.convocation_id=%s ORDER BY o.id DESC,p.position LIMIT 1000""",(cid,)).fetchall()
-    return {"outage_candidates":[{"outage_id":i,"last_tick_at":last,"detected_at":detected,"position":p,"previous_deadline":due,"last_seen_at":seen} for i,last,detected,p,due,seen in outages],"interruptions":[{"id":i,"position":p,"reason":r,"last_seen_at":ls,"last_answer_at":la,"previous_deadline":old,"paused_at":pa,"remaining_seconds":rem,"resumed_at":ra,"compensated_seconds":comp,"new_deadline":new,"paused_by":pb,"resumed_by":rb,"justification":justification} for i,p,r,ls,la,old,pa,rem,ra,comp,new,pb,rb,justification in interruptions],"individual_start":clock[5],"admission_closed_at":clock[6],"listening":listening,"listening_units":listening_units,"clock":{"title":clock[0],"duration_minutes":clock[1],"deadline":clock[2],"server_now":clock[3],"closed_at":clock[4]},"status":status,"total_questions":total,"participants":[{"position":p,"distributed":d,"locked":l,"started":s is not None,"submitted":t is not None,"finish_reason":r,"recent_activity":a,"answered":n,"assigned_seconds":assigned_seconds,"effective_deadline":due,"custom_duration_minutes":custom,"started_at":s,"last_seen_at":seen,"last_answer_at":answer,"paused_at":paused,"paused_remaining_seconds":remaining,"resume_remaining_seconds":reserved} for p,d,l,s,t,r,a,n,assigned_seconds,due,custom,seen,paused,remaining,reserved,answer in rows],"incidents":[{"id":i,"position":p,"category":c,"created_at":t,"resolved_at":r} for i,p,c,t,r in incidents]}
+    return {"outage_candidates":[{"outage_id":i,"last_tick_at":last,"detected_at":detected,"position":p,"previous_deadline":due,"last_seen_at":seen} for i,last,detected,p,due,seen in outages],"interruptions":[{"id":i,"position":p,"reason":r,"last_seen_at":ls,"last_answer_at":la,"previous_deadline":old,"paused_at":pa,"remaining_seconds":rem,"resumed_at":ra,"compensated_seconds":comp,"new_deadline":new,"paused_by":pb,"resumed_by":rb,"justification":justification} for i,p,r,ls,la,old,pa,rem,ra,comp,new,pb,rb,justification in interruptions],"individual_start":clock[5],"admission_closed_at":clock[6],"listening":listening,"listening_units":listening_units,"clock":{"title":clock[0],"duration_minutes":clock[1],"deadline":clock[2],"server_now":clock[3],"closed_at":clock[4]},"status":status,"total_questions":total,"participants":[{"position":p,"distributed":d,"locked":l,"started":s is not None,"submitted":t is not None,"finish_reason":r,"recent_activity":a,"answered":n,"assigned_seconds":assigned_seconds,"effective_deadline":due,"custom_duration_minutes":custom,"started_at":s,"last_seen_at":seen,"last_answer_at":answer,"paused_at":paused,"paused_remaining_seconds":remaining,"resume_remaining_seconds":reserved,"absent":absent} for p,d,l,s,t,r,a,n,assigned_seconds,due,custom,seen,paused,remaining,reserved,absent,answer in rows],"incidents":[{"id":i,"position":p,"category":c,"created_at":t,"resolved_at":r} for i,p,c,t,r in incidents]}
 
 class LockInput(BaseModel):
     locked:bool
