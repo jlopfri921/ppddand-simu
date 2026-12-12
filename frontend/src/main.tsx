@@ -1,0 +1,22 @@
+import React, {useEffect,useState} from "react";
+import {createRoot} from "react-dom/client";
+import "./style.css";
+import Admin from "./Admin";
+import Teacher from "./Teacher";
+import Student from "./Student";
+type Space={id:string;name:string;description:string};
+function App(){
+ const [admin,setAdmin]=useState(false);
+ const [student,setStudent]=useState(false);
+ const [studentLeaveRisk,setStudentLeaveRisk]=useState(false);
+ const [teacher,setTeacher]=useState(false);
+ const [spaces,setSpaces]=useState<Space[]>([]);
+ const [identity,setIdentity]=useState<{center_name:string|null;official_assessment:false;version:string}|null>(null);
+ useEffect(()=>{let alive=true;fetch("/api/public/identity",{cache:"no-store"}).then(async r=>{if(!r.ok)throw Error();return r.json()}).then(d=>{if(alive&&d.official_assessment===false&&typeof d.version==="string")setIdentity(d)}).catch(()=>{});return()=>{alive=false}},[]);
+ const [status,setStatus]=useState("Comprobando conexión…");
+ const [dark,setDark]=useState(()=>localStorage.getItem("theme")==="dark");
+ useEffect(()=>{document.documentElement.dataset.theme=dark?"dark":"light";localStorage.setItem("theme",dark?"dark":"light")},[dark]);
+ useEffect(()=>{Promise.all([fetch("/api/health"),fetch("/api/spaces")]).then(async ([h,s])=>{if(!h.ok||!s.ok)throw Error(); const data=await s.json();setSpaces(data.spaces);setStatus("PostgreSQL conectado")}).catch(()=>setStatus("Servicio no disponible"))},[]);
+ return <><header><strong>PPDDAND-SIMU</strong><button onClick={()=>setDark(!dark)}>{dark?"Modo claro":"Modo oscuro"}</button></header><main><p className="tag">SIMULADOR EDUCATIVO · NO OFICIAL</p><p><strong>{identity?.center_name?.trim()||"Centro educativo"}</strong></p><p>No es una prueba oficial de la Junta de Andalucía.</p><h1>Simulador Pruebas de Diagnóstico Andalucía</h1><p>Capacitación digital, aplicación, corrección y análisis de resultados.</p><p role="status">{status}</p>{student?<><button onClick={()=>{if(!studentLeaveRisk||window.confirm("Hay cambios pendientes o una operación en curso. ¿Salir del simulacro de todas formas?"))setStudent(false)}}>Volver al inicio</button><Student centerName={identity?.center_name} onLeaveRisk={setStudentLeaveRisk}/></>:teacher?<><button onClick={()=>setTeacher(false)}>Volver al inicio</button><Teacher/></>:admin?<><button onClick={()=>setAdmin(false)}>Volver al inicio</button><Admin/></>:<section aria-label="Espacios previstos">{spaces.map(s=><article key={s.id}><h2>{s.name}</h2><p>{s.description}</p>{s.id==="admin"?<button onClick={()=>setAdmin(true)}>Abrir administración</button>:s.id==="student"?<button onClick={()=>setStudent(true)}>Acceso al simulacro</button>:<button onClick={()=>setTeacher(true)}>Acceso docente</button>}</article>)}</section>}</main><footer>PPDDAND-SIMU · {identity?.version??"0.1.0-dev"} · No introducir nombres ni identificadores personales del alumnado</footer></>
+}
+createRoot(document.getElementById("root")!).render(<App/>);

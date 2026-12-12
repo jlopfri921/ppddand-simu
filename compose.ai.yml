@@ -1,0 +1,9 @@
+services:
+  backend:
+    environment:
+      SIMU_AI_ENABLED: "${SIMU_AI_ENABLED:-false}"
+      SIMU_AI_PROVIDER: ollama
+      SIMU_OLLAMA_URL: "${SIMU_OLLAMA_URL:-http://host.docker.internal:11434}"
+      SIMU_AI_MODELS: "${SIMU_AI_MODELS:-}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

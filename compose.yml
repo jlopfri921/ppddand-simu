@@ -1,0 +1,40 @@
+services:
+  db:
+    image: ppddand-simu-db:local
+    build:
+      context: ./deploy
+      dockerfile: Dockerfile.postgres
+    environment:
+      POSTGRES_DB: ppdd
+      POSTGRES_USER: ppdd
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ppdd -d ppdd"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  backend:
+    build: ./backend
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      PGHOST: db
+      PGDATABASE: ppdd
+      PGUSER: ppdd
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app:app --host 0.0.0.0 --port 8000"]
+    depends_on:
+      db:
+        condition: service_healthy
+  frontend:
+    build: ./frontend
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${HTTP_PORT:-8080}:80"
+    depends_on:
+      - backend
+volumes:
+  pgdata:

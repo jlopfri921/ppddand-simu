@@ -1,0 +1,84 @@
+name: Database upgrade
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - .github/workflows/database-upgrade.yml
+      - 'backend/migrations/**'
+      - deploy/Dockerfile.postgres
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      POSTGRES_PASSWORD: ci-upgrade-only
+      COMPOSE_PROJECT_NAME: ppdd-upgrade-ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and initialize historical revision
+        run: |
+          set -eu
+          mkdir -p evidence
+          docker compose build backend
+          docker compose up -d --build --wait db
+          docker compose run --rm --no-deps -T backend alembic upgrade 0050
+          docker compose exec -T db psql -X -U ppdd -d ppdd -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO academic_years(start_year,active) VALUES (2026,true);
+          INSERT INTO training_groups(year_id,name,capacity) SELECT id,'2 ESO actualización CI',33 FROM academic_years WHERE start_year=2026;
+          SQL
+          test "$(docker compose exec -T db psql -X -U ppdd -d ppdd -Atc 'SELECT version_num FROM alembic_version')" = 0050
+          docker compose exec -T db pg_dump -U ppdd -d ppdd -Fc > "$RUNNER_TEMP/pre-upgrade.dump"
+          sha256sum "$RUNNER_TEMP/pre-upgrade.dump" > "$RUNNER_TEMP/pre-upgrade.sha256"
+          sha256sum -c "$RUNNER_TEMP/pre-upgrade.sha256"
+      - name: Capture historical table fingerprints
+        run: |
+          docker compose exec -T db psql -X -U ppdd -d ppdd -At -v ON_ERROR_STOP=1 <<'SQL' > "$RUNNER_TEMP/before.txt"
+          SET timezone TO 'UTC';
+          SELECT format('SELECT %L, count(*), md5(coalesce(string_agg(md5(to_jsonb(t)::text), '''' ORDER BY md5(to_jsonb(t)::text)), '''')) FROM %I.%I t;',tablename,schemaname,tablename) FROM pg_tables WHERE schemaname='public' AND tablename!='alembic_version' ORDER BY tablename;
+          \gexec
+          SQL
+      - name: Upgrade to current revision and compare existing records
+        run: |
+          set -eu
+          docker compose run --rm --no-deps -T backend alembic upgrade head
+          test "$(docker compose exec -T db psql -X -U ppdd -d ppdd -Atc 'SELECT version_num FROM alembic_version')" = 0052
+          docker compose exec -T db psql -X -U ppdd -d ppdd -At -v ON_ERROR_STOP=1 <<'SQL' > "$RUNNER_TEMP/after.txt"
+          SET timezone TO 'UTC';
+          SELECT format('SELECT %L, count(*), md5(coalesce(string_agg(md5(to_jsonb(t)::text), '''' ORDER BY md5(to_jsonb(t)::text)), '''')) FROM %I.%I t;',tablename,schemaname,tablename) FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('alembic_version','analysis_references','report_drafts') ORDER BY tablename;
+          \gexec
+          SQL
+          diff -u "$RUNNER_TEMP/before.txt" "$RUNNER_TEMP/after.txt"
+          docker compose exec -T db psql -X -U ppdd -d ppdd -At -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.analysis_references'),to_regclass('public.report_drafts');" | grep -Fx 'analysis_references|report_drafts'
+          echo '0050 to 0052: existing table fingerprints match' | tee evidence/upgrade.txt
+      - name: Verify upgraded application and backup rollback
+        run: |
+          set -eu
+          docker compose up -d --build
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8080/api/health > evidence/health.json; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/api/health > evidence/health.json
+          sha256sum -c "$RUNNER_TEMP/pre-upgrade.sha256"
+          docker compose exec -T db createdb -U ppdd ppdd_rollback
+          docker compose exec -T db pg_restore -U ppdd -d ppdd_rollback --exit-on-error --single-transaction < "$RUNNER_TEMP/pre-upgrade.dump"
+          test "$(docker compose exec -T db psql -X -U ppdd -d ppdd_rollback -Atc 'SELECT version_num FROM alembic_version')" = 0050
+          docker compose exec -T db psql -X -U ppdd -d ppdd_rollback -At -v ON_ERROR_STOP=1 <<'SQL' > "$RUNNER_TEMP/rollback.txt"
+          SET timezone TO 'UTC';
+          SELECT format('SELECT %L, count(*), md5(coalesce(string_agg(md5(to_jsonb(t)::text), '''' ORDER BY md5(to_jsonb(t)::text)), '''')) FROM %I.%I t;',tablename,schemaname,tablename) FROM pg_tables WHERE schemaname='public' AND tablename!='alembic_version' ORDER BY tablename;
+          \gexec
+          SQL
+          diff -u "$RUNNER_TEMP/before.txt" "$RUNNER_TEMP/rollback.txt"
+          echo 'Backup rollback to 0050: historical records match' | tee evidence/rollback.txt
+      - name: Cleanup
+        if: always()
+        run: docker compose down -v --remove-orphans
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: database-upgrade-evidence
+          path: evidence/
+          retention-days: 30

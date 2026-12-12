@@ -1,0 +1,6 @@
+FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+RUN apk upgrade --no-cache && apk add --no-cache caddy ca-certificates
+ENV XDG_DATA_HOME=/data XDG_CONFIG_HOME=/config
+WORKDIR /srv
+EXPOSE 443
+CMD ["caddy","run","--config","/etc/caddy/Caddyfile","--adapter","caddyfile"]

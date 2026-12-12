@@ -1,0 +1,135 @@
+name: Database recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - .github/workflows/database-recovery.yml
+      - 'backend/migrations/**'
+      - tests/security_flow.py
+      - deploy/Dockerfile.postgres
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      POSTGRES_PASSWORD: ci-only-recovery
+      COMPOSE_PROJECT_NAME: ppdd-recovery-ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Initialize full application schema
+        run: |
+          set -eu
+          mkdir -p evidence
+          docker compose up --build -d
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8080/api/health > evidence/source-health.json; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/api/health > evidence/source-health.json
+      - name: Populate realistic synthetic application records over HTTPS
+        run: |
+          set -eu
+          docker compose -f compose.yml -f compose.https.yml up -d --build
+          for i in $(seq 1 60); do
+            if docker compose -f compose.yml -f compose.https.yml cp gateway:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/recovery-ca.crt" && curl -fsS --cacert "$RUNNER_TEMP/recovery-ca.crt" https://localhost:8443/api/health; then break; fi
+            sleep 2
+          done
+          curl -fsS --cacert "$RUNNER_TEMP/recovery-ca.crt" https://localhost:8443/api/health
+          CI_ADMIN_PASSWORD=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')
+          echo "::add-mask::$CI_ADMIN_PASSWORD"
+          docker compose exec -T -e CI_ADMIN_PASSWORD="$CI_ADMIN_PASSWORD" backend python -c "import os,psycopg; from security import hasher; c=psycopg.connect(); c.execute('INSERT INTO admin_credentials(id,password_hash,configured) VALUES (1,%s,true)',(hasher.hash(os.environ['CI_ADMIN_PASSWORD']),)); c.commit(); c.close()"
+          python -m pip install pypdf==5.4.0
+          python tests/security_flow.py https://localhost:8443 "$RUNNER_TEMP/recovery-ca.crt" "$CI_ADMIN_PASSWORD"
+          docker compose -f compose.yml -f compose.https.yml stop gateway frontend backend
+          docker compose exec -T db psql -U ppdd -d ppdd -v ON_ERROR_STOP=1 -c "CREATE TABLE ci_recovery_probe (id integer primary key, payload jsonb NOT NULL); INSERT INTO ci_recovery_probe VALUES (1, jsonb_build_object('texto','Evaluación: ñ, á, ü','score',1.25));"
+      - name: Export and restore entire database
+        run: |
+          set -eu
+          docker compose exec -T db pg_dump -U ppdd -d ppdd -Fc > evidence/database.dump
+          sha256sum evidence/database.dump > evidence/database.dump.sha256
+          sha256sum -c evidence/database.dump.sha256
+          docker compose exec -T db createdb -U ppdd ppdd_restored
+          docker compose exec -T db pg_restore -U ppdd -d ppdd_restored --exit-on-error --single-transaction < evidence/database.dump
+      - name: Compare schema and every public table
+        run: |
+          set -eu
+          for db in ppdd ppdd_restored; do
+            docker compose exec -T db pg_dump -U ppdd -d "$db" --schema-only --no-owner --no-privileges | sed -E '/^\\(un)?restrict /d' > "evidence/$db-schema.sql"
+            docker compose exec -T db psql -X -U ppdd -d "$db" -At -v ON_ERROR_STOP=1 <<'SQL' > "evidence/$db-fingerprints.txt"
+          SET timezone TO 'UTC';
+          SELECT format('SELECT %L, count(*), md5(coalesce(string_agg(md5(to_jsonb(t)::text), '''' ORDER BY md5(to_jsonb(t)::text)), '''')) FROM %I.%I t;',tablename,schemaname,tablename) FROM pg_tables WHERE schemaname='public' ORDER BY tablename;
+          \gexec
+          SQL
+            docker compose exec -T db psql -X -U ppdd -d "$db" -At -v ON_ERROR_STOP=1 -c "SELECT version_num FROM alembic_version ORDER BY version_num;" > "evidence/$db-revision.txt"
+          done
+          # Compare the canonical output after both schemas have undergone the same parse/restore cycle.
+          docker compose exec -T db createdb -U ppdd ppdd_canonical
+          docker compose exec -T db pg_restore -U ppdd -d ppdd_canonical --schema-only --exit-on-error < evidence/database.dump
+          docker compose exec -T db pg_dump -U ppdd -d ppdd_canonical --schema-only --no-owner --no-privileges | sed -E '/^\\(un)?restrict /d' > evidence/ppdd_canonical-schema.sql
+          diff -u evidence/ppdd_canonical-schema.sql evidence/ppdd_restored-schema.sql
+          # Preserve the raw difference for review, not as the only equivalence test.
+          diff -u evidence/ppdd-schema.sql evidence/ppdd_restored-schema.sql > evidence/source-schema-diff.txt || test "$?" -eq 1
+          for db in ppdd ppdd_restored; do
+            docker compose exec -T db psql -X -U ppdd -d "$db" -At -v ON_ERROR_STOP=1 -c "SELECT conrelid::regclass::text, conname, contype, convalidated, condeferrable, condeferred FROM pg_constraint WHERE connamespace='public'::regnamespace ORDER BY 1,2;" > "evidence/$db-constraints.txt"
+          done
+          diff -u evidence/ppdd-constraints.txt evidence/ppdd_restored-constraints.txt
+          diff -u evidence/ppdd-fingerprints.txt evidence/ppdd_restored-fingerprints.txt
+          diff -u evidence/ppdd-revision.txt evidence/ppdd_restored-revision.txt
+          test -s evidence/ppdd-revision.txt
+          echo "Schema and all public-table row fingerprints match."
+      - name: Check restored database through application connection
+        run: |
+          set -eu
+          docker compose run --rm --no-deps -T -e PGDATABASE=ppdd_restored backend python - <<'PY'
+          from alembic.config import Config
+          from alembic.script import ScriptDirectory
+          from alembic.runtime.migration import MigrationContext
+          from db import engine
+          from sqlalchemy import text
+          e=engine()
+          with e.connect() as c:
+              assert set(MigrationContext.configure(c).get_current_heads()) == set(ScriptDirectory.from_config(Config("alembic.ini")).get_heads())
+              assert c.execute(text("SELECT count(*) FROM ci_recovery_probe")).scalar_one()==1
+          e.dispose()
+          PY
+      - name: Reopen application on restored database over HTTPS
+        run: |
+          set -eu
+          cat > "$RUNNER_TEMP/compose.restored.yml" <<'YAML'
+          services:
+            backend:
+              environment:
+                PGDATABASE: ppdd_restored
+          YAML
+          docker compose -f compose.yml -f compose.https.yml -f "$RUNNER_TEMP/compose.restored.yml" up -d --no-build
+          for i in $(seq 1 60); do
+            if curl -fsS --cacert "$RUNNER_TEMP/recovery-ca.crt" https://localhost:8443/api/health > evidence/restored-health.json; then break; fi
+            sleep 2
+          done
+          curl -fsS --cacert "$RUNNER_TEMP/recovery-ca.crt" https://localhost:8443/api/health > evidence/restored-health.json
+          python -c 'import json; assert json.load(open("evidence/restored-health.json"))["database"]=="postgresql"'
+          docker compose exec -T backend python -c 'import os; assert os.environ["PGDATABASE"]=="ppdd_restored"'
+          curl -fsS --cacert "$RUNNER_TEMP/recovery-ca.crt" https://localhost:8443/api/public/identity > evidence/restored-identity.json
+          python -c 'import json; d=json.load(open("evidence/restored-identity.json")); assert d["center_name"]=="Centro ficticio CI" and d["official_assessment"] is False'
+          curl -fsS --cacert "$RUNNER_TEMP/recovery-ca.crt" https://localhost:8443/api/catalog/subjects | python -c 'import json,sys; assert {x["code"] for x in json.load(sys.stdin)["subjects"]}=={"LEN","MAT","ENG","FRA"}'
+          test "$(curl -sS --cacert "$RUNNER_TEMP/recovery-ca.crt" -o /dev/null -w '%{http_code}' https://localhost:8443/api/admin/me)" = 401
+          echo "Restored database served through HTTPS with institutional identity and access guard verified."
+      - name: Clean up disposable installation
+        if: always()
+        run: docker compose -f compose.yml -f compose.https.yml down -v --remove-orphans
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: database-recovery-evidence
+          path: |
+            evidence/*-revision.txt
+            evidence/*-constraints.txt
+            evidence/*-schema.sql
+            evidence/source-schema-diff.txt
+            evidence/*-health.json
+            evidence/restored-identity.json
+            evidence/database.dump.sha256
+          retention-days: 30

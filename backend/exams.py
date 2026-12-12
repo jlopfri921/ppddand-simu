@@ -1,0 +1,613 @@
+import psycopg
+from typing import Literal
+from psycopg.rows import dict_row
+from fastapi import APIRouter,Depends,HTTPException,Response
+from pydantic import BaseModel,Field,model_validator
+from teachers import require_roles
+from convocations import owned_draft
+
+router=APIRouter(prefix="/api/teacher")
+manager=require_roles("manager")
+class SelectVersion(BaseModel):
+    exam_version_id:int=Field(gt=0)
+
+@router.get("/exam-models")
+def models(response:Response,subject_id:int|None=None,published_only:bool=False,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        rows=conn.execute("SELECT m.id,m.subject_id,m.code,m.title,v.id AS version_id,v.version,v.content->>'review_status' AS review_status,v.content->'evaluation'->>'mode' AS evaluation_mode,(v.content->'evaluation'->>'duration_minutes')::integer AS duration_minutes,v.content->'listening'->>'mode' AS listening_mode,jsonb_array_length(v.content->'questions') AS question_count,COALESCE(p.status,'technical_only') AS publication_status FROM exam_models m JOIN exam_versions v ON v.model_id=m.id LEFT JOIN LATERAL (SELECT status FROM exam_publication_events WHERE version_id=v.id ORDER BY id DESC LIMIT 1) p ON true WHERE (%s::integer IS NULL OR m.subject_id=%s::integer) AND (NOT %s OR p.status='published') ORDER BY m.code,v.version DESC",(subject_id,subject_id,published_only)).fetchall()
+        return {"models":rows}
+
+@router.get("/exam-models/versions/{version_id}")
+def preview(version_id:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        row=conn.execute("SELECT m.title,m.code,v.version,v.content FROM exam_versions v JOIN exam_models m ON m.id=v.model_id WHERE v.id=%s",(version_id,)).fetchone()
+        if not row: raise HTTPException(404,"Versión inexistente")
+    return row
+
+@router.put("/convocations/{cid}/exam-version")
+def bind(cid:int,body:SelectVersion,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        owned_draft(conn,cid,user)
+        if conn.execute("SELECT campaign_id FROM convocations WHERE id=%s",(cid,)).fetchone()[0] is not None:
+            raise HTTPException(409,"La campaña fija la versión común del modelo")
+        if not conn.execute("SELECT 1 FROM convocations c JOIN exam_models m ON m.subject_id=c.subject_id JOIN exam_versions v ON v.model_id=m.id WHERE c.id=%s AND v.id=%s",(cid,body.exam_version_id)).fetchone():
+            raise HTTPException(422,"Modelo incompatible con la materia")
+        conn.execute("UPDATE convocations SET exam_version_id=%s,duration_minutes=COALESCE((SELECT (content->\'evaluation\'->>\'duration_minutes\')::integer FROM exam_versions WHERE id=%s),duration_minutes) WHERE id=%s",(body.exam_version_id,body.exam_version_id,cid))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"exam_version_selected:{cid}:teacher:{user['id']}",))
+    return {"ok":True}
+
+
+from decimal import Decimal
+from psycopg.types.json import Jsonb
+from rubrics import Rubric
+
+class ListeningPolicy(BaseModel):
+    mode:Literal["individual","collective"]
+    repetitions:int=Field(default=2,ge=1,le=5)
+    reading_seconds:int=Field(default=60,ge=0,le=300)
+    pause_seconds:int=Field(default=30,ge=0,le=300)
+    media_ids:list[int]=Field(min_length=1,max_length=20)
+    @model_validator(mode="after")
+    def unique_media(self):
+        if any(i<=0 for i in self.media_ids) or len(set(self.media_ids))!=len(self.media_ids):
+            raise ValueError("Identificadores de audio no válidos")
+        return self
+
+class EvaluationPolicy(BaseModel):
+    mode:Literal["faithful","training"]="faithful"
+    profile:Literal["and-eso-2025-2026"]="and-eso-2025-2026"
+    profile_version_id:int|None=Field(default=None,gt=0)
+    duration_minutes:int=Field(default=60,ge=5,le=240)
+    show_timer:bool=True
+    show_progress:bool=True
+    warning_minutes:list[int]=Field(default_factory=lambda:[10,5,1],max_length=10)
+    @model_validator(mode="after")
+    def check_policy(self):
+        if self.mode=="faithful" and self.duration_minutes not in (30,60):
+            raise ValueError("El perfil fiel admite 30 minutos por parte o 60 minutos por prueba completa")
+        if any(m<=0 or m>=self.duration_minutes for m in self.warning_minutes) or len(set(self.warning_minutes))!=len(self.warning_minutes):
+            raise ValueError("Avisos temporales no válidos")
+        return self
+
+def evaluation_snapshot(conn,policy,listening_modes):
+    snapshot=policy.model_dump(mode="json",exclude_none=True)
+    if policy.profile_version_id is None:
+        return snapshot
+    row=conn.execute("""SELECT v.content,v.revision,e.status FROM evaluation_profile_versions v
+        JOIN LATERAL (SELECT status FROM evaluation_profile_events WHERE version_id=v.id ORDER BY id DESC LIMIT 1) e ON true
+        WHERE v.id=%s""",(policy.profile_version_id,)).fetchone()
+    if not row or row[2]!="approved":
+        raise HTTPException(422,"Se requiere una revisión de perfil aprobada")
+    from evaluation_profiles import EvaluationProfile
+    profile=EvaluationProfile.model_validate(row[0])
+    structure=profile.structure
+    if policy.mode not in structure.modes or policy.duration_minutes not in structure.durations or any(m not in structure.listening_modes for m in listening_modes):
+        raise HTTPException(422,"Modalidad, duración o escucha incompatible con el perfil")
+    if policy.warning_minutes!=structure.warning_minutes or policy.show_timer!=profile.presentation.show_timer or policy.show_progress!=profile.presentation.show_progress:
+        raise HTTPException(422,"Indicadores temporales incompatibles con el perfil")
+    snapshot["profile"]=profile.key
+    snapshot["profile_revision"]=row[1]
+    snapshot["profile_snapshot"]=profile.model_dump(mode="json")
+    return snapshot
+
+@router.get("/evaluation-profiles")
+def profiles(user=Depends(manager)):
+    return {"profiles":[{"id":"and-eso-2025-2026","title":"Andalucía · 2.º ESO · 2025/2026","duration_minutes":60,"allowed_duration_minutes":[30,60],"part_duration_minutes":30,"complete_duration_minutes":60,"listening_mode":"collective","source":"Referencia histórica; no certificación oficial del simulador"}],"modes":["faithful","training"]}
+
+class DataTable(BaseModel):
+    caption:str=Field(min_length=1,max_length=200)
+    headers:list[str]=Field(min_length=1,max_length=12)
+    rows:list[list[str]]=Field(min_length=1,max_length=40)
+    @model_validator(mode="after")
+    def rectangular(self):
+        if not self.caption.strip() or any(not h.strip() or len(h)>200 for h in self.headers):
+            raise ValueError("Título y encabezados obligatorios")
+        if any(len(r)!=len(self.headers) or any(len(c)>500 for c in r) for r in self.rows):
+            raise ValueError("Tabla rectangular y celdas de hasta 500 caracteres")
+        return self
+
+class DataChart(BaseModel):
+    title:str=Field(min_length=1,max_length=160)
+    kind:Literal["bar","line","pie"]
+    unit:str=Field(default="",max_length=40)
+    labels:list[str]=Field(min_length=2,max_length=12)
+    values:list[float]=Field(min_length=2,max_length=12)
+    @model_validator(mode="after")
+    def valid_data(self):
+        import math
+        if not self.title.strip() or len(self.labels)!=len(self.values) or any(not x.strip() or len(x)>40 for x in self.labels):
+            raise ValueError("Categorías y valores no válidos")
+        if any(not math.isfinite(v) or abs(v)>1e12 for v in self.values):
+            raise ValueError("Valores fuera de rango")
+        if self.kind=="pie" and (min(self.values)<0 or sum(self.values)<=0):
+            raise ValueError("Sectores requieren valores no negativos y total positivo")
+        return self
+
+class Geometry(BaseModel):
+    title:str=Field(min_length=1,max_length=160)
+    kind:Literal["rectangle","triangle","circle","cuboid"]
+    a:float=Field(gt=0,le=1000000,allow_inf_nan=False)
+    b:float=Field(default=1,gt=0,le=1000000,allow_inf_nan=False)
+    c:float=Field(default=1,gt=0,le=1000000,allow_inf_nan=False)
+    unit:str=Field(default="cm",max_length=20)
+    show_dimensions:bool=True
+    alt:str=Field(min_length=1,max_length=500)
+
+class MathExpression(BaseModel):
+    kind:Literal["plain","fraction","power","root"]
+    a:str=Field(min_length=1,max_length=120)
+    b:str=Field(default="",max_length=120)
+    @model_validator(mode="after")
+    def operands(self):
+        if not self.a.strip() or (self.kind in ("fraction","power") and not self.b.strip()):
+            raise ValueError("Operandos obligatorios")
+        return self
+
+class OpenModel(BaseModel):
+    subject_id:int=Field(gt=0)
+    code:str=Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{2,39}$")
+    title:str=Field(min_length=1,max_length=160)
+    stimulus:str=Field(min_length=1,max_length=12000)
+    prompt:str=Field(min_length=1,max_length=4000)
+    rubric_version_id:int=Field(gt=0)
+    question_type:Literal["open_text","short_text"]="open_text"
+    geometries:list[Geometry]=Field(default_factory=list,max_length=10)
+    expressions:list[MathExpression]=Field(default_factory=list,max_length=20)
+    charts:list[DataChart]=Field(default_factory=list,max_length=5)
+    tables:list[DataTable]=Field(default_factory=list,max_length=5)
+    image_ids:list[int]=Field(default_factory=list,max_length=10)
+    listening:ListeningPolicy|None=None
+    evaluation:EvaluationPolicy=Field(default_factory=EvaluationPolicy)
+    @model_validator(mode="after")
+    def check_listening(self):
+        if any(i<=0 for i in self.image_ids) or len(set(self.image_ids))!=len(self.image_ids):raise ValueError("Imágenes no válidas")
+        if self.evaluation.mode=="faithful" and self.listening and self.listening.mode!="collective":
+            raise ValueError("El perfil fiel 2025/2026 establece escucha colectiva")
+        return self
+
+@router.post("/exam-models/open",status_code=201)
+def create_open_model(body:OpenModel,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        rv=conn.execute("""SELECT v.content FROM rubric_versions v JOIN rubrics r ON r.id=v.rubric_id
+           JOIN subjects s ON s.id=r.subject_id WHERE v.id=%s AND r.subject_id=%s AND s.active""",(body.rubric_version_id,body.subject_id)).fetchone()
+        if not rv:raise HTTPException(422,"Rúbrica incompatible con la materia")
+        if body.listening:
+            count=conn.execute("SELECT count(*) FROM bank_media WHERE subject_id=%s AND mime_type IN ('audio/wav','audio/mpeg','audio/ogg') AND id=ANY(%s)",(body.subject_id,body.listening.media_ids)).fetchone()[0]
+            if count!=len(body.listening.media_ids):raise HTTPException(422,"Audios incompatibles con la materia")
+        images=[]
+        for mid in body.image_ids:
+            img=conn.execute("SELECT id,description FROM bank_media WHERE id=%s AND subject_id=%s AND mime_type IN (\'image/png\',\'image/jpeg\')",(mid,body.subject_id)).fetchone()
+            if not img:raise HTTPException(422,"Imagen incompatible con la materia")
+            images.append({"id":img[0],"alt":img[1]})
+        rubric=Rubric.model_validate(rv[0])
+        maximum=sum(c.levels[-1].points for c in rubric.criteria)
+        model=conn.execute("INSERT INTO exam_models(subject_id,code,title) VALUES (%s,%s,%s) ON CONFLICT(code) DO NOTHING RETURNING id",(body.subject_id,body.code,body.title)).fetchone()
+        if not model:raise HTTPException(409,"Código de modelo existente")
+        content={"schema_version":1,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.stimulus},"questions":[{"id":"q1","type":body.question_type,"prompt":body.prompt,"options":[],"points":float(maximum),"rubric_version_id":body.rubric_version_id,"rubric":rubric.model_dump(mode="json")}]}
+        content["stimulus"]["images"]=images
+        content["stimulus"]["geometries"]=[g.model_dump(mode="json") for g in body.geometries]
+        content["stimulus"]["expressions"]=[e.model_dump(mode="json") for e in body.expressions]
+        content["stimulus"]["charts"]=[c.model_dump(mode="json") for c in body.charts]
+        content["stimulus"]["tables"]=[t.model_dump(mode="json") for t in body.tables]
+        content["evaluation"]=evaluation_snapshot(conn,body.evaluation,[body.listening.mode] if body.listening else [])
+        if body.listening:content["listening"]=body.listening.model_dump(mode="json")
+        vid=conn.execute("INSERT INTO exam_versions(model_id,version,content) VALUES (%s,1,%s) RETURNING id",(model[0],Jsonb(content))).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"open_model_created:{model[0]}:teacher:{user['id']}",))
+    return {"id":model[0],"version_id":vid}
+
+
+
+# D18: immutable composition of existing question versions into ordered units.
+class GroupedRubricInput(BaseModel):
+    title:str=Field(min_length=1,max_length=160)
+    question_version_ids:list[int]=Field(min_length=2,max_length=20)
+    rubric_version_id:int=Field(gt=0)
+    competency_only:bool=False
+    @model_validator(mode="after")
+    def check_members(self):
+        if not self.title.strip() or any(v<=0 for v in self.question_version_ids) or len(set(self.question_version_ids))!=len(self.question_version_ids):
+            raise ValueError("Grupo de rúbrica no válido")
+        return self
+
+class UnitInput(BaseModel):
+    listening:ListeningPolicy|None=None
+    geometries:list[Geometry]=Field(default_factory=list,max_length=10)
+    expressions:list[MathExpression]=Field(default_factory=list,max_length=20)
+    charts:list[DataChart]=Field(default_factory=list,max_length=5)
+    tables:list[DataTable]=Field(default_factory=list,max_length=5)
+    image_ids:list[int]=Field(default_factory=list,max_length=10)
+    title:str=Field(min_length=1,max_length=160)
+    question_version_ids:list[int]=Field(min_length=1,max_length=100)
+    weight:Decimal|None=Field(default=None,gt=0,le=100,decimal_places=2)
+    grouped_rubrics:list[GroupedRubricInput]=Field(default_factory=list,max_length=20)
+    points_override:dict[int,Decimal]=Field(default_factory=dict,max_length=100)
+    stimulus_version_id:int|None=Field(default=None,gt=0)
+    @model_validator(mode="after")
+    def check_ids(self):
+        if any(i<=0 for i in self.image_ids) or len(set(self.image_ids))!=len(self.image_ids):raise ValueError("Imágenes de unidad no válidas")
+        if any(k not in self.question_version_ids or not v.is_finite() or v<Decimal("0.01") or v>100 or v!=v.quantize(Decimal("0.01")) for k,v in self.points_override.items()):
+            raise ValueError("Puntuaciones personalizadas no válidas")
+        grouped=[v for g in self.grouped_rubrics for v in g.question_version_ids]
+        if any(v not in self.question_version_ids or v in self.points_override for v in grouped):
+            raise ValueError("Los grupos deben pertenecer a la unidad y no tener puntuaciones individuales personalizadas")
+        for i,g in enumerate(self.grouped_rubrics):
+            for other in self.grouped_rubrics[:i]:
+                a,b=set(g.question_version_ids),set(other.question_version_ids)
+                if a & b and not (a==b and g.competency_only and other.competency_only and g.rubric_version_id!=other.rubric_version_id):
+                    raise ValueError("Solo se admite solapamiento completo entre rúbricas competenciales distintas")
+        if not self.title.strip() or any(v<=0 for v in self.question_version_ids) or len(set(self.question_version_ids))!=len(self.question_version_ids):
+            raise ValueError("Unidad o versiones de preguntas no válidas")
+        return self
+
+class CompositeModel(BaseModel):
+    subject_id:int=Field(gt=0)
+    code:str=Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{2,39}$")
+    title:str=Field(min_length=1,max_length=160)
+    instructions:str=Field(default="",max_length=12000)
+    units:list[UnitInput]=Field(min_length=1,max_length=20)
+    result_scale:Literal[10,100,500,1000]|None=None
+    evaluation:EvaluationPolicy=Field(default_factory=EvaluationPolicy)
+    @model_validator(mode="after")
+    def unique_questions(self):
+        if self.evaluation.mode=="faithful" and any(u.listening and u.listening.mode!="collective" for u in self.units):raise ValueError("El perfil fiel requiere escucha colectiva")
+        weights=[u.weight for u in self.units]
+        if any(w is not None for w in weights) and (any(w is None for w in weights) or sum(w for w in weights if w is not None)!=100):
+            raise ValueError("Los pesos de todas las unidades deben sumar 100")
+        ids=[i for u in self.units for i in u.question_version_ids]
+        if len(ids)>100 or len(ids)!=len(set(ids)) or not self.title.strip():
+            raise ValueError("Máximo 100 preguntas sin versiones duplicadas")
+        return self
+
+def compose_units(conn,body):
+    units=[]
+    questions=[]
+    seen=set()
+    for index,u in enumerate(body.units,1):
+        uid=f"u{index}"
+        common=None
+        if u.stimulus_version_id:
+            row=conn.execute("SELECT v.content FROM bank_stimulus_versions v JOIN bank_stimuli s ON s.id=v.stimulus_id WHERE v.id=%s AND s.subject_id=%s",(u.stimulus_version_id,body.subject_id)).fetchone()
+            if not row:raise HTTPException(422,"Estímulo de unidad incompatible")
+            common=row[0]["text"]
+        unit={"id":uid,"title":u.title,"stimulus_version_id":u.stimulus_version_id,"stimulus":{"type":"text","text":common or ""},"question_ids":[]}
+        if u.listening:
+            count=conn.execute("SELECT count(*) FROM bank_media WHERE subject_id=%s AND mime_type IN ('audio/wav','audio/mpeg','audio/ogg') AND id=ANY(%s)",(body.subject_id,u.listening.media_ids)).fetchone()[0]
+            if count!=len(u.listening.media_ids):raise HTTPException(422,"Audios de unidad incompatibles")
+            unit["listening"]=u.listening.model_dump(mode="json")
+        images=[]
+        for mid in u.image_ids:
+            img=conn.execute("SELECT id,description FROM bank_media WHERE id=%s AND subject_id=%s AND mime_type IN ('image/png','image/jpeg')",(mid,body.subject_id)).fetchone()
+            if not img or not img[1].strip():raise HTTPException(422,"Imagen de unidad incompatible o sin descripción")
+            images.append({"id":img[0],"alt":img[1]})
+        unit["stimulus"]["images"]=images
+        for key in ("geometries","expressions","charts","tables"):
+            unit["stimulus"][key]=[v.model_dump(mode="json") for v in getattr(u,key)]
+        for vid in u.question_version_ids:
+            row=conn.execute("SELECT q.id,v.content,v.review_status FROM bank_question_versions v JOIN bank_questions q ON q.id=v.question_id WHERE v.id=%s AND q.subject_id=%s",(vid,body.subject_id)).fetchone()
+            if not row or row[2]=="archived":raise HTTPException(422,"Versión de pregunta no disponible")
+            if row[0] in seen:raise HTTPException(422,"Una pregunta no puede aparecer varias veces")
+            seen.add(row[0])
+            data=row[1]
+            # Do not silently discard a question's own stimulus.
+            own=data.get("stimulus","")
+            if common is not None and own and own!=common:raise HTTPException(422,"Estímulo de pregunta distinto del estímulo común")
+            question={k:data[k] for k in ("type","prompt","options","points")}
+            question.update({"id":f"q{len(questions)+1}","unit_id":uid,"bank_question_version_id":vid,"stimulus_text":"" if common is not None else own})
+            for k in ("correct_index","correct_indices","scoring","selection_score_rules","short_text_policy","left_items","gaps","case_sensitive","numeric_value","numeric_tolerance","image_id","image_alt","option_images","zones","table_headers","table_rows","rubric","rubric_version_id","response_coding","curriculum","competency","criterion","content_area","difficulty","difficulty_basis","difficulty_reference","reference_answer","reference_requires_review","provenance","ai_generation"):
+                if k in data:question[k]=data[k]
+            original=Decimal(str(question["points"]))
+            if vid in u.points_override and original<=0:raise HTTPException(422,"La rúbrica debe tener puntuación máxima positiva")
+            if question.get("selection_score_rules") is not None and vid in u.points_override and Decimal(str(u.points_override[vid]))!=original:
+                raise HTTPException(422,"Las reglas explícitas requieren conservar la puntuación original")
+            question["original_points"]=float(original)
+            question["points"]=float(u.points_override.get(vid,original))
+            questions.append(question)
+            unit["question_ids"].append(question["id"])
+        if u.grouped_rubrics:
+            by_version={q["bank_question_version_id"]:q for q in questions if q["unit_id"]==uid}
+            groups=[]
+            competency_keys=set()
+            for gindex,g in enumerate(u.grouped_rubrics,1):
+                members=[by_version[v] for v in g.question_version_ids]
+                if any(q["type"] not in ("open_text","short_text") or q.get("short_text_policy") is not None for q in members):
+                    raise HTTPException(422,"Las rúbricas agrupadas requieren respuestas escritas")
+                rv=conn.execute("SELECT v.content FROM rubric_versions v JOIN rubrics r ON r.id=v.rubric_id WHERE v.id=%s AND r.subject_id=%s",(g.rubric_version_id,body.subject_id)).fetchone()
+                if not rv:raise HTTPException(422,"Rúbrica agrupada incompatible con materia")
+                rubric=Rubric.model_validate(rv[0])
+                maximum=sum(c.levels[-1].points for c in rubric.criteria)
+                if maximum<=0:raise HTTPException(422,"Rúbrica agrupada sin puntuación positiva")
+                if g.competency_only:
+                    if not rubric.competency:raise HTTPException(422,"Rúbrica competencial sin competencia identificada")
+                    key=(frozenset(g.question_version_ids),rubric.competency.casefold())
+                    if key in competency_keys:raise HTTPException(422,"Competencia duplicada para las mismas respuestas")
+                    competency_keys.add(key)
+                groups.append({"id":f"{uid}-g{gindex}","title":g.title,"question_ids":[q["id"] for q in members],"rubric_version_id":g.rubric_version_id,"rubric":rubric.model_dump(mode="json",exclude_none=True),"points":str(maximum),**({"competency_only":True} if g.competency_only else {})})
+            unit["grouped_rubrics"]=groups
+        if u.weight is not None:
+            if sum(Decimal(str(q["points"])) for q in questions if q["unit_id"]==uid)<=0:raise HTTPException(422,"Unidad ponderada sin puntuación positiva")
+            unit["weight"]=float(u.weight)
+        units.append(unit)
+    return {"schema_version":2,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.instructions},"units":units,"questions":questions,"result_scale":body.result_scale,"evaluation":evaluation_snapshot(conn,body.evaluation,[u.listening.mode for u in body.units if u.listening])}
+
+@router.post("/exam-models/composite",status_code=201)
+def create_composite(body:CompositeModel,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
+        content=compose_units(conn,body)
+        model=conn.execute("INSERT INTO exam_models(subject_id,code,title) VALUES (%s,%s,%s) ON CONFLICT(code) DO NOTHING RETURNING id",(body.subject_id,body.code,body.title)).fetchone()
+        if not model:raise HTTPException(409,"Código de modelo existente")
+        vid=conn.execute("INSERT INTO exam_versions(model_id,version,content) VALUES (%s,1,%s) RETURNING id",(model[0],Jsonb(content))).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"composite_model_created:{model[0]}:teacher:{user['id']}",))
+    return {"id":model[0],"version_id":vid,"unit_count":len(content["units"]),"question_count":len(content["questions"])}
+
+# Incomplete working documents are deliberately separate from immutable exam versions.
+class WorkingDraft(BaseModel):
+    subject_id:int=Field(gt=0)
+    title:str=Field(default="Sin título",max_length=160)
+    payload:dict
+    expected_revision:int|None=Field(default=None,ge=1)
+    @model_validator(mode="after")
+    def bounded(self):
+        import json
+        if len(json.dumps(self.payload,ensure_ascii=False).encode("utf-8"))>512*1024:raise ValueError("Borrador demasiado grande")
+        return self
+
+class ListeningUnitManifest(BaseModel):
+    model_config={"extra":"forbid"}
+    schema_version:Literal[1]
+    title:str=Field(min_length=1,max_length=160)
+    question_positions:list[int]=Field(min_length=1,max_length=100)
+    audio_positions:list[int]=Field(min_length=1,max_length=20)
+    mode:Literal["individual","collective"]
+    repetitions:int=Field(default=2,ge=1,le=5)
+    reading_seconds:int=Field(default=60,ge=0,le=300)
+    pause_seconds:int=Field(default=30,ge=0,le=300)
+    @model_validator(mode="after")
+    def positions(self):
+        for positions in (self.question_positions,self.audio_positions):
+            if any(p<0 for p in positions) or len(set(positions))!=len(positions):
+                raise ValueError("Posiciones de paquete no válidas")
+        return self
+
+class ListeningDraftImport(BaseModel):
+    model_config={"extra":"forbid"}
+    subject_id:int=Field(gt=0)
+    code:str=Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{2,39}$")
+    manifest:ListeningUnitManifest
+    question_version_ids:list[int]=Field(min_length=1,max_length=100)
+    media_ids:list[int]=Field(min_length=1,max_length=20)
+    @model_validator(mode="after")
+    def resolve(self):
+        for ids,positions in ((self.question_version_ids,self.manifest.question_positions),(self.media_ids,self.manifest.audio_positions)):
+            if any(i<=0 for i in ids) or len(set(ids))!=len(ids) or any(p>=len(ids) for p in positions):
+                raise ValueError("Referencias locales o posiciones incompatibles")
+        if not self.manifest.title.strip():raise ValueError("Título obligatorio")
+        return self
+
+@router.post("/exam-drafts/listening-package",status_code=201)
+def reconstruct_listening_draft(body:ListeningDraftImport,user=Depends(manager)):
+    """Resolve zero-based positions from imported packages using explicit local IDs."""
+    m=body.manifest
+    unit=UnitInput(title=m.title,question_version_ids=[body.question_version_ids[p] for p in m.question_positions],
+        listening=ListeningPolicy(mode=m.mode,repetitions=m.repetitions,reading_seconds=m.reading_seconds,
+            pause_seconds=m.pause_seconds,media_ids=[body.media_ids[p] for p in m.audio_positions]))
+    model=CompositeModel(subject_id=body.subject_id,code=body.code,title=m.title,units=[unit],evaluation=EvaluationPolicy(mode="training"))
+    with psycopg.connect() as conn:
+        if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():
+            raise HTTPException(422,"Materia no disponible")
+        compose_units(conn,model)
+        payload=model.model_dump(mode="json",exclude_none=True)
+        did=conn.execute("INSERT INTO exam_drafts(subject_id,owner_id,title,payload) VALUES (%s,%s,%s,%s) RETURNING id",
+            (body.subject_id,user["id"],m.title,Jsonb(payload))).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"listening_package_draft:{did}:teacher:{user['id']}",))
+    return {"id":did,"revision":1,"status":"draft"}
+
+@router.get("/exam-drafts")
+def list_working_drafts(response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return {"drafts":conn.execute("SELECT id,subject_id,title,revision,updated_at FROM exam_drafts WHERE owner_id=%s ORDER BY updated_at DESC LIMIT 100",(user["id"],)).fetchall()}
+
+@router.post("/exam-drafts",status_code=201)
+def create_working_draft(body:WorkingDraft,user=Depends(manager)):
+    if body.expected_revision is not None:raise HTTPException(422,"No indique revisión al crear")
+    with psycopg.connect() as conn:
+        if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
+        # Serialize per owner to enforce storage quota even for concurrent requests.
+        conn.execute("SELECT id FROM teachers WHERE id=%s FOR UPDATE",(user["id"],))
+        if conn.execute("SELECT count(*) FROM exam_drafts WHERE owner_id=%s",(user["id"],)).fetchone()[0]>=100:raise HTTPException(409,"Límite de 100 borradores")
+        did=conn.execute("INSERT INTO exam_drafts(owner_id,subject_id,title,payload) VALUES (%s,%s,%s,%s) RETURNING id",(user["id"],body.subject_id,body.title.strip() or "Sin título",Jsonb(body.payload))).fetchone()[0]
+    return {"id":did,"revision":1}
+
+@router.get("/exam-drafts/{did}")
+def read_working_draft(did:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        row=conn.execute("SELECT id,subject_id,title,payload,revision,updated_at FROM exam_drafts WHERE id=%s AND owner_id=%s",(did,user["id"])).fetchone()
+        if not row:raise HTTPException(404,"Borrador no disponible")
+        return row
+
+@router.put("/exam-drafts/{did}")
+def update_working_draft(did:int,body:WorkingDraft,user=Depends(manager)):
+    if body.expected_revision is None:raise HTTPException(422,"Revisión requerida")
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT revision,subject_id FROM exam_drafts WHERE id=%s AND owner_id=%s FOR UPDATE",(did,user["id"])).fetchone()
+        if not row:raise HTTPException(404,"Borrador no disponible")
+        if row[0]!=body.expected_revision:raise HTTPException(409,"El borrador ha cambiado; recargue antes de editar")
+        if row[1]!=body.subject_id:raise HTTPException(422,"La materia del borrador es fija")
+        rev=conn.execute("UPDATE exam_drafts SET title=%s,payload=%s,revision=revision+1,updated_at=clock_timestamp() WHERE id=%s RETURNING revision",(body.title.strip() or "Sin título",Jsonb(body.payload),did)).fetchone()[0]
+    return {"id":did,"revision":rev}
+
+@router.delete("/exam-drafts/{did}")
+def delete_working_draft(did:int,expected_revision:int,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT revision FROM exam_drafts WHERE id=%s AND owner_id=%s FOR UPDATE",(did,user["id"])).fetchone()
+        if not row:raise HTTPException(404,"Borrador no disponible")
+        if row[0]!=expected_revision:raise HTTPException(409,"El borrador ha cambiado")
+        conn.execute("DELETE FROM exam_drafts WHERE id=%s",(did,))
+    return {"ok":True}
+
+@router.post("/exam-drafts/{did}/publish",status_code=201)
+def finalize_working_draft(did:int,expected_revision:int,user=Depends(manager)):
+    from pydantic import ValidationError
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT revision,subject_id,payload FROM exam_drafts WHERE id=%s AND owner_id=%s FOR UPDATE",(did,user["id"])).fetchone()
+        if not row:raise HTTPException(404,"Borrador no disponible")
+        if row[0]!=expected_revision:raise HTTPException(409,"El borrador ha cambiado")
+        try:body=CompositeModel.model_validate(row[2])
+        except ValidationError:raise HTTPException(422,"Complete y valide todos los campos antes de crear el modelo")
+        if body.subject_id!=row[1] or not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia incompatible")
+        content=compose_units(conn,body)
+        model=conn.execute("INSERT INTO exam_models(subject_id,code,title) VALUES (%s,%s,%s) ON CONFLICT(code) DO NOTHING RETURNING id",(body.subject_id,body.code,body.title)).fetchone()
+        if not model:raise HTTPException(409,"Código de modelo existente")
+        vid=conn.execute("INSERT INTO exam_versions(model_id,version,content) VALUES (%s,1,%s) RETURNING id",(model[0],Jsonb(content))).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"exam_draft_finalized:{did}:version:{vid}:teacher:{user['id']}",))
+    return {"id":model[0],"version_id":vid}
+
+class NextCompositeVersion(CompositeModel):
+    expected_version:int=Field(ge=1)
+
+@router.post("/exam-models/{model_id}/versions",status_code=201)
+def create_next_composite(model_id:int,body:NextCompositeVersion,user=Depends(manager)):
+    # Managers collaborate on the shared model bank. Serialize writers per model.
+    with psycopg.connect() as conn:
+        model=conn.execute("SELECT subject_id,code,title FROM exam_models WHERE id=%s FOR UPDATE",(model_id,)).fetchone()
+        if not model:raise HTTPException(404,"Modelo inexistente")
+        if (body.subject_id,body.code,body.title)!=tuple(model):raise HTTPException(422,"Materia, código y título del modelo deben conservarse; para cambiarlos cree una copia")
+        if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
+        latest=conn.execute("SELECT max(version) FROM exam_versions WHERE model_id=%s",(model_id,)).fetchone()[0]
+        if latest!=body.expected_version:raise HTTPException(409,"Existe una versión más reciente; revise el historial")
+        content=compose_units(conn,body)
+        version=latest+1
+        vid=conn.execute("INSERT INTO exam_versions(model_id,version,content) VALUES (%s,%s,%s) RETURNING id",(model_id,version,Jsonb(content))).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"exam_version_created:{model_id}:version:{vid}:teacher:{user['id']}",))
+    return {"id":model_id,"version_id":vid,"version":version,"unit_count":len(content["units"]),"question_count":len(content["questions"])}
+
+@router.get("/exam-models/{model_id}/versions")
+def model_history(model_id:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        model=conn.execute("SELECT id,subject_id,code,title FROM exam_models WHERE id=%s",(model_id,)).fetchone()
+        if not model:raise HTTPException(404,"Modelo inexistente")
+        versions=conn.execute("SELECT id AS version_id,version,content->>'review_status' AS review_status,jsonb_array_length(content->'questions') AS question_count FROM exam_versions WHERE model_id=%s ORDER BY version DESC",(model_id,)).fetchall()
+    return {"model":model,"versions":versions}
+
+def publication_blockers(conn,content):
+    blockers=[]
+    questions=content.get("questions",[])
+    if not questions:blockers.append("Examen sin preguntas")
+    from rubrics import Rubric
+    seen_groups=set()
+    for unit in content.get("units",[]):
+        local={q["id"]:q for q in questions if q.get("unit_id")==unit.get("id")}
+        checked_groups=[]
+        for group in unit.get("grouped_rubrics",[]):
+            gid=group.get("id")
+            members=group.get("question_ids",[])
+            if group.get("competency_only"):
+                blockers.append("Bloque "+str(gid or "?")+" pendiente de integración de resultados competenciales y autorización de publicación")
+            try:
+                if not gid or gid in seen_groups or not 2<=len(members)<=20 or len(set(members))!=len(members):
+                    raise ValueError("Identidad o miembros del grupo inválidos")
+                if any(qid not in local or local[qid].get("type") not in ("open_text","short_text") or local[qid].get("short_text_policy") is not None for qid in members):
+                    raise ValueError("Miembros incompatibles")
+                rubric=Rubric.model_validate(group["rubric"])
+                competency_only=group.get("competency_only",False)
+                if type(competency_only) is not bool or (competency_only and not rubric.competency):
+                    raise ValueError("Identificación competencial inválida")
+                current_members=set(members)
+                for previous_members,previous_only,previous_competency in checked_groups:
+                    if current_members & previous_members and not (current_members==previous_members and competency_only and previous_only and rubric.competency.casefold()!=previous_competency):
+                        raise ValueError("Solapamiento o competencia duplicada")
+                source=conn.execute("SELECT content FROM rubric_versions WHERE id=%s",(group["rubric_version_id"],)).fetchone()
+                if not source or Rubric.model_validate(source[0])!=rubric:
+                    raise ValueError("Versión de rúbrica no coincidente")
+                maximum=sum(c.levels[-1].points for c in rubric.criteria)
+                if maximum<=0 or Decimal(str(group["points"]))!=maximum:
+                    raise ValueError("Puntuación agrupada incompatible")
+                seen_groups.add(gid)
+                checked_groups.append((current_members,competency_only,rubric.competency.casefold() if rubric.competency else None))
+            except (ValueError,TypeError,KeyError,ArithmeticError):
+                blockers.append("Bloque de corrección conjunta "+str(gid or "?")+" incompatible")
+    mids=set()
+    for q in questions:
+        if q.get("short_text_policy") is not None:
+            from bank import ShortTextPolicy
+            try:
+                if q.get("type")!="short_text" or q.get("rubric") is not None or q.get("rubric_version_id") is not None:
+                    raise ValueError("Política incompatible")
+                ShortTextPolicy.model_validate(q["short_text_policy"])
+            except (ValueError,TypeError):
+                blockers.append("Pregunta "+str(q.get("id","?"))+" con política de respuesta breve incompatible")
+        vid=q.get("bank_question_version_id")
+        row=conn.execute("SELECT review_status FROM bank_question_versions WHERE id=%s",(vid,)).fetchone() if vid else None
+        if not row or row[0]!="validated":blockers.append("Pregunta "+str(q.get("id","?"))+" sin validación vigente")
+        if vid:
+            source=conn.execute("""SELECT c.review_status,c.rights_status,c.variant,c.revision,t.candidate_revision
+                FROM bank_question_versions v JOIN released_bank_transfers t ON t.question_id=v.question_id
+                JOIN released_candidates c ON c.id=t.candidate_id WHERE v.id=%s""",(vid,)).fetchone()
+            if source and (source[0]!="reviewed" or source[1]!="permitted" or source[2]=="unknown" or source[3]!=source[4]):
+                blockers.append("Pregunta "+str(q.get("id","?"))+" con autorización de origen no vigente")
+        if q.get("image_id"):mids.add(q["image_id"])
+        options_images=q.get("option_images",[])
+        if options_images:
+            if q.get("type") not in ("single_choice","multiple_choice") or len(options_images)!=len(q.get("options",[])):
+                blockers.append("Pregunta "+str(q.get("id","?"))+" con imágenes de alternativas incompatibles")
+            else:
+                ids=set()
+                for image in options_images:
+                    if image is None:continue
+                    if not isinstance(image,dict) or type(image.get("id")) is not int or image["id"]<=0 or image["id"] in ids or not isinstance(image.get("alt"),str) or not image["alt"].strip():
+                        blockers.append("Pregunta "+str(q.get("id","?"))+" con imagen de alternativa inválida")
+                        continue
+                    ids.add(image["id"])
+                    mids.add(image["id"])
+                if not ids:blockers.append("Pregunta "+str(q.get("id","?"))+" sin imágenes de alternativas válidas")
+    for scope in [content,*content.get("units",[])]:
+        mids.update(i["id"] for i in scope.get("stimulus",{}).get("images",[]))
+        mids.update((scope.get("listening") or {}).get("media_ids",[]))
+    for mid in sorted(mids):
+        row=conn.execute("SELECT decision FROM media_reviews WHERE media_id=%s ORDER BY id DESC LIMIT 1",(mid,)).fetchone()
+        if not row or row[0]!="validated":blockers.append("Recurso "+str(mid)+" sin validación vigente")
+        source=conn.execute("""SELECT c.review_status,c.rights_status,c.variant,c.revision,t.candidate_revision
+            FROM released_media_transfers t JOIN released_candidates c ON c.id=t.candidate_id WHERE t.media_id=%s""",(mid,)).fetchone()
+        if source and (source[0]!="reviewed" or source[1]!="permitted" or source[2]=="unknown" or source[3]!=source[4]):
+            blockers.append("Recurso "+str(mid)+" con autorización de origen no vigente")
+    return blockers
+
+class PublicationDecision(BaseModel):
+    expected_event_id:int|None=Field(default=None,gt=0)
+    status:Literal["in_review","approved","published","returned","archived"]
+    note:str=Field(min_length=1,max_length=4000)
+
+@router.get("/exam-models/versions/{vid}/publication")
+def publication_status(vid:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(vid,)).fetchone()
+        if not row:raise HTTPException(404,"Versión inexistente")
+        blockers=publication_blockers(conn,row[0])
+        events=conn.execute("SELECT id,actor_id,status,note,created_at FROM exam_publication_events WHERE version_id=%s ORDER BY id DESC LIMIT 100",(vid,)).fetchall()
+    return {"status":events[0][2] if events else "technical_only","blockers":blockers,"events":[dict(zip(("id","actor_id","status","note","created_at"),e)) for e in events],"user_id":user["id"]}
+
+@router.post("/exam-models/versions/{vid}/publication",status_code=201)
+def publication_decision(vid:int,body:PublicationDecision,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT content FROM exam_versions WHERE id=%s FOR UPDATE",(vid,)).fetchone()
+        if not row:raise HTTPException(404,"Versión inexistente")
+        latest=conn.execute("SELECT id,actor_id,status FROM exam_publication_events WHERE version_id=%s ORDER BY id DESC LIMIT 1",(vid,)).fetchone()
+        if (latest[0] if latest else None)!=body.expected_event_id:raise HTTPException(409,"La decisión ha cambiado")
+        old=latest[2] if latest else "technical_only"
+        new=body.status
+        allowed={"technical_only":{"in_review"},"returned":{"in_review","archived"},"in_review":{"approved","returned"},"approved":{"published","returned","archived"},"published":{"archived"},"archived":set()}
+        if new not in allowed[old]:raise HTTPException(409,"Transición no permitida")
+        if new in ("approved","returned") and old=="in_review" and latest[1]==user["id"]:raise HTTPException(403,"La decisión requiere un gestor distinto del solicitante")
+        if not body.note.strip():raise HTTPException(422,"Justificación obligatoria")
+        if new in ("approved","published"):
+            blockers=publication_blockers(conn,row[0])
+            if blockers:raise HTTPException(422,{"message":"Existen contenidos sin validar","blockers":blockers})
+        eid=conn.execute("INSERT INTO exam_publication_events(version_id,actor_id,status,note) VALUES (%s,%s,%s,%s) RETURNING id",(vid,user["id"],new,body.note.strip())).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"exam_publication:{vid}:{old}:{new}:teacher:{user['id']}",))
+    return {"id":eid,"status":new}

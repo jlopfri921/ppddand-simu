@@ -1,0 +1,804 @@
+from decimal import Decimal, ROUND_HALF_UP
+import json
+import unicodedata
+from numeric_answers import parse_number
+import psycopg
+from psycopg.rows import dict_row
+from fastapi import APIRouter,Depends,HTTPException,Response
+from pydantic import BaseModel,Field
+from teachers import require_roles
+
+router=APIRouter(prefix="/api/teacher")
+manager=require_roles("manager")
+corrector=require_roles("corrector")
+reader=require_roles("manager","corrector")
+
+class Assignment(BaseModel):
+    teacher_ids:list[int]=Field(max_length=20)
+
+def access(conn,cid,user,owner_only=False):
+    row=conn.execute("""SELECT id,status,exam_version_id FROM convocations c WHERE id=%s
+        AND ((%s AND created_by=%s) OR (%s AND EXISTS
+        (SELECT 1 FROM convocation_correctors a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) FOR UPDATE""",
+        (cid,"manager" in user["roles"],user["id"],not owner_only and "corrector" in user["roles"],user["id"])).fetchone()
+    if not row:raise HTTPException(404,"Convocatoria no disponible")
+    return row
+
+@router.get("/correctors")
+def correctors(user=Depends(manager)):
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return {"teachers":conn.execute("SELECT id,idea_id FROM teachers WHERE enabled AND password_hash IS NOT NULL AND 'corrector'=ANY(roles) ORDER BY idea_id").fetchall()}
+
+@router.get("/convocations/{cid}/correctors")
+def assigned_correctors(cid:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        access(conn,cid,user,True)
+        return {"teacher_ids":[r[0] for r in conn.execute("SELECT teacher_id FROM convocation_correctors WHERE convocation_id=%s ORDER BY teacher_id",(cid,)).fetchall()]}
+
+@router.put("/convocations/{cid}/correctors")
+def assign(cid:int,body:Assignment,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        row=access(conn,cid,user,True)
+        if row[1]=="cancelled":raise HTTPException(409,"Convocatoria cancelada")
+        ids=sorted(set(body.teacher_ids))
+        for tid in ids:
+            if not conn.execute("SELECT 1 FROM teachers WHERE id=%s AND enabled AND password_hash IS NOT NULL AND 'corrector'=ANY(roles)",(tid,)).fetchone():raise HTTPException(422,"Corrector no disponible")
+        conn.execute("DELETE FROM convocation_correctors WHERE convocation_id=%s",(cid,))
+        for tid in ids:conn.execute("INSERT INTO convocation_correctors VALUES (%s,%s)",(cid,tid))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"correctors_assigned:{cid}:teacher:{user['id']}",))
+    return {"ok":True}
+
+@router.get("/correction/convocations")
+def list_assigned(response:Response,user=Depends(reader)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return {"convocations":conn.execute("""SELECT c.id,c.title,c.status,g.name AS group_name,s.name AS subject_name
+          FROM convocations c JOIN training_groups g ON g.id=c.group_id JOIN subjects s ON s.id=c.subject_id
+          WHERE c.status='closed' AND ((%s AND c.created_by=%s) OR (%s AND EXISTS
+          (SELECT 1 FROM convocation_correctors a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) ORDER BY c.id DESC""",
+          ("manager" in user["roles"],user["id"],"corrector" in user["roles"],user["id"])).fetchall()}
+
+def score_item(q,choice,text=None,choices=None):
+    maximum=Decimal(str(q["points"]))
+    if q["type"]=="numeric":
+        if not text or not text.strip():return "omitted",Decimal(0),maximum
+        try:correct=abs(parse_number(text)-Decimal(str(q["numeric_value"])))<=Decimal(str(q.get("numeric_tolerance",0)))
+        except ValueError:correct=False
+        return ("correct",maximum,maximum) if correct else ("incorrect",Decimal(0),maximum)
+    if q["type"]=="table_fill":
+        if not text:return "omitted",Decimal(0),maximum
+        values=json.loads(text)
+        cells=[c for r in q["table_rows"] for c in r if c["answers"] or c["numeric_value"] is not None]
+        def norm(v):
+            v=unicodedata.normalize("NFC",v.strip())
+            return v if q.get("case_sensitive") else v.casefold()
+        hits=0
+        for v,c in zip(values,cells):
+            if c["numeric_value"] is not None:
+                try:ok=abs(parse_number(v)-Decimal(str(c["numeric_value"])))<=Decimal(str(c["tolerance"]))
+                except ValueError:ok=False
+            else:ok=norm(v) in {norm(a) for a in c["answers"]}
+            hits+=int(ok)
+        if hits==len(cells):return "correct",maximum,maximum
+        if q.get("scoring")!="partial":return "incorrect",Decimal(0),maximum
+        score=(maximum*Decimal(hits)/Decimal(len(cells))).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP)
+        return ("partial" if score>0 else "incorrect"),score,maximum
+    if q["type"]=="cloze":
+        if not text:return "omitted",Decimal(0),maximum
+        answers=json.loads(text)
+        def normalize(v):
+            v=unicodedata.normalize("NFC",v.strip())
+            return v if q.get("case_sensitive") else v.casefold()
+        hits=sum(normalize(v) in {normalize(a) for a in accepted} for v,accepted in zip(answers,q["gaps"]))
+        if hits==len(q["gaps"]):return "correct",maximum,maximum
+        if q.get("scoring")!="partial":return "incorrect",Decimal(0),maximum
+        score=(maximum*Decimal(hits)/Decimal(len(q["gaps"]))).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP)
+        return ("partial" if score>0 else "incorrect"),score,maximum
+    if q["type"] in ("matching","ordering"):
+        if not choices or all(v<0 for v in choices):return "omitted",Decimal(0),maximum
+        hits=sum(a==b for a,b in zip(choices,q["correct_indices"]))
+        if hits==len(q["correct_indices"]):return "correct",maximum,maximum
+        if q.get("scoring")!="partial":return "incorrect",Decimal(0),maximum
+        score=(maximum*Decimal(hits)/Decimal(len(q["correct_indices"]))).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP)
+        return ("partial" if score>0 else "incorrect"),score,maximum
+    if q["type"]=="multiple_choice":
+        if not choices:return "omitted",Decimal(0),maximum
+        selected,correct=set(choices),set(q["correct_indices"])
+        if q.get("selection_score_rules") is not None:
+            # Explicit, locally reviewed scores override proportional scoring.
+            # Unlisted nonempty combinations receive zero.
+            rules=q["selection_score_rules"]
+            matched=next((r for r in rules if set(r["indices"])==selected),None)
+            score=Decimal(str(matched["points"])) if matched else Decimal(0)
+            if not score.is_finite() or not 0<=score<=maximum:
+                raise ValueError("Invalid explicit selection score")
+            return ("correct" if score==maximum else "partial" if score>0 else "incorrect"),score,maximum
+        if selected==correct:return "correct",maximum,maximum
+        if q.get("scoring")!="partial":return "incorrect",Decimal(0),maximum
+        hits=max(0,len(selected&correct)-len(selected-correct))
+        score=(maximum*Decimal(hits)/Decimal(len(correct))).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP)
+        return ("partial" if score>0 else "incorrect"),score,maximum
+    if q["type"]=="short_text" and q.get("short_text_policy") is not None:
+        if not text or not text.strip():return "omitted",Decimal(0),maximum
+        # Validate the immutable policy before applying it; do not infer tolerances.
+        from bank import ShortTextPolicy
+        policy=ShortTextPolicy.model_validate(q["short_text_policy"])
+        def normalize(v):
+            v=unicodedata.normalize("NFC",v.strip())
+            if policy.ignore_accents:
+                v=unicodedata.normalize("NFC","".join(c for c in unicodedata.normalize("NFD",v) if unicodedata.category(c)!="Mn"))
+            return v if policy.case_sensitive else v.casefold()
+        correct=normalize(text) in {normalize(v) for v in policy.accepted_answers}
+        return ("correct",maximum,maximum) if correct else ("incorrect",Decimal(0),maximum)
+    if q["type"] in ("open_text","short_text"):
+        return ("pending",None,maximum) if text and text.strip() else ("omitted",Decimal(0),maximum)
+    if q["type"] not in ("single_choice","true_false","hotspot"):return "pending",None,maximum
+    if choice is None:return "omitted",Decimal(0),maximum
+    if choice==q["correct_index"]:return "correct",maximum,maximum
+    return "incorrect",Decimal(0),maximum
+
+@router.post("/convocations/{cid}/correction/run")
+def run(cid:int,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        row=access(conn,cid,user)
+        if row[1]!="closed" or not row[2]:raise HTTPException(409,"Cierre la convocatoria antes de corregir")
+        if conn.execute("SELECT 1 FROM correction_runs WHERE convocation_id=%s",(cid,)).fetchone():
+            return {"corrected":True,"already_exists":True}
+        content=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]
+        questions=content["questions"]
+        groups=[g for u in content.get("units",[]) for g in u.get("grouped_rubrics",[])]
+        grouped_ids={qid for g in groups for qid in g["question_ids"]}
+        positions=conn.execute("SELECT position FROM participants WHERE convocation_id=%s AND submitted_at IS NOT NULL",(cid,)).fetchall()
+        answers={(p,q):(a,t,cs) for p,q,a,t,cs in conn.execute("SELECT position,question_id,choice,answer_text,choices FROM student_answers WHERE convocation_id=%s",(cid,)).fetchall()}
+        for (pos,) in positions:
+            for g in groups:
+                answered=any((answers.get((pos,qid),(None,None,None))[1] or "").strip() for qid in g["question_ids"])
+                conn.execute("INSERT INTO grouped_correction_items(convocation_id,position,group_id,status,score,max_score) VALUES (%s,%s,%s,%s,%s,%s)",(cid,pos,g["id"],"pending" if answered else "omitted",None if answered else Decimal(0),Decimal(str(g["points"]))))
+            for q in questions:
+                if q["id"] in grouped_ids:continue
+                status,score,maximum=score_item(q,*answers.get((pos,q["id"]),(None,None,None)))
+                conn.execute("INSERT INTO correction_items(convocation_id,position,question_id,status,score,max_score) VALUES (%s,%s,%s,%s,%s,%s)",(cid,pos,q["id"],status,score,maximum))
+        conn.execute("INSERT INTO correction_runs(convocation_id,teacher_id) VALUES (%s,%s)",(cid,user["id"]))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"correction_run:{cid}:teacher:{user['id']}",))
+    return {"corrected":True,"already_exists":False}
+
+def criterion_codes(rubric,levels):
+    # No inferred level for omissions, pending corrections or legacy records.
+    if not rubric or levels is None:return []
+    criteria=rubric.get("criteria",[])
+    if len(criteria)!=len(levels):return []
+    result=[]
+    for index,(criterion,level_index) in enumerate(zip(criteria,levels)):
+        if not isinstance(level_index,int) or not 0<=level_index<len(criterion["levels"]):return []
+        level=criterion["levels"][level_index]
+        if level.get("response_code") is not None:
+            result.append({"criterion_index":index,"title":criterion["title"],"level_index":level_index,"label":level["label"],"response_code":level["response_code"]})
+    return result
+
+@router.get("/convocations/{cid}/correction")
+def results(cid:int,response:Response,user=Depends(reader)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        row=access(conn,cid,user)
+        return correction_snapshot(conn,cid,row)
+
+
+def correction_snapshot(conn,cid,row):
+    if row[1]!="closed":raise HTTPException(409,"Convocatoria no cerrada")
+    content=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone() if row[2] else None
+    units=content[0].get("units",[]) if content else []
+    weighted=bool(units) and all("weight" in u for u in units)
+    result_scale=content[0].get("result_scale") if content else None
+    corrected=bool(conn.execute("SELECT 1 FROM correction_runs WHERE convocation_id=%s",(cid,)).fetchone())
+    participants=conn.execute("SELECT position,submitted_at IS NOT NULL,finish_reason FROM participants WHERE convocation_id=%s ORDER BY position",(cid,)).fetchall()
+    items=conn.execute("SELECT position,question_id,status,score,max_score,manual_levels FROM correction_items WHERE convocation_id=%s ORDER BY position,question_id",(cid,)).fetchall()
+    grouped_items=conn.execute("SELECT position,group_id,status,score,max_score,manual_levels FROM grouped_correction_items WHERE convocation_id=%s ORDER BY position,group_id",(cid,)).fetchall()
+    assigned=[r[0] for r in conn.execute("SELECT teacher_id FROM convocation_correctors WHERE convocation_id=%s ORDER BY teacher_id",(cid,)).fetchall()]
+    groups={g["id"]:g for u in units for g in u.get("grouped_rubrics",[])}
+    competency_group_ids={gid for gid,g in groups.items() if g.get("competency_only")}
+    member_ids={qid for g in groups.values() for qid in g["question_ids"]}
+    expected_questions={q["id"] for q in content[0]["questions"]}-member_ids if content else set()
+    grouped_by_position={}
+    for p,gid,status,score,maximum,levels in grouped_items:
+        g=groups.get(gid)
+        if g is None:raise HTTPException(409,"Corrección agrupada incompatible con el modelo")
+        grouped_by_position.setdefault(p,[]).append({"group_id":gid,"title":g["title"],"question_ids":g["question_ids"],"status":status,"score":float(score) if score is not None else None,"max_score":float(maximum),"manual":levels is not None or status=="pending","criterion_codes":criterion_codes(g.get("rubric"),levels),**({"competency_only":True,"competency":g["rubric"]["competency"]} if gid in competency_group_ids else {})})
+    question_codings={q["id"]:q.get("response_coding") for q in content[0]["questions"]} if content else {}
+    question_rubrics={q["id"]:q.get("rubric") for q in content[0]["questions"]} if content else {}
+    by_position={}
+    for p,q,s,v,m,levels in items:
+        item={"question_id":q,"status":s,"score":float(v) if v is not None else None,"max_score":float(m),"manual":levels is not None or s=="pending","criterion_codes":criterion_codes(question_rubrics.get(q),levels)}
+        coding=question_codings.get(q)
+        if coding is not None:
+            # Codes are labels of the immutable item version, not arithmetic scores.
+            item["response_code"]=coding.get(s) if s!="pending" else None
+            item["response_code_missing"]=s!="pending" and item["response_code"] is None
+        by_position.setdefault(p,[]).append(item)
+    rows=[]
+    for p,submitted,reason in participants:
+        records=by_position.get(p,[])
+        grouped=grouped_by_position.get(p,[])
+        competency_results=[i for i in grouped if i["group_id"] in competency_group_ids]
+        all_records=records+[i for i in grouped if i["group_id"] not in competency_group_ids]
+        evaluation_complete=corrected and submitted and bool(records or grouped) and {i["question_id"] for i in records}==expected_questions and {i["group_id"] for i in grouped}==set(groups) and all(i["score"] is not None for i in records+grouped)
+        # No global score for a model whose competency-only activities lack an approved aggregation policy.
+        complete=evaluation_complete and bool(all_records) and not competency_group_ids
+        unit_results=[]
+        for u in units:
+            expected_unit_questions=set(u["question_ids"])-member_ids
+            expected_unit_groups={g["id"] for g in u.get("grouped_rubrics",[]) if not g.get("competency_only")}
+            unit_has_competency=any(g.get("competency_only") for g in u.get("grouped_rubrics",[]))
+            individual_subset=[i for i in records if i["question_id"] in expected_unit_questions]
+            grouped_subset=[i for i in grouped if i["group_id"] in expected_unit_groups]
+            subset=individual_subset+grouped_subset
+            maximum=sum(Decimal(str(i["max_score"])) for i in subset)
+            unit_complete={i["question_id"] for i in individual_subset}==expected_unit_questions and {i["group_id"] for i in grouped_subset}==expected_unit_groups
+            earned=sum(Decimal(str(i["score"])) for i in subset) if subset and unit_complete and not unit_has_competency and all(i["score"] is not None for i in subset) else None
+            contribution=(earned*Decimal(str(u["weight"]))/maximum) if weighted and earned is not None and maximum>0 else None
+            unit_results.append({"id":u["id"],"title":u["title"],"weight":u.get("weight"),"score":float(earned) if earned is not None else None,"max_score":float(maximum) if subset else None,"weighted_points":float(contribution) if contribution is not None else None})
+        weighted_score=sum(Decimal(str(u["weighted_points"])) for u in unit_results).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP) if weighted and complete and all(u["weighted_points"] is not None for u in unit_results) else None
+        raw_max=sum(Decimal(str(i["max_score"])) for i in all_records)
+        raw_score=sum(Decimal(str(i["score"])) for i in all_records) if complete else None
+        ratio=weighted_score/Decimal(100) if weighted and weighted_score is not None else (raw_score/raw_max if not weighted and raw_score is not None and raw_max>0 else None)
+        normalized=(ratio*Decimal(result_scale)).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP) if result_scale is not None and ratio is not None else None
+        rows.append({"normalized_score":float(normalized) if normalized is not None else None,"unit_results":unit_results,"weighted_score":float(weighted_score) if weighted_score is not None else None,"position":p,"submitted":submitted,"finish_reason":reason,"items":records,"grouped_items":grouped,"competency_results":competency_results,"evaluation_complete":evaluation_complete,"global_score_blocked":bool(competency_group_ids),"score":float(raw_score) if complete else None,"max_score":float(raw_max) if all_records and not competency_group_ids else None})
+    return {"result_scale":result_scale,"weighted":weighted,"corrected":corrected,"corrector_ids":assigned,"participants":rows}
+
+# Institutional statistics expose aggregates only; never the individual correction rows.
+analyst=require_roles("analysis","leadership")
+MIN_AGGREGATE_SIZE=5
+
+def aggregate_snapshot(snapshot):
+    rows=snapshot["participants"]
+    submitted=[r for r in rows if r["submitted"]]
+    complete=[r for r in submitted if r["evaluation_complete"]]
+    ratios=[]
+    for r in complete:
+        if r["global_score_blocked"]:continue
+        if snapshot["weighted"]:
+            if r["weighted_score"] is not None:ratios.append(Decimal(str(r["weighted_score"])))
+        elif r["score"] is not None and r["max_score"] and r["max_score"]>0:
+            ratios.append(Decimal(str(r["score"]))*100/Decimal(str(r["max_score"])))
+    # Suppress the whole breakdown when a nonempty complementary cell is too small.
+    cells=[len(rows)-len(submitted),len(submitted)-len(complete),len(complete)-len(ratios),len(ratios)]
+    suppressed=len(rows)<MIN_AGGREGATE_SIZE or any(0<n<MIN_AGGREGATE_SIZE for n in cells)
+    return {"suppressed":suppressed,"minimum_cell_size":MIN_AGGREGATE_SIZE,
+        "registered":None if suppressed else len(rows),
+        "submitted":None if suppressed else len(submitted),
+        "evaluation_complete":None if suppressed else len(complete),
+        "global_score_eligible":None if suppressed else len(ratios),
+        "mean_percent":None if suppressed or not ratios else float((sum(ratios)/len(ratios)).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)),
+        "corrected":snapshot["corrected"],"weighted":snapshot["weighted"],
+        "result_scale":snapshot["result_scale"],"reference_kind":"simulator"}
+
+from typing import Literal
+from pydantic import model_validator
+
+class StatisticalReference(BaseModel):
+    model_config={"extra":"forbid","str_strip_whitespace":True}
+    schema_version:Literal[1]
+    reference_key:str=Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+    subject_id:int=Field(gt=0)
+    scope:Literal["centre","zone","similar_isec","andalusia"]
+    source_kind:Literal["official","institutional","synthetic"]
+    title:str=Field(min_length=1,max_length=200)
+    source:str=Field(min_length=1,max_length=1000)
+    academic_year:str=Field(pattern=r"^20[0-9]{2}-20[0-9]{2}$")
+    population:str=Field(min_length=1,max_length=500)
+    methodology:str=Field(min_length=1,max_length=2000)
+    isec_context:str|None=Field(default=None,min_length=1,max_length=500)
+    scale_label:str=Field(min_length=1,max_length=100)
+    scale_min:Decimal
+    scale_max:Decimal
+    mean:Decimal
+    sample_size:int|None=Field(default=None,ge=5)
+    @model_validator(mode="after")
+    def validate_reference(self):
+        if int(self.academic_year[5:])!=int(self.academic_year[:4])+1:
+            raise ValueError("Curso académico no consecutivo")
+        if not all(x.is_finite() and abs(x)<=1000000 for x in (self.scale_min,self.scale_max,self.mean)) or not self.scale_min<self.scale_max or not self.scale_min<=self.mean<=self.scale_max:
+            raise ValueError("Escala o media no válida")
+        if self.scope=="similar_isec" and not self.isec_context:
+            raise ValueError("Documente el contexto ISEC de referencia")
+        return self
+
+class ReferenceRevision(BaseModel):
+    model_config={"extra":"forbid"}
+    expected_revision:int=Field(ge=0)
+    reference:StatisticalReference
+
+@router.get("/analysis/references/subjects")
+def reference_subjects(response:Response,user=Depends(analyst)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return {"subjects":conn.execute("SELECT id,name,code FROM subjects WHERE active ORDER BY name").fetchall()}
+
+@router.get("/analysis/references/{reference_key}/history")
+def reference_history(reference_key:str,response:Response,user=Depends(analyst)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        rows=conn.execute("""SELECT id,reference_key,revision,subject_id,content,created_at
+            FROM analysis_references WHERE reference_key=%s ORDER BY revision DESC LIMIT 200""",(reference_key,)).fetchall()
+        if not rows:raise HTTPException(404,"Referente no disponible")
+        return {"references":rows,"limit":200}
+
+@router.get("/analysis/references")
+def list_statistical_references(response:Response,subject_id:int|None=None,user=Depends(analyst)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        rows=conn.execute("""SELECT DISTINCT ON (reference_key) id,reference_key,revision,subject_id,content,created_at
+            FROM analysis_references WHERE (%s::integer IS NULL OR subject_id=%s)
+            ORDER BY reference_key,revision DESC LIMIT 200""",(subject_id,subject_id)).fetchall()
+    return {"references":rows,"limit":200,"comparison_enabled":False}
+
+@router.post("/analysis/references",status_code=201)
+def create_statistical_reference(body:ReferenceRevision,user=Depends(require_roles("leadership"))):
+    ref=body.reference
+    with psycopg.connect() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",("analysis_reference:"+ref.reference_key,))
+        if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(ref.subject_id,)).fetchone():
+            raise HTTPException(422,"Materia no disponible")
+        previous=conn.execute("SELECT revision,subject_id FROM analysis_references WHERE reference_key=%s ORDER BY revision DESC LIMIT 1",(ref.reference_key,)).fetchone()
+        current=previous[0] if previous else 0
+        if current!=body.expected_revision:raise HTTPException(409,"Revisión de referencia desactualizada")
+        if previous and previous[1]!=ref.subject_id:raise HTTPException(422,"La materia del referente no puede cambiar")
+        content=ref.model_dump(mode="json")
+        content["verification"]="declared_unverified"
+        rid=conn.execute("""INSERT INTO analysis_references(reference_key,revision,subject_id,created_by,content)
+            VALUES (%s,%s,%s,%s,%s) RETURNING id""",(ref.reference_key,current+1,ref.subject_id,user["id"],Jsonb(content))).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"analysis_reference_created:{rid}:teacher:{user['id']}",))
+    return {"id":rid,"revision":current+1,"verification":"declared_unverified","comparison_enabled":False}
+
+@router.get("/analysis/convocations")
+def analysis_catalog(response:Response,user=Depends(analyst)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        rows=conn.execute("""SELECT c.id,c.exam_version_id,c.scheduled_at,s.name AS subject_name,g.name AS group_name
+            FROM convocations c JOIN subjects s ON s.id=c.subject_id
+            JOIN training_groups g ON g.id=c.group_id
+            WHERE c.status='closed' AND c.exam_version_id IS NOT NULL
+            ORDER BY c.scheduled_at DESC,c.id DESC LIMIT 200""").fetchall()
+    return {"convocations":rows,"limit":200,"reference_kind":"simulator"}
+
+@router.get("/analysis/comparison")
+def analysis_comparison(response:Response,exam_version_id:int, user=Depends(analyst)):
+    """Compare only fixed exam versions; do not pool repeated attempts or incompatible scales."""
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        with conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            candidates=conn.execute("""SELECT c.id,c.status,c.exam_version_id,c.scheduled_at,g.name,s.name
+                FROM convocations c JOIN training_groups g ON g.id=c.group_id
+                JOIN subjects s ON s.id=c.subject_id
+                WHERE c.status='closed' AND c.exam_version_id=%s
+                ORDER BY c.scheduled_at DESC,c.id DESC LIMIT 51""",(exam_version_id,)).fetchall()
+            if not candidates:raise HTTPException(404,"Versión sin convocatorias cerradas")
+            entries=[]
+            for row in candidates[:50]:
+                stats=aggregate_snapshot(correction_snapshot(conn,row[0],row[:3]))
+                entries.append({"convocation_id":row[0],"scheduled_at":row[3],"group_name":row[4],"subject_name":row[5],"statistics":stats})
+    return {"exam_version_id":exam_version_id,"convocations":entries,"truncated":len(candidates)>50,
+        "reference_kind":"simulator","aggregation":"separate_convocations","pooled_result":None}
+
+def competency_snapshot(snapshot,model):
+    """Descriptive item indicators, not a calibrated competency scale."""
+    dimensions=("specific_competencies","assessment_criteria","basic_knowledge","cognitive_processes","skill")
+    grouped_members={qid for u in model.get("units",[]) for g in u.get("grouped_rubrics",[]) for qid in g["question_ids"]}
+    mappings={}
+    for q in model.get("questions",[]):
+        if q["id"] in grouped_members:continue
+        curriculum=q.get("curriculum") or {}
+        basis=curriculum.get("mapping_basis")
+        if basis not in ("teacher_estimate","documented"):continue
+        for dimension in dimensions:
+            values=curriculum.get(dimension) or []
+            if isinstance(values,str):values=[values]
+            for label in set(values):
+                if label.strip():
+                    key=(dimension,curriculum.get("profile") or "",basis,label)
+                    mappings.setdefault(key,set()).add(q["id"])
+    rows=snapshot["participants"]
+    output=[]
+    def indicator(dimension,profile,basis,label,ids,grouped=False):
+        ratios=[]
+        for participant in rows:
+            if not participant["submitted"]:continue
+            records=participant["competency_results"] if grouped else participant["items"]
+            key="group_id" if grouped else "question_id"
+            selected=[i for i in records if i[key] in ids]
+            if {i[key] for i in selected}!=ids or any(i["score"] is None for i in selected):continue
+            maximum=sum(Decimal(str(i["max_score"])) for i in selected)
+            if maximum>0:
+                ratios.append(100*sum(Decimal(str(i["score"])) for i in selected)/maximum)
+        n=len(ratios)
+        suppressed=len(rows)<MIN_AGGREGATE_SIZE or any(0<x<MIN_AGGREGATE_SIZE for x in (n,len(rows)-n))
+        output.append({"dimension":dimension,"profile":profile,"mapping_basis":basis,"label":label,
+            "item_count":len(ids),"eligible":None if suppressed else n,"suppressed":suppressed,
+            "mean_percent":None if suppressed or not n else float((sum(ratios)/n).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP))})
+    for (dimension,profile,basis,label),ids in sorted(mappings.items()):
+        indicator(dimension,profile,basis,label,ids)
+    for u in model.get("units",[]):
+        for g in u.get("grouped_rubrics",[]):
+            if g.get("competency_only") and g.get("rubric",{}).get("competency"):
+                indicator("independent_rubric","","rubric",g["rubric"]["competency"],{g["id"]},True)
+    # A withheld denominator must not be reconstructed from related indicators.
+    if aggregate_snapshot(snapshot)["suppressed"] or any(i["suppressed"] for i in output):
+        for i in output:i.update(suppressed=True,eligible=None,mean_percent=None)
+    return {"indicators":output,"minimum_cell_size":MIN_AGGREGATE_SIZE,"reference_kind":"simulator",
+        "method":"descriptive_item_percentages","grouped_items_excluded_from_curriculum":len(grouped_members)}
+
+@router.get("/analysis/convocations/{cid}/competencies")
+def analysis_competencies(cid:int,response:Response,user=Depends(analyst)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        with conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            row=conn.execute("SELECT id,status,exam_version_id FROM convocations WHERE id=%s AND status='closed' AND exam_version_id IS NOT NULL",(cid,)).fetchone()
+            if not row:raise HTTPException(404,"Convocatoria cerrada no disponible")
+            model=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]
+            return competency_snapshot(correction_snapshot(conn,cid,row),model)
+
+report_reader=require_roles("results","leadership")
+
+class ReportRequest(BaseModel):
+    model_config={"extra":"forbid","str_strip_whitespace":True}
+    convocation_id:int=Field(gt=0)
+    recipient:Literal["direction","etcp","faculty","department","other"]
+    recipient_detail:str|None=Field(default=None,min_length=1,max_length=150)
+    purpose:str=Field(min_length=1,max_length=500)
+    @model_validator(mode="after")
+    def check_recipient(self):
+        if self.recipient in ("department","other") and not self.recipient_detail:
+            raise ValueError("Identifique el destinatario")
+        return self
+
+@router.get("/reports/convocations")
+def report_catalog(response:Response,user=Depends(report_reader)):
+    return analysis_catalog(response,user)
+
+@router.post("/reports/preview")
+def report_preview(body:ReportRequest,response:Response,user=Depends(report_reader)):
+    from datetime import datetime,timezone
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        with conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            row=conn.execute("""SELECT c.id,c.status,c.exam_version_id,c.scheduled_at,s.name,g.name
+                FROM convocations c JOIN subjects s ON s.id=c.subject_id
+                JOIN training_groups g ON g.id=c.group_id
+                WHERE c.id=%s AND c.status='closed' AND c.exam_version_id IS NOT NULL""",(body.convocation_id,)).fetchone()
+            if not row:raise HTTPException(404,"Convocatoria cerrada no disponible")
+            snapshot=correction_snapshot(conn,row[0],row[:3])
+            stats=aggregate_snapshot(snapshot)
+            model=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]
+            competencies=competency_snapshot(snapshot,model)
+            for indicator in competencies["indicators"]:
+                if not indicator["suppressed"] and indicator["mean_percent"] is not None and indicator["eligible"] is not None:
+                    indicator["evidence_token"]=evidence_token(indicator)
+    return {"schema_version":1,"status":"draft","reference_kind":"simulator",
+        "generated_at":datetime.now(timezone.utc).isoformat(),
+        "recipient":body.recipient,"recipient_detail":body.recipient_detail,"purpose":body.purpose,
+        "scope":{"convocation_id":row[0],"exam_version_id":row[2],"scheduled_at":row[3],"subject":row[4],"group":row[5]},
+        "statistics":stats,"competencies":competencies,
+        "methodology":"Media de porcentajes individuales válidos, con ponderación por unidad cuando procede. Indicadores curriculares descriptivos, no escalas calibradas.",
+        "limitations":["Resultados de simulación, no oficiales.","Supresión de celdas pequeñas y complementarias.","No se acredita comparabilidad externa ni causalidad.","Borrador sujeto a revisión humana; no implica envío ni concede acceso al destinatario."],
+        "external_comparison_enabled":False}
+
+class ImprovementActionInput(BaseModel):
+    model_config={"extra":"forbid","str_strip_whitespace":True}
+    evidence_index:int|None=Field(default=None,ge=0)
+    evidence_token:str|None=Field(default=None,pattern=r"^[a-f0-9]{64}$")
+    need:str=Field(default="",max_length=500)
+    action:str=Field(default="",max_length=500)
+    responsible:str=Field(default="",max_length=500)
+    deadline:str=Field(default="",pattern=r"^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})?$")
+    indicator:str=Field(default="",max_length=500)
+    target:str=Field(default="",max_length=500)
+    review:str=Field(default="",max_length=500)
+
+class ReportDraftInput(BaseModel):
+    model_config={"extra":"forbid"}
+    request:ReportRequest
+    actions:list[ImprovementActionInput]=Field(default_factory=list,max_length=20)
+
+class ReportDraftRevision(ReportDraftInput):
+    expected_revision:int=Field(gt=0)
+
+def evidence_token(indicator):
+    import hashlib
+    return hashlib.sha256(json.dumps(indicator,sort_keys=True,ensure_ascii=False,separators=(",",":")).encode("utf-8")).hexdigest()
+
+def report_draft_content(body,response,user):
+    from fastapi.encoders import jsonable_encoder
+    report=report_preview(body.request,response,user)
+    available=[i for i in report["competencies"]["indicators"] if not i["suppressed"] and i["mean_percent"] is not None and i["eligible"] is not None]
+    actions=[]
+    for action in body.actions:
+        item=action.model_dump(mode="json")
+        if action.evidence_index is not None:
+            if action.evidence_index>=len(available):raise HTTPException(422,"Evidencia no disponible")
+            selected=available[action.evidence_index]
+            if action.evidence_token!=selected.get("evidence_token"):
+                raise HTTPException(409,"La evidencia ha cambiado. Genere y revise un nuevo borrador antes de guardar.")
+            item["evidence"]=selected
+        else:
+            if action.evidence_token is not None:raise HTTPException(422,"Evidencia sin referencia")
+            item["evidence"]=None
+        actions.append(item)
+    return jsonable_encoder({"request":body.request,"report":report,"actions":actions})
+
+@router.get("/reports/drafts")
+def report_drafts(response:Response,user=Depends(report_reader)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return {"drafts":conn.execute("""SELECT id,revision,updated_at,content->'report'->'scope' AS scope,
+            content->'report'->>'recipient' AS recipient FROM report_drafts WHERE owner_id=%s ORDER BY updated_at DESC,id DESC LIMIT 100""",(user["id"],)).fetchall(),"limit":100}
+
+@router.get("/reports/drafts/{did}")
+def report_draft_detail(did:int,response:Response,user=Depends(report_reader)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        row=conn.execute("SELECT id,revision,content,updated_at FROM report_drafts WHERE id=%s AND owner_id=%s",(did,user["id"])).fetchone()
+        if not row:raise HTTPException(404,"Borrador no disponible")
+    return row
+
+@router.post("/reports/drafts",status_code=201)
+def create_report_draft(body:ReportDraftInput,response:Response,user=Depends(report_reader)):
+    content=report_draft_content(body,response,user)
+    with psycopg.connect() as conn:
+        rid=conn.execute("INSERT INTO report_drafts(owner_id,content) VALUES (%s,%s) RETURNING id",(user["id"],Jsonb(content))).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"report_draft_created:{rid}:teacher:{user['id']}",))
+    return {"id":rid,"revision":1,"content":content}
+
+@router.put("/reports/drafts/{did}")
+def revise_report_draft(did:int,body:ReportDraftRevision,response:Response,user=Depends(report_reader)):
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT revision FROM report_drafts WHERE id=%s AND owner_id=%s FOR UPDATE",(did,user["id"])).fetchone()
+        if not row:raise HTTPException(404,"Borrador no disponible")
+        if row[0]!=body.expected_revision:raise HTTPException(409,"Revisión desactualizada")
+        content=report_draft_content(body,response,user)
+        conn.execute("UPDATE report_drafts SET revision=revision+1,content=%s,updated_at=now() WHERE id=%s",(Jsonb(content),did))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"report_draft_revised:{did}:teacher:{user['id']}",))
+    return {"id":did,"revision":body.expected_revision+1,"content":content}
+
+def render_report_content(draft,line,heading,field):
+    """Single content source for PDF and editable Word exports."""
+    content=draft["content"]
+    report=content["report"]
+    scope=report["scope"]
+    stats=report["statistics"]
+    recipients={"direction":"Equipo directivo","etcp":"ETCP","faculty":"Claustro","department":"Departamento didáctico","other":"Otro destinatario autorizado"}
+    dimensions={"specific_competencies":"Competencias específicas","assessment_criteria":"Criterios de evaluación","basic_knowledge":"Saberes básicos","cognitive_processes":"Procesos cognitivos","skill":"Destrezas","independent_rubric":"Rúbrica independiente"}
+    line("Informe de resultados del simulador","Title")
+    line("BORRADOR — REVISIÓN HUMANA PENDIENTE","Heading2")
+    field("Documento",f'{draft["id"]} / revisión {draft["revision"]}')
+    field("Destinatario",recipients.get(report["recipient"],report["recipient"])+(" — "+report["recipient_detail"] if report["recipient_detail"] else ""))
+    field("Finalidad",report["purpose"])
+    field("Ámbito",f'{scope["subject"]} · {scope["group"]}')
+    field("Fecha de convocatoria",scope["scheduled_at"])
+    field("Convocatoria y versión",f'{scope["convocation_id"]} / {scope["exam_version_id"]}')
+    field("Generado",report["generated_at"])
+    heading("1. Resultados agregados")
+    if stats["suppressed"]:line("Datos suprimidos por privacidad.")
+    else:
+        for key,label in (("registered","Inscritos"),("submitted","Entregadas"),("evaluation_complete","Evaluaciones completas"),("global_score_eligible","Resultados válidos"),("mean_percent","Rendimiento medio (%)")):
+            field(label,stats[key])
+    heading("2. Indicadores curriculares y competenciales")
+    if not report["competencies"]["indicators"]:line("No hay indicadores curriculares disponibles.")
+    for i in report["competencies"]["indicators"]:
+        line(f'{dimensions.get(i["dimension"],i["dimension"])}: {i["label"]}',"Heading3")
+        field("Perfil y base",f'{i["profile"] or "Sin perfil"} / {i["mapping_basis"]}')
+        field("Ítems o rúbricas",i["item_count"])
+        if i["suppressed"]:line("Datos suprimidos por privacidad.")
+        else:
+            field("Resultados válidos",i["eligible"])
+            field("Media (%)",i["mean_percent"])
+    heading("3. Propuestas y plan de mejora")
+    if not content["actions"]:line("No se han incorporado actuaciones.")
+    for n,a in enumerate(content["actions"],1):
+        line(f"Actuación {n} — pendiente de aprobación","Heading3")
+        e=a.get("evidence")
+        if e and not e["suppressed"]:field("Evidencia",f'{e["label"]} · {e["mean_percent"]} % (n={e["eligible"]})')
+        else:line("Observación docente sin indicador asociado.")
+        for key,label in (("need","Necesidad"),("action","Actuación"),("responsible","Responsable"),("deadline","Fecha prevista"),("indicator","Indicador"),("target","Meta"),("review","Revisión")):
+            field(label,a.get(key) or "Pendiente")
+    heading("4. Metodología")
+    line(report["methodology"])
+    heading("5. Limitaciones")
+    for item in report["limitations"]:line(item)
+
+
+def report_pdf(draft):
+    from io import BytesIO
+    from xml.sax.saxutils import escape
+    from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import mm
+    from reportlab.lib import colors
+    buffer=BytesIO()
+    styles=getSampleStyleSheet()
+    styles["BodyText"].spaceAfter=5
+    styles["BodyText"].splitLongWords=1
+    story=[]
+    def line(value,style="BodyText"):
+        story.append(Paragraph(escape(str(value)).replace("\n","<br/>"),styles[style]))
+    def heading(value):line(value,"Heading2")
+    def field(label,value):line(f"{label}: {value if value is not None else 'No calculable'}")
+    render_report_content(draft,line,heading,field)
+    def footer(canvas,doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica",8)
+        canvas.setFillColor(colors.HexColor("#475569"))
+        canvas.drawString(18*mm,12*mm,"SIMULADOR · BORRADOR · NO OFICIAL")
+        canvas.drawRightString(192*mm,12*mm,f"Página {doc.page}")
+        canvas.restoreState()
+    doc=SimpleDocTemplate(buffer,pagesize=A4,leftMargin=18*mm,rightMargin=18*mm,topMargin=18*mm,bottomMargin=20*mm,title="Informe del simulador - borrador",author="Simulador")
+    doc.build(story,onFirstPage=footer,onLaterPages=footer)
+    return buffer.getvalue()
+
+@router.get("/reports/drafts/{did}/pdf")
+def export_report_pdf(did:int,response:Response,expected_revision:int,user=Depends(report_reader)):
+    draft=report_draft_detail(did,response,user)
+    if draft["revision"]!=expected_revision:raise HTTPException(409,"Revisión desactualizada. Actualice la lista de borradores.")
+    document=report_pdf(draft)
+    with psycopg.connect() as conn:
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"report_draft_exported:pdf:{did}:revision:{expected_revision}:teacher:{user['id']}",))
+    return Response(content=document,media_type="application/pdf",headers={
+        "Cache-Control":"no-store","X-Content-Type-Options":"nosniff",
+        "Content-Disposition":f'attachment; filename="informe-{did}-r{draft["revision"]}-borrador.pdf"'})
+
+def report_docx(draft):
+    """Build a minimal editable OOXML document without external dependencies."""
+    from io import BytesIO
+    from zipfile import ZipFile, ZIP_DEFLATED
+    from xml.sax.saxutils import escape
+    import re
+    paragraphs=[]
+    def line(value,style="BodyText"):
+        value=re.sub(r"[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]", "", str(value))
+        runs="<w:br/>".join('<w:t xml:space="preserve">'+escape(part)+'</w:t>' for part in value.replace("\r\n","\n").replace("\r","\n").split("\n"))
+        paragraphs.append(f'<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr><w:r>{runs}</w:r></w:p>')
+    def heading(value):line(value,"Heading2")
+    def field(label,value):line(f"{label}: {value if value is not None else 'No calculable'}")
+    render_report_content(draft,line,heading,field)
+    ns="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    pkg="http://schemas.openxmlformats.org/package/2006/relationships"
+    ct="http://schemas.openxmlformats.org/package/2006/content-types"
+    declaration='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    styles=[]
+    for name,size,bold in (("Normal",22,False),("BodyText",22,False),("Title",36,True),("Heading2",28,True),("Heading3",24,True)):
+        heading_level={"Heading2":1,"Heading3":2}.get(name)
+        style_attrs=' w:default="1"' if name=="Normal" else ""
+        inheritance="" if name=="Normal" else '<w:basedOn w:val="Normal"/><w:next w:val="BodyText"/>'
+        keep='<w:keepNext/><w:keepLines/>' if bold else ""
+        outline=f'<w:outlineLvl w:val="{heading_level}"/>' if heading_level is not None else ""
+        ppr=f'<w:pPr>{keep}<w:spacing w:before="{180 if bold else 0}" w:after="120"/>{outline}</w:pPr>'
+        color="243B53" if bold else "202124"
+        styles.append(f'<w:style w:type="paragraph" w:styleId="{name}"{style_attrs}><w:name w:val="{name}"/>{inheritance}{ppr}<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>'+("<w:b/>" if bold else "")+f'<w:color w:val="{color}"/><w:sz w:val="{size}"/><w:lang w:val="es-ES"/></w:rPr></w:style>')
+    parts={
+        "[Content_Types].xml":f'<Types xmlns="{ct}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>',
+        "_rels/.rels":f'<Relationships xmlns="{pkg}"><Relationship Id="rId1" Type="{rel}/officeDocument" Target="word/document.xml"/></Relationships>',
+        "word/_rels/document.xml.rels":f'<Relationships xmlns="{pkg}"><Relationship Id="rId1" Type="{rel}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="{rel}/footer" Target="footer1.xml"/></Relationships>',
+        "word/styles.xml":f'<w:styles xmlns:w="{ns}">{"".join(styles)}</w:styles>',
+        "word/footer1.xml":f'<w:ftr xmlns:w="{ns}"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t xml:space="preserve">SIMULADOR · BORRADOR · NO OFICIAL · Página </w:t></w:r><w:fldSimple w:instr="PAGE"><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>',
+        "word/document.xml":f'<w:document xmlns:w="{ns}" xmlns:r="{rel}"><w:body>{"".join(paragraphs)}<w:sectPr><w:footerReference w:type="default" r:id="rId2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1020" w:right="1020" w:bottom="1134" w:left="1020" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>'
+    }
+    buffer=BytesIO()
+    with ZipFile(buffer,"w",compression=ZIP_DEFLATED) as archive:
+        for path,xml in parts.items():archive.writestr(path,declaration+xml)
+    return buffer.getvalue()
+
+@router.get("/reports/drafts/{did}/docx")
+def export_report_docx(did:int,response:Response,expected_revision:int,user=Depends(report_reader)):
+    draft=report_draft_detail(did,response,user)
+    if draft["revision"]!=expected_revision:raise HTTPException(409,"Revisión desactualizada. Actualice la lista de borradores.")
+    document=report_docx(draft)
+    with psycopg.connect() as conn:
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"report_draft_exported:docx:{did}:revision:{expected_revision}:teacher:{user['id']}",))
+    return Response(content=document,media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",headers={
+        "Cache-Control":"no-store","X-Content-Type-Options":"nosniff",
+        "Content-Disposition":f'attachment; filename="informe-{did}-r{draft["revision"]}-borrador.docx"'})
+
+@router.delete("/reports/drafts/{did}")
+def delete_report_draft(did:int,user=Depends(report_reader)):
+    with psycopg.connect() as conn:
+        row=conn.execute("DELETE FROM report_drafts WHERE id=%s AND owner_id=%s RETURNING id",(did,user["id"])).fetchone()
+        if not row:raise HTTPException(404,"Borrador no disponible")
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"report_draft_deleted:{did}:teacher:{user['id']}",))
+    return {"ok":True}
+
+@router.get("/analysis/convocations/{cid}")
+def analysis_convocation(cid:int,response:Response,user=Depends(analyst)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        with conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            row=conn.execute("SELECT id,status,exam_version_id FROM convocations WHERE id=%s AND status='closed'",(cid,)).fetchone()
+            if not row:raise HTTPException(404,"Convocatoria cerrada no disponible")
+            return aggregate_snapshot(correction_snapshot(conn,cid,row))
+
+
+
+from psycopg.types.json import Jsonb
+from rubrics import Rubric
+
+class ManualInput(BaseModel):
+    levels:list[int]=Field(min_length=1,max_length=20)
+    expected_revision:int=Field(ge=0)
+
+def manual_question(conn,cid,pos,qid,user):
+    row=access(conn,cid,user)
+    if row[1]!="closed":raise HTTPException(409,"Convocatoria no cerrada")
+    q=next((q for q in conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]["questions"] if q["id"]==qid),None)
+    if not q or q["type"] not in ("open_text","short_text") or not q.get("rubric"):raise HTTPException(404,"Pregunta con rúbrica no disponible")
+    item=conn.execute("SELECT status,manual_levels,revision FROM correction_items WHERE convocation_id=%s AND position=%s AND question_id=%s FOR UPDATE",(cid,pos,qid)).fetchone()
+    if not item or item[0]=="omitted":raise HTTPException(404,"Respuesta corregible no disponible")
+    answer=conn.execute("SELECT answer_text FROM student_answers WHERE convocation_id=%s AND position=%s AND question_id=%s",(cid,pos,qid)).fetchone()
+    if not answer or not answer[0] or not answer[0].strip():raise HTTPException(404,"Respuesta no disponible")
+    return q,item,answer[0]
+
+@router.get("/convocations/{cid}/correction/{pos}/{qid}")
+def manual_detail(cid:int,pos:int,qid:str,response:Response,user=Depends(reader)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        q,item,text=manual_question(conn,cid,pos,qid,user)
+        content=conn.execute("SELECT v.content FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id WHERE c.id=%s",(cid,)).fetchone()[0]
+        unit=next((u for u in content.get("units",[]) if u["id"]==q.get("unit_id")),None)
+    return {"unit_title":unit["title"] if unit else None,"stimulus_text":q.get("stimulus_text") or (unit["stimulus"]["text"] if unit else content["stimulus"]["text"]),"max_score":q["points"],"prompt":q["prompt"],"answer":text,"rubric":q["rubric"],"levels":item[1],"revision":item[2]}
+
+@router.put("/convocations/{cid}/correction/{pos}/{qid}")
+def manual_save(cid:int,pos:int,qid:str,body:ManualInput,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        q,item,_=manual_question(conn,cid,pos,qid,user)
+        if item[2]!=body.expected_revision:raise HTTPException(409,"Otra corrección ha modificado la respuesta")
+        rubric=Rubric.model_validate(q["rubric"])
+        if len(body.levels)!=len(rubric.criteria) or any(not 0<=n<len(c.levels) for n,c in zip(body.levels,rubric.criteria)):raise HTTPException(422,"Niveles no válidos")
+        score=sum(c.levels[n].points for n,c in zip(body.levels,rubric.criteria))
+        rubric_maximum=sum(c.levels[-1].points for c in rubric.criteria)
+        maximum=Decimal(str(q["points"]))
+        status="correct" if score==rubric_maximum else "incorrect" if score==0 else "partial"
+        score=(score*maximum/rubric_maximum).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP) if rubric_maximum>0 else Decimal(0)
+        conn.execute("UPDATE correction_items SET status=%s,score=%s,manual_levels=%s,corrected_by=%s,corrected_at=now(),revision=revision+1 WHERE convocation_id=%s AND position=%s AND question_id=%s",(status,score,Jsonb(body.levels),user["id"],cid,pos,qid))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"manual_correction:{cid}:{pos}:{qid}:teacher:{user['id']}",))
+    return {"score":float(score),"max_score":float(maximum),"revision":item[2]+1}
+
+
+def grouped_question(conn,cid,pos,gid,user):
+    row=access(conn,cid,user)
+    if row[1]!="closed" or not row[2]:raise HTTPException(409,"Convocatoria no cerrada")
+    content=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]
+    unit=next((u for u in content.get("units",[]) if any(g["id"]==gid for g in u.get("grouped_rubrics",[]))),None)
+    if unit is None:raise HTTPException(404,"Grupo de corrección no disponible")
+    group=next(g for g in unit["grouped_rubrics"] if g["id"]==gid)
+    item=conn.execute("SELECT status,manual_levels,revision,max_score,score FROM grouped_correction_items WHERE convocation_id=%s AND position=%s AND group_id=%s FOR UPDATE",(cid,pos,gid)).fetchone()
+    if not item:raise HTTPException(404,"Corrección conjunta no disponible")
+    texts=dict(conn.execute("SELECT question_id,answer_text FROM student_answers WHERE convocation_id=%s AND position=%s AND question_id=ANY(%s)",(cid,pos,group["question_ids"])).fetchall())
+    questions={q["id"]:q for q in content["questions"]}
+    responses=[{"question_id":qid,"prompt":questions[qid]["prompt"],"stimulus_text":questions[qid].get("stimulus_text") or unit.get("stimulus",{}).get("text",""),"answer":texts.get(qid) or ""} for qid in group["question_ids"]]
+    return group,item,responses
+
+@router.get("/convocations/{cid}/grouped-correction/{pos}/{gid}")
+def grouped_detail(cid:int,pos:int,gid:str,response:Response,user=Depends(reader)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        group,item,responses=grouped_question(conn,cid,pos,gid,user)
+    return {"group_id":gid,"title":group["title"],"responses":responses,"rubric":group["rubric"],"competency_only":bool(group.get("competency_only")),"status":item[0],"levels":item[1],"revision":item[2],"max_score":float(item[3]),"score":float(item[4]) if item[4] is not None else None}
+
+@router.put("/convocations/{cid}/grouped-correction/{pos}/{gid}")
+def grouped_save(cid:int,pos:int,gid:str,body:ManualInput,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        group,item,responses=grouped_question(conn,cid,pos,gid,user)
+        if item[0]=="omitted":raise HTTPException(409,"Bloque completamente omitido")
+        if item[2]!=body.expected_revision:raise HTTPException(409,"Otra corrección ha modificado el grupo")
+        rubric=Rubric.model_validate(group["rubric"])
+        if len(body.levels)!=len(rubric.criteria) or any(not 0<=n<len(c.levels) for n,c in zip(body.levels,rubric.criteria)):raise HTTPException(422,"Niveles no válidos")
+        maximum=sum(c.levels[-1].points for c in rubric.criteria)
+        if maximum!=item[3]:raise HTTPException(409,"Puntuación máxima incoherente")
+        score=sum(c.levels[n].points for n,c in zip(body.levels,rubric.criteria))
+        status="correct" if score==maximum else "incorrect" if score==0 else "partial"
+        conn.execute("UPDATE grouped_correction_items SET status=%s,score=%s,manual_levels=%s,corrected_by=%s,corrected_at=now(),revision=revision+1 WHERE convocation_id=%s AND position=%s AND group_id=%s",(status,score,Jsonb(body.levels),user["id"],cid,pos,gid))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"grouped_correction:{cid}:{pos}:{gid}:teacher:{user['id']}",))
+    return {"score":float(score),"max_score":float(maximum),"revision":item[2]+1,"status":status}

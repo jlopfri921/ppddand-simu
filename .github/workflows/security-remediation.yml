@@ -1,0 +1,58 @@
+name: Security remediation candidates
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - .github/workflows/security-remediation.yml
+permissions:
+  contents: read
+jobs:
+  candidates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: mkdir -p candidate-evidence
+      - name: Vite candidate
+        working-directory: frontend
+        run: |
+          npm install --save-dev --save-exact vite@6.4.6 --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --no-audit --no-fund
+          npm run build
+          cp package.json package-lock.json ../candidate-evidence/
+          npm audit --json > ../candidate-evidence/npm-audit.json
+      - name: Python candidate
+        if: always()
+        run: |
+          python -m venv "$RUNNER_TEMP/candidate"
+          P="$RUNNER_TEMP/candidate/bin"
+          sed -E '/^fastapi==/d; /^starlette==/d; /^Pillow[<>=]/Id' backend/requirements.txt > candidate-evidence/requirements.in
+          printf '\nfastapi\nstarlette>=1.3.1,<2\nPillow==13.0.0\n' >> candidate-evidence/requirements.in
+          "$P/pip" install -r candidate-evidence/requirements.in
+          "$P/pip" check
+          "$P/pip" freeze > candidate-evidence/requirements.lock
+          "$P/python" -c 'import fastapi,starlette,PIL; print("Candidate:",fastapi.__version__,starlette.__version__,PIL.__version__)'
+          "$P/python" -m compileall -q backend
+          python -m venv "$RUNNER_TEMP/auditor"
+          "$RUNNER_TEMP/auditor/bin/pip" install pip-audit
+          "$RUNNER_TEMP/auditor/bin/pip-audit" --no-deps --disable-pip -r candidate-evidence/requirements.lock -f json -o candidate-evidence/python-audit.json
+      - name: Record candidate manifests
+        if: always()
+        run: |
+          for f in candidate-evidence/requirements.in candidate-evidence/requirements.lock candidate-evidence/package.json candidate-evidence/package-lock.json; do
+            if [ -f "$f" ]; then sha256sum "$f"; echo "BEGIN $f"; cat "$f"; echo "END $f"; fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security-remediation-candidates
+          path: candidate-evidence/
+          retention-days: 30
+          if-no-files-found: error

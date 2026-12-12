@@ -1,0 +1,64 @@
+import {useEffect,useState} from "react";
+import ManualCorrection from "./ManualCorrection";
+import GroupedCorrection from "./GroupedCorrection";
+type Teacher={id:number;idea_id:string};
+type Entry={id:number;title:string;group_name:string;subject_name:string};
+type CriterionCode={criterion_index:number;title:string;level_index:number;label:string;response_code:string};
+function CriterionCodes({codes}:{codes?:CriterionCode[]}){return codes?.length?<span> · Códigos por criterio: {codes.map(c=><span key={c.criterion_index}> [{c.title}: {c.response_code} ({c.label})]</span>)}</span>:null}
+type Item={criterion_codes?:CriterionCode[];question_id:string;status:string;score:number|null;max_score:number;manual?:boolean;response_code?:string|null;response_code_missing?:boolean};
+type GroupedItem={criterion_codes?:CriterionCode[];competency_only?:boolean;competency?:string;group_id:string;title:string;question_ids:string[];status:string;score:number|null;max_score:number;manual?:boolean};
+type Participant={evaluation_complete?:boolean;global_score_blocked?:boolean;competency_results?:GroupedItem[];grouped_items?:GroupedItem[];normalized_score?:number|null;weighted_score?:number|null;unit_results?:{id:string;title:string;weight:number|null;score:number|null;max_score:number|null;weighted_points:number|null}[];position:number;submitted:boolean;finish_reason:string|null;items:Item[];score:number|null;max_score:number|null};
+type Result={result_scale?:number|null;weighted?:boolean;corrected:boolean;corrector_ids:number[];participants:Participant[]};
+// CSV cells supplied by teachers are text, never executable spreadsheet formulae.
+function csvCell(value:unknown){
+ const raw=value==null?"":String(value);
+ const safe=typeof value==="string"&&/^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/.test(raw)?"'"+raw:raw;
+ return '"'+safe.replace(/"/g,'""')+'"';
+}
+function exportCodes(cid:number,data:Result){
+ const rows:unknown[][]=[["Convocatoria","Plaza","Ámbito","Identificador","Competencia","Estado","Puntuación","Máximo","Código de respuesta","Código ausente","Criterio","Nivel","Código de criterio"]];
+ for(const p of data.participants){
+  for(const item of p.items){
+   const base=[cid,p.position,"Ítem",item.question_id,"",item.status,item.score,item.max_score,item.response_code,item.response_code_missing===true?"Sí":"",];
+   rows.push([...base,"","",""]);
+   for(const code of item.criterion_codes??[])rows.push([cid,p.position,"Criterio de ítem",item.question_id,"",item.status,null,null,null,null,code.title,code.label,code.response_code]);
+  }
+  for(const group of p.grouped_items??[]){
+   rows.push([cid,p.position,group.competency_only?"Competencia independiente":"Bloque",group.group_id,group.competency??"",group.status,group.score,group.max_score,null,null,null,null,null]);
+   for(const code of group.criterion_codes??[])rows.push([cid,p.position,"Criterio de bloque",group.group_id,group.competency??"",group.status,null,null,null,null,code.title,code.label,code.response_code]);
+  }
+ }
+ const blob=new Blob(["\uFEFF"+rows.map(row=>row.map(csvCell).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"});
+ const url=URL.createObjectURL(blob),link=document.createElement("a");
+ link.href=url;link.download="SIM-"+cid+"-codificacion.csv";document.body.appendChild(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+const isComplete=(p:Participant)=>p.evaluation_complete??(p.score!==null);
+const labels:Record<string,string>={correct:"Correcta",incorrect:"Incorrecta",omitted:"Omitida",pending:"Pendiente",partial:"Parcial"};
+async function api(path:string,method="GET",body?:unknown){
+ const r=await fetch("/api/teacher/"+path,{method,headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
+ const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Operación no disponible ("+r.status+")");return d;
+}
+export function CorrectorAssignment({cid}:{cid:number}){
+ const [teachers,setTeachers]=useState<Teacher[]>([]),[assigned,setAssigned]=useState<number[]>([]),[busy,setBusy]=useState(false),[loaded,setLoaded]=useState(false),[message,setMessage]=useState("");
+ useEffect(()=>{let active=true;Promise.all([api("correctors"),api("convocations/"+cid+"/correctors")]).then(([t,a])=>{if(active){setTeachers(t.teachers);setAssigned(a.teacher_ids);setLoaded(true)}}).catch(e=>{if(active)setMessage(e.message)});return()=>{active=false}},[cid]);
+ async function save(){setBusy(true);setMessage("");try{await api("convocations/"+cid+"/correctors","PUT",{teacher_ids:assigned});setMessage("Asignaciones guardadas")}catch(e){setMessage(e instanceof Error?e.message:"Error")}finally{setBusy(false)}}
+ return <div><h4>Asignación de correctores</h4><p role="status">{message}</p>{loaded&&<><fieldset disabled={busy}><legend>Correctores autorizados</legend>{teachers.map(t=><label key={t.id} className="role-option"><input type="checkbox" checked={assigned.includes(t.id)} onChange={e=>setAssigned(e.target.checked?[...assigned,t.id]:assigned.filter(x=>x!==t.id))}/>{t.idea_id}</label>)}{assigned.filter(id=>!teachers.some(t=>t.id===id)).map(id=><label key={id} className="role-option"><input type="checkbox" checked onChange={()=>setAssigned(assigned.filter(x=>x!==id))}/>Asignación no activa ({id}): retirar antes de guardar</label>)}{!teachers.length&&<p>No hay correctores activos.</p>}</fieldset><button disabled={busy||assigned.length>20} onClick={()=>void save()}>Guardar correctores</button></>}</div>
+}
+export function CorrectionPanel({cid}:{cid:number}){
+ const [data,setData]=useState<Result|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[filter,setFilter]=useState("all"),[position,setPosition]=useState<number|null>(null);
+ const [manual,setManual]=useState<{pos:number;qid:string}|null>(null);
+ const [questionFilter,setQuestionFilter]=useState("");
+ const [grouped,setGrouped]=useState<{pos:number;gid:string}|null>(null);
+ async function load(){setData(await api("convocations/"+cid+"/correction"))}
+ useEffect(()=>{let active=true;api("convocations/"+cid+"/correction").then(d=>{if(active)setData(d)}).catch(e=>{if(active)setMessage(e.message)});return()=>{active=false}},[cid]);
+ async function act(run=false){setBusy(true);setMessage("");try{if(run)await api("convocations/"+cid+"/correction/run","POST",{});await load();setMessage(run?"Corrección automática completada":"Resultados actualizados")}catch(e){setMessage(e instanceof Error?e.message:"Error")}finally{setBusy(false)}}
+ const completed=data?.participants.filter(isComplete)??[];
+ const selected=data?.participants.find(p=>p.position===position);
+ return <div><h3>Corrección · SIM-{cid}</h3><p role="status">{message}</p><p>Resultados de entrenamiento, no calificaciones oficiales.</p><button disabled={busy} onClick={()=>void act()}>Actualizar</button>{data?.corrected&&<button disabled={busy} onClick={()=>exportCodes(cid,data)}>Descargar códigos CSV</button>}{data&&<>{!data.corrected&&<button disabled={busy} onClick={()=>{if(window.confirm("¿Ejecutar la corrección automática de esta convocatoria cerrada?"))void act(true)}}>Ejecutar corrección automática</button>}<p>Entregadas: {data.participants.filter(p=>p.submitted).length}/{data.participants.length} · Corregidas: {completed.length} · Sin realizar: {data.participants.filter(p=>!p.submitted).length}</p><label>Filtrar<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Todos</option><option value="done">Corregidos</option><option value="pending">Pendientes</option><option value="absent">Sin realizar</option></select></label><div style={{overflowX:"auto"}}><table><thead><tr><th>Plaza</th><th>Aciertos individuales</th><th>Errores individuales</th><th>Parciales individuales</th><th>Omisiones individuales</th><th>Bloques conjuntos</th><th>Puntos</th>{data.weighted&&<th>Ponderado / 100</th>}{data.result_scale!=null&&<th>Escala interna / {data.result_scale}</th>}<th>Detalle</th></tr></thead><tbody>{data.participants.filter(p=>filter==="all"||(filter==="done"?isComplete(p):filter==="pending"?p.submitted&&!isComplete(p):!p.submitted)).map(p=><tr key={p.position}><td>{String(p.position).padStart(2,"0")}</td><td>{p.items.length?p.items.filter(i=>i.status==="correct").length:"—"}</td><td>{p.items.length?p.items.filter(i=>i.status==="incorrect").length:"—"}</td><td>{p.items.length?p.items.filter(i=>i.status==="partial").length:"—"}</td><td>{p.items.length?p.items.filter(i=>i.status==="omitted").length:"—"}</td><td>{p.grouped_items?.length?p.grouped_items.filter(g=>g.score!==null).length+" / "+p.grouped_items.length:"—"}</td><td>{!p.submitted?"Sin realizar":p.global_score_blocked?(isComplete(p)?"Corregida · sin nota global":"Pendiente · sin nota global"):p.score===null?"Pendiente":p.score+" / "+p.max_score}</td>{data.weighted&&<td>{p.weighted_score==null?"—":p.weighted_score.toFixed(2)}</td>}{data.result_scale!=null&&<td>{p.normalized_score==null?"—":p.normalized_score.toFixed(2)}</td>}<td><button disabled={!p.items.length&&!p.grouped_items?.length} onClick={()=>setPosition(p.position)}>Ver ítems</button></td></tr>)}</tbody></table></div>{selected&&<article><h4>Plaza {selected.position}</h4>{selected.global_score_blocked&&<p role="status">{isComplete(selected)?"Evaluación completada.":"Evaluación pendiente."} No se calcula una calificación global sin política de agregación definida.</p>}{selected.unit_results?.map(u=><p key={u.id}>{u.title}: {u.score??(selected.global_score_blocked?"Sin total definido":"Pendiente")} / {u.max_score??"—"}{u.weight!=null?" · peso "+u.weight+" % · aportación "+(u.weighted_points?.toFixed(2)??"Pendiente"):""}</p>)}{selected.items.map(i=><p key={i.question_id}>{i.question_id} · {labels[i.status]??i.status} · {i.score===null?"Pendiente":i.score+" / "+i.max_score} {i.response_code!=null&&<span> · Código de respuesta: {i.response_code}</span>}{i.response_code_missing&&<span role="status"> · Sin código definido para esta categoría</span>} <CriterionCodes codes={i.criterion_codes}/>{i.manual&&<button onClick={()=>{setGrouped(null);setManual({pos:selected.position,qid:i.question_id})}}>Corregir con rúbrica</button>}</p>)}{selected.grouped_items?.map(g=><p key={g.group_id}><strong>{g.title}</strong>{g.competency_only?" · "+g.competency+" (independiente)":""} · {g.question_ids.join(", ")} · {labels[g.status]??g.status} · {g.score===null?"Pendiente":g.score+" / "+g.max_score}{g.competency_only&&g.score!==null&&g.max_score>0?" · "+(100*g.score/g.max_score).toFixed(2)+" % de la rúbrica":""} <CriterionCodes codes={g.criterion_codes}/>{g.manual&&<button onClick={()=>{setManual(null);setGrouped({pos:selected.position,gid:g.group_id})}}>{g.competency_only?"Corregir competencia "+g.competency:"Corregir bloque conjunto"}</button>}</p>)}<button onClick={()=>setPosition(null)}>Cerrar detalle</button></article>}<h4>Corrección por pregunta</h4><label>Pregunta<select value={questionFilter} onChange={e=>setQuestionFilter(e.target.value)}><option value="">Seleccione</option>{Array.from(new Set(data.participants.flatMap(p=>p.items.filter(i=>i.manual).map(i=>i.question_id)))).map(q=><option key={q}>{q}</option>)}</select></label>{questionFilter&&data.participants.filter(p=>p.items.some(i=>i.question_id===questionFilter&&i.manual)).map(p=><button key={p.position} onClick={()=>{setGrouped(null);setManual({pos:p.position,qid:questionFilter})}}>Plaza {p.position}</button>)}{grouped&&<article><button onClick={()=>setGrouped(null)}>Cerrar corrección conjunta</button><GroupedCorrection key={cid+"-"+grouped.pos+"-"+grouped.gid} cid={cid} pos={grouped.pos} gid={grouped.gid} onSaved={load}/></article>}{manual&&<article><button onClick={()=>setManual(null)}>Cerrar corrección manual</button><ManualCorrection key={manual.pos+"-"+manual.qid} cid={cid} pos={manual.pos} qid={manual.qid} onSaved={load}/></article>}</>}</div>
+}
+export default function CorrectionDashboard(){
+ const [items,setItems]=useState<Entry[]>([]),[selected,setSelected]=useState<number|null>(null),[message,setMessage]=useState("");
+ async function load(){try{setItems((await api("correction/convocations")).convocations);setMessage("")}catch(e){setMessage(e instanceof Error?e.message:"Error")}}
+ useEffect(()=>{void load()},[]);
+ return <div><h2>Escritorio de corrección</h2><p role="status">{message}</p><button onClick={()=>void load()}>Actualizar convocatorias</button>{!items.length&&<p>No hay convocatorias cerradas disponibles.</p>}{items.map(c=><article key={c.id}><h3>{c.title}</h3><p>{c.group_name} · {c.subject_name}</p><button onClick={()=>setSelected(selected===c.id?null:c.id)}>{selected===c.id?"Cerrar corrección":"Abrir corrección"}</button>{selected===c.id&&<CorrectionPanel key={c.id} cid={c.id}/>}</article>)}</div>
+}

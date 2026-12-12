@@ -1,0 +1,55 @@
+name: Base image lock
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - deploy/Dockerfile.caddy
+      - deploy/Dockerfile.postgres
+      - backend/Dockerfile
+      - frontend/Dockerfile
+      - compose.yml
+      - compose.https.yml
+      - .github/workflows/base-image-lock.yml
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve registry manifests
+        env:
+          POSTGRES_PASSWORD: inventory-only
+        run: |
+          set -eu
+          mkdir -p image-lock
+          {
+            awk 'toupper($1)=="FROM" {print $2}' backend/Dockerfile frontend/Dockerfile deploy/Dockerfile.postgres deploy/Dockerfile.caddy
+            docker compose -f compose.yml -f compose.https.yml config --format json | python -c 'import json,sys; print("\n".join(s["image"] for s in json.load(sys.stdin)["services"].values() if s.get("image") and not s.get("build")))'
+          } | awk 'NF && tolower($0)!="scratch"' | sort -u > image-lock/references.txt
+          while IFS= read -r ref; do
+            echo "Resolving $ref"
+            name=$(printf '%s' "$ref" | tr '/:@' '___')
+            docker buildx imagetools inspect "$ref" > "image-lock/$name.txt"
+            digest=$(awk '$1=="Digest:" {print $2; exit}' "image-lock/$name.txt")
+            printf '%s\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
+            case "$ref" in
+              *@sha256:*)
+                expected=${ref##*@}
+                test "$expected" = "$digest" || { echo "Pinned manifest mismatch: $ref" >&2; exit 1; }
+                printf 'Verified pinned manifest: %s\n' "$ref"
+                ;;
+              *) printf 'Unpinned manifest (review required): %s\n' "$ref" ;;
+            esac
+            printf '%s\t%s\n' "$ref" "$digest" >> image-lock/digests.tsv
+          done < image-lock/references.txt
+          cat image-lock/digests.tsv
+          test "$(wc -l < image-lock/digests.tsv)" -eq "$(wc -l < image-lock/references.txt)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: base-image-lock
+          path: image-lock/
+          retention-days: 30
+          if-no-files-found: error

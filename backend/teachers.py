@@ -1,0 +1,144 @@
+from datetime import datetime, timedelta, timezone
+from typing import Literal
+import secrets
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.errors import UniqueViolation
+from fastapi import APIRouter, Depends, HTTPException, Response, Request
+from pydantic import BaseModel, Field
+from security import require_admin, hasher, digest, verify
+
+router=APIRouter()
+Role=Literal["manager","applicator","corrector","analysis","results","leadership"]
+class TeacherInput(BaseModel):
+    idea_id:str=Field(pattern=r"^[a-zA-Z0-9._-]{1,100}$")
+    email:str=Field(pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$",max_length=254)
+    roles:list[Role]=Field(min_length=1,max_length=6)
+class Activation(BaseModel):
+    code:str=Field(min_length=32,max_length=100)
+    password:str=Field(min_length=12,max_length=256)
+class Permissions(BaseModel):
+    enabled:bool
+    roles:list[Role]=Field(min_length=1,max_length=6)
+
+def audit(conn,event,teacher_id):
+    conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"{event}:{teacher_id}",))
+def issue():
+    code=secrets.token_urlsafe(32)
+    return code,digest(code),datetime.now(timezone.utc)+timedelta(hours=24)
+
+@router.get("/api/admin/teachers",dependencies=[Depends(require_admin)])
+def list_teachers(response:Response):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return {"teachers":conn.execute("SELECT id,idea_id,email,roles,enabled,password_hash IS NOT NULL AS activated FROM teachers ORDER BY idea_id").fetchall()}
+
+@router.post("/api/admin/teachers",status_code=201,dependencies=[Depends(require_admin)])
+def add_teacher(body:TeacherInput,response:Response):
+    code,h,expiry=issue()
+    try:
+        with psycopg.connect() as conn:
+            row=conn.execute("INSERT INTO teachers(idea_id,email,roles,activation_hash,activation_expires) VALUES (%s,%s,%s,%s,%s) RETURNING id",(body.idea_id.lower(),body.email.lower(),sorted(set(body.roles)),h,expiry)).fetchone()
+            audit(conn,"teacher_created",row[0])
+    except UniqueViolation:
+        raise HTTPException(409,"Identificador o correo existente")
+    response.headers["Cache-Control"]="no-store"
+    return {"id":row[0],"activation_code":code,"expires_at":expiry}
+
+@router.put("/api/admin/teachers/{teacher_id}/permissions",dependencies=[Depends(require_admin)])
+def permissions(teacher_id:int,body:Permissions):
+    with psycopg.connect() as conn:
+        row=conn.execute("UPDATE teachers SET enabled=%s,roles=%s WHERE id=%s RETURNING id",(body.enabled,sorted(set(body.roles)),teacher_id)).fetchone()
+        if not row: raise HTTPException(404,"Docente inexistente")
+        conn.execute("DELETE FROM teacher_sessions WHERE teacher_id=%s",(teacher_id,))
+        if not body.enabled:
+            conn.execute("UPDATE teachers SET activation_hash=NULL,activation_expires=NULL WHERE id=%s",(teacher_id,))
+        audit(conn,"teacher_permissions_changed",teacher_id)
+    return {"ok":True}
+
+@router.post("/api/admin/teachers/{teacher_id}/activation",dependencies=[Depends(require_admin)])
+def reissue(teacher_id:int,response:Response):
+    code,h,expiry=issue()
+    with psycopg.connect() as conn:
+        row=conn.execute("UPDATE teachers SET activation_hash=%s,activation_expires=%s WHERE id=%s AND enabled AND password_hash IS NULL RETURNING id",(h,expiry,teacher_id)).fetchone()
+        if not row: raise HTTPException(409,"Docente no disponible para activación")
+        audit(conn,"teacher_activation_reissued",teacher_id)
+    response.headers["Cache-Control"]="no-store"
+    return {"activation_code":code,"expires_at":expiry}
+
+@router.post("/api/teacher/activate")
+def activate(body:Activation):
+    if body.password.casefold()=="admin": raise HTTPException(422,"Contraseña no válida")
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT id FROM teachers WHERE activation_hash=%s AND activation_expires>now() AND enabled AND password_hash IS NULL FOR UPDATE",(digest(body.code),)).fetchone()
+        if not row: raise HTTPException(400,"Código no válido o caducado")
+        conn.execute("UPDATE teachers SET password_hash=%s,activation_hash=NULL,activation_expires=NULL WHERE id=%s",(hasher.hash(body.password),row[0]))
+        audit(conn,"teacher_activated",row[0])
+    return {"activated":True}
+
+COOKIE="ppdd_teacher"
+DUMMY_HASH=hasher.hash(secrets.token_urlsafe(32))
+class TeacherLogin(BaseModel):
+    idea_id:str=Field(max_length=100)
+    password:str=Field(max_length=256)
+
+@router.post("/api/teacher/login")
+def login(body:TeacherLogin,response:Response):
+    now=datetime.now(timezone.utc)
+    error=None
+    token=secrets.token_urlsafe(32)
+    with psycopg.connect() as conn:
+        guard=conn.execute("SELECT failures,blocked_until FROM teacher_login_guard WHERE id=1 FOR UPDATE").fetchone()
+        if guard[1] and guard[1]>now:
+            error=(429,"Demasiados intentos")
+        else:
+            row=conn.execute("SELECT id,password_hash,enabled FROM teachers WHERE idea_id=%s FOR UPDATE",(body.idea_id.lower(),)).fetchone()
+            valid=verify(row[1] if row and row[1] else DUMMY_HASH,body.password)
+            if not (row and row[1] and row[2] and valid):
+                n=1 if guard[1] else guard[0]+1
+                conn.execute("UPDATE teacher_login_guard SET failures=%s,blocked_until=%s WHERE id=1",(n,now+timedelta(minutes=5) if n>=10 else None))
+                error=(401,"Credenciales incorrectas")
+            else:
+                conn.execute("UPDATE teacher_login_guard SET failures=0,blocked_until=NULL WHERE id=1")
+                conn.execute("DELETE FROM teacher_sessions WHERE expires_at<=now()")
+                conn.execute("INSERT INTO teacher_sessions VALUES (%s,%s,%s)",(digest(token),row[0],now+timedelta(hours=2)))
+                audit(conn,"teacher_login",row[0])
+    if error: raise HTTPException(*error)
+    response.set_cookie(COOKIE,token,max_age=7200,httponly=True,secure=True,samesite="strict",path="/api/teacher")
+    response.headers["Cache-Control"]="no-store"
+    return {"authenticated":True}
+
+def require_teacher(request:Request):
+    token=request.cookies.get(COOKIE)
+    if not token or len(token)>128: raise HTTPException(401,"Sesión requerida")
+    with psycopg.connect(row_factory=dict_row) as conn:
+        row=conn.execute("SELECT t.id,t.idea_id,t.roles FROM teacher_sessions s JOIN teachers t ON t.id=s.teacher_id WHERE s.token_hash=%s AND s.expires_at>now() AND t.enabled",(digest(token),)).fetchone()
+    if not row: raise HTTPException(401,"Sesión no válida")
+    return row
+
+def require_roles(*allowed):
+    def check(user=Depends(require_teacher)):
+        if not set(user["roles"]).intersection(allowed): raise HTTPException(403,"Permiso insuficiente")
+        return user
+    return check
+
+@router.get("/api/teacher/me")
+def me(response:Response,user=Depends(require_teacher)):
+    response.headers["Cache-Control"]="no-store"
+    return user
+
+@router.get("/api/teacher/spaces/{space}")
+def space_access(space:str,user=Depends(require_teacher)):
+    allowed={"manager":["manager"],"applicator":["applicator"],"corrector":["corrector"],"analysis":["analysis","leadership"],"results":["results","leadership"],"help":["manager","applicator","corrector","analysis","results","leadership"]}
+    if space not in allowed: raise HTTPException(404,"Espacio inexistente")
+    if not set(user["roles"]).intersection(allowed[space]): raise HTTPException(403,"Permiso insuficiente")
+    return {"space":space,"available":space in ("manager","applicator","corrector","analysis","results"),"message":"Gestión inicial de convocatorias" if space in ("manager","applicator") else "Corrección de convocatorias" if space=="corrector" else "Análisis agregado de convocatorias" if space=="analysis" else "Borradores de informes institucionales" if space=="results" else "Módulo pendiente de implementación"}
+
+@router.post("/api/teacher/logout")
+def logout(request:Request,response:Response):
+    token=request.cookies.get(COOKIE)
+    if token and len(token)<=128:
+        with psycopg.connect() as conn:
+            conn.execute("DELETE FROM teacher_sessions WHERE token_hash=%s",(digest(token),))
+    response.delete_cookie(COOKIE,path="/api/teacher",secure=True,httponly=True,samesite="strict")
+    return {"authenticated":False}

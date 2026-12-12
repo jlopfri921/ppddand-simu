@@ -1,0 +1,75 @@
+:root{font-family:system-ui,sans-serif;color:#173b2c;background:#f4f8f5;--panel:#fff;--line:#c6d9cd} :root[data-theme=dark]{color:#e2eee6;background:#14221b;--panel:#203329;--line:#476052} *{box-sizing:border-box}body{margin:0}header,footer{padding:1.2rem max(5vw,1rem);background:var(--panel);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}main{max-width:1100px;margin:auto;padding:3rem 1.5rem}h1{font-size:clamp(2rem,4vw,3rem);max-width:800px}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:1rem;margin:2rem 0}article{background:var(--panel);border:1px solid var(--line);padding:1.4rem;border-radius:12px}h2{font-size:1.25rem}button{font:inherit;padding:.6rem 1rem;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:inherit;cursor:pointer}button:focus-visible{outline:3px solid #65af83}.tag,small{font-size:.8rem}footer{font-size:.85rem}
+.admin form{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:1.5rem;margin:1rem 0}.admin label{display:block;margin:.8rem 0}.admin input,.admin select{display:block;width:100%;max-width:35rem;padding:.65rem;font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px}.admin pre{white-space:pre-wrap;overflow-wrap:anywhere}.admin button:disabled{opacity:.6;cursor:not-allowed}
+
+/* Student access: independent simulator identity, responsive and theme-aware. */
+.student-space .student-identity{display:block;padding:1.25rem 1.5rem;margin-top:1rem;border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
+.student-identity p{margin:.35rem 0}.student-identity h2{margin:.65rem 0;font-size:clamp(1.25rem,3vw,1.8rem)}
+.student-space .student-access{max-width:38rem;margin:1.5rem auto;padding:clamp(1rem,4vw,2rem)}
+.student-access h3,.student-instructions h3{margin-top:0}.student-access input{max-width:none}.student-access button[type=submit],.student-access button:not([type]){width:100%;margin-top:.5rem;font-weight:600}
+.student-space .student-instructions{margin:1rem 0;line-height:1.65}.student-instructions li{margin:.4rem 0}.student-space input:focus-visible,.student-space select:focus-visible,.student-space textarea:focus-visible{outline:3px solid #65af83;outline-offset:2px}
+@media(max-width:480px){.student-space .student-identity{padding:1rem}.student-space .student-access{padding:1rem}.student-instructions ul{padding-left:1.3rem}}
+
+/* Exam workspace: two columns on wide screens, linear reading order on small screens. */
+.student-exam-bar{display:grid;grid-template-columns:minmax(0,1fr) minmax(12rem,18rem);gap:1rem;align-items:center;margin:1rem 0}.student-exam-bar h3,.student-exam-bar p{margin:.4rem 0;overflow-wrap:anywhere}.student-exam-bar section{display:block;margin:0}.student-exam-bar section p{min-height:1.4em}
+.student-workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;align-items:start;margin:1rem 0}.student-workspace>article{min-width:0;overflow-wrap:anywhere}.student-workspace h3:first-child{margin-top:0}.student-workspace fieldset{min-width:0;max-width:100%;margin:1rem 0;border:1px solid var(--line);border-radius:8px}.student-workspace img,.student-workspace svg{max-width:100%}.student-workspace table{max-width:100%}.student-stimulus,.student-question{overflow-x:auto}.student-question textarea{width:100%;min-height:8rem;resize:vertical;font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.7rem}.student-question .role-option{display:flex;align-items:flex-start;gap:.65rem}.student-question input[type=radio],.student-question input[type=checkbox]{width:auto;flex:none;margin:.25rem 0;accent-color:#28734c}.student-question button{margin:.25rem .25rem .25rem 0}.student-space nav{display:flex;flex-wrap:wrap;gap:.4rem;margin:1rem 0}.student-space nav button[aria-current=step]{outline:2px solid currentColor;outline-offset:1px;font-weight:700}
+@media(max-width:760px){.student-workspace,.student-exam-bar{grid-template-columns:minmax(0,1fr)}.student-workspace>article{padding:1rem}.student-exam-bar section{max-width:none}}
+
+/* Question state: symbols and accessible labels complement colour. */
+.student-navigation{margin:1rem 0;padding:1rem;border:1px solid var(--line);border-radius:12px;background:var(--panel)}.student-navigation h3{margin:0 0 .5rem}.student-nav-legend{font-size:.9rem;line-height:1.6}.student-navigation nav{margin:.75rem 0 0}.student-navigation nav button{min-width:3rem;min-height:44px;font-variant-numeric:tabular-nums}.student-navigation .question-answered{background:#dcefe3;border-color:#548768;color:#173b2c}.student-navigation .question-pending{border-style:dashed}.student-navigation button[data-review=true]{border:2px solid #a36915}.student-navigation button[aria-current=step]{outline:2px solid currentColor;outline-offset:2px;font-weight:700}.student-navigation button:focus-visible{outline:3px solid #65af83;outline-offset:3px}:root[data-theme=dark] .student-navigation .question-answered{background:#294b38;border-color:#83b994;color:#e2eee6}:root[data-theme=dark] .student-navigation button[data-review=true]{border-color:#e3b35e}
+
+/* Submission summary: independent counts, responsive layout and theme-aware text. */
+.student-finish{margin:1rem 0;line-height:1.55}.student-finish h3{margin-top:0}.student-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem;margin:1rem 0}.student-summary>div{border:1px solid var(--line);border-radius:8px;padding:.85rem;min-width:0}.student-summary dt{font-size:.9rem;overflow-wrap:anywhere}.student-summary dd{margin:.35rem 0 0;font-size:1.8rem;font-weight:700;font-variant-numeric:tabular-nums}.student-finish button{margin:.25rem .4rem .25rem 0;min-height:44px}@media(max-width:480px){.student-summary{grid-template-columns:minmax(0,1fr)}.student-summary>div{display:flex;align-items:center;justify-content:space-between;gap:1rem}.student-summary dd{margin:0}}
+
+/* Optional pre-access technical checks. */
+.student-preflight{max-width:38rem;margin:1.5rem auto;padding:1rem;background:var(--panel);border:1px solid var(--line);border-radius:12px;line-height:1.5}.student-preflight summary{font-weight:600;cursor:pointer;padding:.4rem 0}.student-preflight summary:focus-visible{outline:3px solid #65af83;outline-offset:3px}.student-preflight>div{border-top:1px solid var(--line);padding:.75rem 0}.student-preflight h4{margin:.25rem 0 .75rem}.student-preflight .role-option{display:flex;align-items:flex-start;gap:.65rem}.student-preflight input[type=checkbox]{width:auto;flex:none;margin:.25rem 0;accent-color:#28734c}.student-preflight button{min-height:44px}
+
+/* Student accessibility refinements; keep theme and keyboard visibility explicit. */
+.student-space{min-width:0;line-height:1.55}.student-space button{min-height:44px;white-space:normal;overflow-wrap:anywhere}.student-space :is(button,input,select,textarea,summary):focus-visible{outline:3px solid #28734c;outline-offset:3px}:root[data-theme=dark] .student-space :is(button,input,select,textarea,summary):focus-visible{outline-color:#a0dbb6}.student-space button:disabled{opacity:.75}.student-space input[type=checkbox],.student-space input[type=radio]{min-width:1.1rem;min-height:1.1rem}.student-space [role=status]{overflow-wrap:anywhere}.student-space [aria-current=step]{text-decoration:underline;text-underline-offset:.2em}@media(max-width:480px){main:has(.student-space){padding:1rem .75rem}.student-space .student-navigation{padding:.75rem}.student-space .student-workspace{gap:.65rem}.student-space .student-question button{max-width:100%}}@media(prefers-reduced-motion:reduce){.student-space *{scroll-behavior:auto!important;animation-duration:0s!important;transition-duration:0s!important}}
+
+/* Classic: reference-inspired visual skin; the modern variant retains existing styles. */
+.student-template-classic{--classic-blue:#354955;--classic-action:#245779;--classic-paper:#fff;--classic-ink:#263845;--classic-line:#ccd4da;--panel:#fff;--line:#ccd4da;background:#eef0f2;color:var(--classic-ink);padding:clamp(.65rem,2vw,1.25rem)}
+.student-template-classic .student-identity{background:var(--classic-blue);color:#fff;border-radius:2px;border-color:var(--classic-blue);margin-top:0;padding:.75rem 1rem}
+.student-template-classic .student-identity h2{font-size:clamp(1.15rem,2vw,1.5rem)}
+.student-template-classic :is(.student-workspace>article,.student-navigation,.student-instructions,.student-finish){background:var(--classic-paper);color:var(--classic-ink);border:1px solid var(--classic-line);border-radius:2px;box-shadow:none}
+.student-template-classic .student-workspace{gap:0;background:var(--classic-paper);border:1px solid var(--classic-line)}
+.student-template-classic .student-workspace>article{border:0;margin:0;padding:clamp(.8rem,2vw,1.5rem)}
+.student-template-classic .student-question{border-left:1px solid var(--classic-line)}
+.student-template-classic :is(.student-question,.student-stimulus,.student-navigation,.student-finish) h3{color:var(--classic-action)}
+.student-template-classic button:not(:disabled){background:var(--classic-action);color:white;border-color:var(--classic-action);border-radius:3px}
+.student-template-classic .student-navigation .question-answered:not(:disabled){background:#dcefe3;color:#173b2c;border-color:#548768}
+.student-template-classic .student-navigation button[data-review=true]{border:2px solid #a36915}
+.student-template-classic :is(input:not([type=radio]):not([type=checkbox]),textarea,select){background:white;color:var(--classic-ink);border-color:var(--classic-line)}
+.student-template-classic .student-exam-bar section{background:white;color:var(--classic-ink);border-radius:2px!important}
+.student-template-classic .student-summary>div{border-radius:2px}
+.student-template-classic :is(button,input,textarea,select,summary):focus-visible{outline:3px solid #a66300;outline-offset:3px}
+@media(max-width:760px){.student-template-classic .student-question{border-left:0;border-top:1px solid var(--classic-line)}}
+
+/* Classic template controls, scoped to the selected convocation. */
+.student-template-classic .classic-statistics,.student-template-classic .classic-clock{background:white;color:var(--classic-ink);border:1px solid var(--classic-line);padding:.75rem 1rem;margin:1rem 0;border-radius:2px}
+.student-template-classic :is(.classic-statistics,.classic-clock)>summary{cursor:pointer;font-weight:600;color:var(--classic-action);padding:.25rem;min-height:32px}
+.student-template-classic .classic-statistics-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin:.5rem 0}
+.student-template-classic .classic-statistics-grid label{display:block;font-size:.9rem;overflow-wrap:anywhere}
+.student-template-classic .classic-statistics-grid progress{display:block;width:100%;height:.8rem;accent-color:#397b9e;margin:.5rem 0}
+.student-template-classic .classic-statistics button{margin:.25rem .5rem .25rem 0}
+.student-template-classic .student-exam-bar{grid-template-columns:minmax(0,1fr)}
+.student-template-classic .student-step-controls{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.student-template-classic .classic-clock{text-align:center}
+.student-template-classic .classic-clock section{max-width:28rem;margin:.5rem auto;border-color:var(--classic-line)!important;text-align:center!important;background:white;color:var(--classic-ink)}
+@media(max-width:600px){.student-template-classic .classic-statistics-grid{grid-template-columns:minmax(0,1fr);gap:.25rem}}
+
+/* Profile presentation: independent of the convocation template and theme. */
+.student-space[data-layout=stacked] .student-workspace{grid-template-columns:minmax(0,1fr)}
+.student-space[data-layout=stacked].student-template-classic .student-question{border-left:0;border-top:1px solid var(--classic-line)}
+.student-space[data-density=compact] .student-workspace>article{padding:.75rem}
+.student-space[data-density=compact] .student-navigation{padding:.65rem}
+.student-space[data-density=compact] .student-workspace{margin:.65rem 0}
+.student-space[data-palette=blue] .student-identity{background:#244e70;color:#fff;border-color:#244e70}
+.student-space[data-palette=blue] .student-question h3{color:#245779}
+:root[data-theme=dark] .student-template-modern[data-palette=blue] .student-question h3{color:#a6d4ff}
+.student-space[data-palette=high_contrast]{--panel:#fff;--line:#111;--classic-ink:#111;--classic-line:#111;--classic-action:#111;--classic-blue:#111;background:#fff;color:#111}
+.student-space[data-palette=high_contrast] :is(.student-workspace>article,.student-navigation,.student-instructions,.student-finish,.classic-clock,.classic-statistics){background:#fff;color:#111;border-color:#111}
+.student-space[data-palette=high_contrast] .student-identity{background:#111;color:#fff;border-color:#111}
+.student-space[data-palette=high_contrast] :is(button,input,textarea,select){background:#fff;color:#111;border-color:#111}
+.student-space[data-palette=high_contrast] :is(button,input,textarea,select,summary):focus-visible{outline:3px solid #005fcc;outline-offset:3px}
+.student-space[data-palette=high_contrast] :is(.student-question,.student-stimulus,.student-navigation,.student-finish) h3{color:#111}
+.student-space[data-palette=high_contrast] .student-navigation button[aria-current=step]{outline:3px solid #111}

@@ -1,0 +1,144 @@
+name: Container inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - deploy/Dockerfile.caddy
+      - deploy/Dockerfile.postgres
+      - backend/Dockerfile
+      - frontend/Dockerfile
+      - backend/requirements.lock
+      - frontend/package-lock.json
+      - compose.yml
+      - compose.https.yml
+      - .github/workflows/container-inventory.yml
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      POSTGRES_PASSWORD: inventory-only-not-for-production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and resolve runtime images
+        run: |
+          mkdir -p container-evidence
+          docker compose -f compose.yml -f compose.https.yml config --images > container-evidence/images.txt
+          docker compose -f compose.yml -f compose.https.yml config --format json > "$RUNNER_TEMP/compose-inventory.json"
+          docker compose -f compose.yml -f compose.https.yml build --pull db backend frontend gateway
+      - name: Record actual images and package inventories
+        run: |
+          set -eu
+          for service in db gateway backend frontend; do
+            image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"][sys.argv[2]].get("image") or d["name"]+"-"+sys.argv[2])' "$RUNNER_TEMP/compose-inventory.json" "$service")
+            echo "Inspecting $service: $image"
+            docker image inspect "$image" --format "{{.Id}} {{.Size}} {{.Os}}/{{.Architecture}} {{.Config.User}}"
+            docker image inspect "$image" --format '{{json .}}' > "container-evidence/$service-image.json"
+            docker run --rm --entrypoint sh "$image" -ec '
+              cat /etc/os-release
+              if command -v dpkg-query >/dev/null; then dpkg-query -W
+              elif command -v apk >/dev/null; then apk info -v
+              else echo "Unsupported package manager" >&2; exit 1; fi
+            ' > "container-evidence/$service-packages.txt"
+            docker run --rm --entrypoint sh "$image" -c '
+              for d in /usr/share/doc /usr/share/licenses /usr/local/lib/python3.12/site-packages; do
+                if [ -d "$d" ]; then find "$d" -type f \( -iname "copyright" -o -iname "license*" -o -iname "notice*" \); fi
+              done
+              true
+            ' > "container-evidence/$service-license-paths.txt"
+            echo "$service: $(wc -l < "container-evidence/$service-packages.txt") package inventory lines"
+          done
+      - name: Trace backend runtime dependencies
+        run: |
+          image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"]["backend"].get("image") or d["name"]+"-backend")' "$RUNNER_TEMP/compose-inventory.json")
+          docker run --rm --entrypoint sh "$image" -ec '
+            if command -v dpkg-query >/dev/null; then
+              for package in libmbedcrypto16 libxml2; do
+                dpkg-query -W "$package" || true
+                apt-cache rdepends --installed "$package" || true
+              done
+            else
+              apk info -v
+            fi
+            ldd "$(command -v ffmpeg)"
+            ldd "$(command -v pdftoppm)"
+          ' > container-evidence/backend-dependency-trace.txt
+          cat container-evidence/backend-dependency-trace.txt
+      - name: Trace database critical components
+        run: |
+          image=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["services"]["db"]["image"])' "$RUNNER_TEMP/compose-inventory.json")
+          docker run --rm --entrypoint sh "$image" -ec '
+            if command -v dpkg-query >/dev/null; then
+              dpkg-query -W libxml2
+              apt-cache rdepends --installed libxml2
+            else
+              apk info -v
+            fi
+            ldd "$(command -v postgres)"
+            echo "=== Executable inventory ==="
+            for dir in /usr/local/bin /usr/lib/postgresql; do
+              if [ -d "$dir" ]; then find "$dir" -type f -executable; fi
+            done
+            command -v postgres
+            command -v gosu
+            if [ "$(readlink -f "$(command -v gosu)")" = "$(command -v su-exec || true)" ]; then
+              apk info -v su-exec
+              test "$(gosu postgres id -u)" = "$(id -u postgres)"
+              test "$(gosu postgres id -g)" = "$(id -g postgres)"
+            else
+              gosu --version
+            fi
+          ' > container-evidence/db-dependency-trace.txt
+          cat container-evidence/db-dependency-trace.txt
+
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.69.3
+      - name: Scan runtime images
+        run: |
+          set -eu
+          trivy --version > container-evidence/trivy-version.txt
+          for service in db gateway backend frontend; do
+            image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"][sys.argv[2]].get("image") or d["name"]+"-"+sys.argv[2])' "$RUNNER_TEMP/compose-inventory.json" "$service")
+            trivy image --image-src docker --scanners vuln --list-all-pkgs --format json --exit-code 0 --timeout 5m --output "container-evidence/$service-trivy.json" "$image"
+          done
+          python - <<'PY'
+          import json, pathlib, collections
+          failed = False
+          for service in ("db", "gateway", "backend", "frontend"):
+              data = json.loads(pathlib.Path(f"container-evidence/{service}-trivy.json").read_text())
+              if not data.get("Results"):
+                  raise RuntimeError(f"No scan results for {service}")
+              os_packages = sum(len(result.get("Packages") or []) for result in data["Results"] if result.get("Class") == "os-pkgs")
+              if not os_packages:
+                  raise RuntimeError(f"No OS package coverage for {service}")
+              print(service, "OS package count:", os_packages)
+              findings = [v for result in data["Results"] for v in (result.get("Vulnerabilities") or [])]
+              counts = collections.Counter(v["Severity"] for v in findings)
+              print(service, "severity counts:", dict(counts))
+              for result in data["Results"]:
+                  for v in (result.get("Vulnerabilities") or []):
+                      print("FINDING_DETAIL", json.dumps({"service":service,"target":result.get("Target"),"type":result.get("Type"),"id":v["VulnerabilityID"],"package":v["PkgName"],"installed":v.get("InstalledVersion"),"fixed":v.get("FixedVersion"),"severity":v["Severity"],"status":v.get("Status"),"url":v.get("PrimaryURL")}, ensure_ascii=True))
+              for v in findings:
+                  if v["Severity"] in ("HIGH", "CRITICAL"):
+                      print(service, v["VulnerabilityID"], v["PkgName"], v["InstalledVersion"], "fixed:", v.get("FixedVersion",""), v["Severity"])
+                      failed = True
+          raise SystemExit(int(failed))
+          PY
+      - name: Record evidence integrity
+        if: always()
+        run: |
+          if [ -d container-evidence ]; then
+            (cd container-evidence && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: container-inventory
+          path: container-evidence/
+          retention-days: 30
+          if-no-files-found: error

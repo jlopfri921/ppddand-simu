@@ -1,0 +1,78 @@
+name: Dependency inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - frontend/package.json
+      - frontend/package-lock.json
+      - backend/requirements.txt
+      - backend/requirements.lock
+      - .github/workflows/dependency-inventory.yml
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: mkdir -p inventory
+      - name: npm CycloneDX inventories
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm sbom --sbom-format=cyclonedx --package-lock-only > ../inventory/npm-all.cdx.json
+          npm sbom --sbom-format=cyclonedx --omit=dev --package-lock-only > ../inventory/npm-production.cdx.json
+      - name: Python installed dependency inventory
+        run: |
+          python -m venv "$RUNNER_TEMP/deps"
+          "$RUNNER_TEMP/deps/bin/pip" install -r backend/requirements.txt -c backend/requirements.lock
+          "$RUNNER_TEMP/deps/bin/pip" check
+          "$RUNNER_TEMP/deps/bin/pip" inspect --local > inventory/python-inspect.json
+          python -m venv "$RUNNER_TEMP/sbom"
+          "$RUNNER_TEMP/sbom/bin/pip" install cyclonedx-bom==9.0.2
+          "$RUNNER_TEMP/sbom/bin/cyclonedx-py" environment "$RUNNER_TEMP/deps/bin/python" --output-reproducible -o inventory/python.cdx.json
+      - name: Extract declared licenses and verify inventory coverage
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("inventory")
+          def load(name):
+              return json.loads((p / name).read_text())
+          records = []
+          for name in ("npm-all", "npm-production", "python"):
+              data = load(name + ".cdx.json")
+              assert data["bomFormat"] == "CycloneDX"
+              components = data["components"]
+              assert components
+              print(name, "components:", len(components))
+              for c in components:
+                  records.append({"inventory":name,"name":c["name"],"version":c.get("version"),"purl":c.get("purl"),"declared_licenses":c.get("licenses",[])})
+          lock = pathlib.Path("backend/requirements.lock").read_text().splitlines()
+          expected = {tuple(x.lower().replace("_","-").split("==")) for x in lock if x.strip()}
+          actual = {(c["name"].lower().replace("_","-"),str(c.get("version","")).lower()) for c in load("python.cdx.json")["components"]}
+          assert expected <= actual, expected - actual
+          (p / "declared-licenses.json").write_text(json.dumps(records,ensure_ascii=False,indent=2)+"\n")
+          missing = [r for r in records if not r["declared_licenses"]]
+          print("Entries lacking declared license metadata:",len(missing))
+          for r in records:
+              print("LICENSE", r["inventory"], r["name"], r["version"], json.dumps(r["declared_licenses"], ensure_ascii=False))
+          for r in missing:
+              print(r["inventory"],r["name"],r["version"])
+          PY
+          sha256sum frontend/package-lock.json backend/requirements.lock > inventory/input-sha256.txt
+          sha256sum inventory/*.json > inventory/output-sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-inventory
+          path: inventory/
+          retention-days: 30
+          if-no-files-found: error
