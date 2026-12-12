@@ -393,7 +393,7 @@ try {
 
  // Real Chromium reload with a fixed server deadline and a synthetic API.
  for(const template of ["modern","classic"]){
- const student=await browser.newPage();
+ const student=await browser.newPage({ignoreHTTPSErrors:true});
  student.on("pageerror",e=>failures.push(e.message));
  const deadline=Date.now()+1800000;
  let examReads=0;
@@ -415,9 +415,8 @@ try {
   else data={};
   await route.fulfill({json:data});
  });
- const base=process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080";
+ const base=process.env.STUDENT_BROWSER_BASE_URL||"https://localhost:8444";
  async function openStudent(){
-  await student.getByRole("button",{name:"Acceso al simulacro"}).click();
   const timer=student.getByRole("timer");
   await timer.waitFor();
   await student.waitForFunction(()=>document.querySelector('[role="timer"]')?.textContent!=="00:00");
@@ -425,7 +424,7 @@ try {
  }
  const toSeconds=s=>{const [m,n]=s.split(":").map(Number);return m*60+n;};
  await student.goto(base);
- await student.getByRole("button",{name:"Acceso al simulacro"}).click();
+ assert.equal(await student.getByRole("button",{name:"Abrir administración"}).count(),0);
  const preflight=student.locator(".student-preflight");
  await preflight.locator("summary").click();
  await preflight.getByRole("button",{name:"Comprobar conexión"}).click();
@@ -460,10 +459,7 @@ try {
  await student.getByLabel("Respuesta escrita").fill("Respuesta sintética");
  assert.equal(await student.getByRole("button",{name:"Siguiente",exact:true}).isDisabled(),true);
  assert.equal(await student.getByRole("button",{name:"Entregar prueba",exact:true}).isDisabled(),true);
- let exitWarning=false;
- student.once("dialog",async dialog=>{exitWarning=true;await dialog.dismiss()});
- await student.getByRole("button",{name:"Volver al inicio"}).click();
- assert.ok(exitWarning);
+ assert.equal(await student.getByRole("button",{name:"Volver al inicio"}).count(),0);
  assert.equal(await student.getByLabel("Respuesta escrita").inputValue(),"Respuesta sintética");
  // A rejected write must preserve the draft and keep navigation blocked.
  failNextSave=true;
