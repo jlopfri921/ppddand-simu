@@ -65,7 +65,20 @@ jobs:
             ldd "$(command -v ffmpeg)"
             ldd "$(command -v pdftoppm)"
           ' > container-evidence/backend-dependency-trace.txt
-          head -n 25 container-evidence/backend-dependency-trace.txt
+          grep -A 8 '^=== lib' container-evidence/backend-dependency-trace.txt
+          grep -E 'lib(rist|mbedcrypto|xml2|avformat|poppler)' container-evidence/backend-dependency-trace.txt | tail -n 35
+      - name: Trace database critical components
+        run: |
+          image=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["services"]["db"]["image"])' "$RUNNER_TEMP/compose-inventory.json")
+          docker run --rm --entrypoint sh "$image" -ec '
+            dpkg-query -W libxml2
+            apt-cache rdepends --installed libxml2
+            ldd "$(command -v postgres)"
+            echo "=== Executable inventory ==="
+            find /usr/local/bin /usr/lib/postgresql -type f -executable
+          ' > container-evidence/db-dependency-trace.txt
+          cat container-evidence/db-dependency-trace.txt
+
       - name: Install Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
