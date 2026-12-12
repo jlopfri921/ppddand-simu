@@ -23,3 +23,25 @@ Registrar requisito, evidencia oficial, fecha, versión de referencia, pantalla 
 - D18.19: pruebas de fidelidad, aislamiento histórico, compatibilidad, accesibilidad y familiarización.
 ## Aceptación
 Demostrar dos perfiles diferentes con el mismo motor, cambiar configuración sin recompilar en capacidades soportadas, preservar una convocatoria previa al activar un perfil nuevo, rechazar configuraciones incompatibles, probar las interfaces de los tres roles principales y documentar las diferencias con la referencia oficial. Pendiente implementación y contraste documental.
+
+## F2.12.6 — Contrato temporal y matriz de aceptación
+
+Estado registrado el 12 de diciembre de 2026. Perfil de referencia and-eso-2025-2026; simulador independiente, no certificación oficial.
+
+- La política fiel admite 30 minutos por parte independiente y 60 por modelo completo; el valor predeterminado histórico sigue siendo 60.
+- El catálogo conserva duration_minutes y añade allowed_duration_minutes, part_duration_minutes y complete_duration_minutes.
+- Una serie nueva puede contener seis modelos de 30 minutos, dos por jornada, para LEN, MAT y ENG o FRA. No se reescriben versiones ni convocatorias anteriores. La compatibilidad con series históricas de 60 minutos por parte no constituye una recomendación pedagógica para nuevas series.
+- El descanso es orientativo, no impone un bloqueo temporal de acceso; sí se impide comenzar la segunda parte con una primera activa del mismo participante.
+- El servidor determina vencimientos; el navegador presenta la cuenta atrás a partir del plazo y tiempo del servidor. La pérdida de comunicación no pausa automáticamente el intento. La pausa y reanudación requieren autorización del aplicador.
+
+| ID | Criterio | Evidencia automatizada | Estado al registrar |
+|---|---|---|---|
+| T01 | Duraciones fieles 30/60, límites y avisos | tests/security_flow.py; 4ca3bec | CI 636/637 superada |
+| T02 | Selector temporal del constructor | frontend/src/CompositeBuilder.tsx; 9d2f78c | CI 630/631 superada; no prueba específica de selector en navegador |
+| T03 | Catálogo compatible | tests/security_flow.py; be4a449 | CI 634/635 superada |
+| T04 | Seis partes nuevas y seis históricas | tests/security_flow.py; 4ca3bec | CI 636/637 superada |
+| T05 | 1800 s ordinarios, 2700 s adaptados, vencimiento e independencia | tests/security_flow.py; 18e1fce | Pendiente CI 638/639 |
+| T06 | Recarga Chromium con plazo fijo | tests/browser_grouped.mjs; 6bf152b | Pendiente CI 640/641; API simulada |
+| T07 | Inactividad, pausa, reanudación y respuestas persistentes | tests/security_flow.py; c328bad | Pendiente CI 642/643; inactividad sintética |
+
+Condiciones de cierre: CI verde en la revisión consolidada, revisión de fallos y prueba de aceptación del centro con datos ficticios. El corte físico de red, la ejecución completa de las seis sesiones de 30 minutos sin acelerar el reloj, y el contraste de la duración con documentación oficial no quedan acreditados por estas pruebas. La prueba de 45 minutos es una adaptación sintética, no una prescripción oficial. No se modifica la política de publicación ni se habilita material original por esta fase.
