@@ -1141,7 +1141,7 @@ assert call(teacher,released_pub)["blockers"]==[]
 submitted=call(teacher,released_pub,"POST",{"status":"in_review","note":"Simulacro sintético CI"},201)
 approved_model=call(other_manager,released_pub,"POST",{"status":"approved","note":"Contraste independiente CI","expected_event_id":submitted["id"]},201)
 call(teacher,released_pub,"POST",{"status":"published","note":"Publicación interna de prueba CI","expected_event_id":approved_model["id"]},201)
-rcid=call(teacher,"/api/teacher/convocations","POST",{**payload,"title":"Aplicación recurso liberado sintético CI"},201)["id"]
+rcid=call(teacher,"/api/teacher/convocations","POST",{**payload,"purpose":"simulation","title":"Aplicación recurso liberado sintético CI"},201)["id"]
 rpath=f"/api/teacher/convocations/{rcid}"
 call(teacher,rpath+"/exam-version","PUT",{"exam_version_id":released_vid})
 call(teacher,rpath+"/applicators","PUT",{"teacher_ids":[app["id"]]})
@@ -1152,6 +1152,9 @@ with teacher.open(req,timeout=15) as result:
 call(applicator,rpath+"/open","POST",{})
 rpupil=client()
 call(rpupil,"/api/student/login","POST",{"convocation":f"SIM-{rcid}","username":f"SIM{rcid}-01","password":passwords[0]})
+session=call(rpupil,"/api/student/me")
+assert session["purpose"]=="simulation" and isinstance(session["individual_start"],bool)
+assert session["center_name"]==ci_sql("SELECT name FROM institution WHERE id=1")
 rexam=call(rpupil,"/api/student/exam")
 assert len(rexam["questions"])==1
 rq=rexam["questions"][0]
@@ -1188,7 +1191,18 @@ gversion=gmodel["version_id"]
 gcontent=call(teacher,vp+str(gversion))["content"]
 gid=gcontent["units"][0]["grouped_rubrics"][0]["id"]
 assert call(teacher,vp+str(gversion)+"/publication")["blockers"]
-gcid=call(teacher,"/api/teacher/convocations","POST",{**payload,"title":"Corrección conjunta sintética CI"},201)["id"]
+# A blocked technical model may be rehearsed but cannot be opened for pupils.
+blocked_cid=call(teacher,"/api/teacher/convocations","POST",{**payload,"purpose":"simulation","title":"Simulacro no publicado CI"},201)["id"]
+blocked_path=f"/api/teacher/convocations/{blocked_cid}"
+call(teacher,blocked_path+"/exam-version","PUT",{"exam_version_id":gversion})
+call(teacher,blocked_path+"/applicators","PUT",{"teacher_ids":[app["id"]]})
+req=urllib.request.Request(base+blocked_path+"/credentials",data=b'{"count":3}',method="POST",headers={"Content-Type":"application/json"})
+with teacher.open(req,timeout=15) as result:
+    assert result.read().startswith(b"%PDF")
+call(applicator,blocked_path+"/open","POST",{},409)
+assert ci_sql(f"SELECT status FROM convocations WHERE id={blocked_cid}")=="draft"
+call(teacher,blocked_path+"/cancel","POST",{})
+gcid=call(teacher,"/api/teacher/convocations","POST",{**payload,"purpose":"technical","title":"Corrección conjunta sintética CI"},201)["id"]
 gp=f"/api/teacher/convocations/{gcid}"
 call(teacher,gp+"/exam-version","PUT",{"exam_version_id":gversion})
 call(teacher,gp+"/applicators","PUT",{"teacher_ids":[app["id"]]})
@@ -1208,6 +1222,7 @@ for pos in (1,2):
         call(pupil,"/api/student/answers/"+exam["questions"][2]["id"],"PUT",{"choices":[0]})
     call(pupil,"/api/student/submit","POST",{})
 call(applicator,gp+"/close","POST",{})
+assert ci_sql(f"SELECT count(*) FROM convocations WHERE id={gcid} AND admission_closed_at IS NOT NULL")=="1"
 call(corrector,gp+"/correction/run","POST",{})
 call(corrector,gp+"/correction/run","POST",{})
 detail_path=gp+f"/grouped-correction/1/{gid}"
