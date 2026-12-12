@@ -181,10 +181,20 @@ def submit(request:Request):
 
 
 @router.post("/heartbeat")
-def heartbeat(request:Request):
+def heartbeat(request:Request,response:Response):
     with psycopg.connect() as conn:
-        active_attempt(conn,request)
-    return {"ok":True,"server_now":datetime.now(timezone.utc)}
+        cid,pos,submitted,_=active_attempt(conn,request)
+        if submitted is not None:raise HTTPException(409,"Prueba entregada")
+        expires,duration,now=conn.execute("""SELECT s.expires_at,
+            COALESCE(p.custom_duration_minutes,c.duration_minutes)+p.extra_time_seconds/60.0,
+            clock_timestamp() FROM student_sessions s JOIN participants p
+            ON p.convocation_id=s.convocation_id AND p.position=s.position
+            JOIN convocations c ON c.id=s.convocation_id
+            WHERE s.token_hash=%s AND s.convocation_id=%s AND s.position=%s""",
+            (digest(request.cookies[COOKIE]),cid,pos)).fetchone()
+    response.set_cookie(COOKIE,request.cookies[COOKIE],httponly=True,secure=True,samesite="strict",path="/api/student",expires=expires.astimezone(timezone.utc))
+    response.headers["Cache-Control"]="no-store"
+    return {"ok":True,"server_now":now,"expires_at":expires,"duration_minutes":float(duration)}
 
 from listening import scope_state,authorize_play
 
