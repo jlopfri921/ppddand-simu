@@ -149,3 +149,64 @@ assert not a["suppressed"] and a["global_score_eligible"]==0 and a["mean_percent
 a=aggregate([participant(0,4)]*5)
 assert a["mean_percent"]==0
 print("Statistical aggregation and complementary suppression passed",flush=True)
+
+
+# Report exports: synthetic data only, no database or real students.
+from copy import deepcopy
+from io import BytesIO
+from zipfile import ZipFile
+from xml.etree import ElementTree as ET
+from unittest.mock import patch
+from fastapi import HTTPException, Response
+from correction import report_docx, report_pdf, export_report_docx, export_report_pdf
+indicator={"dimension":"specific_competencies","profile":"ESO","mapping_basis":"documented",
+           "label":"Comprensión & expresión <texto>","item_count":2,"eligible":10,"mean_percent":75.5,
+           "suppressed":False,"evidence_token":"private-token-sentinel"}
+draft={"id":7,"revision":3,"content":{"report":{
+    "recipient":"etcp","recipient_detail":None,"purpose":"Evaluación & revisión <interna>",
+    "scope":{"subject":"Lengua","group":"2º ESO","scheduled_at":"2026-12-01","convocation_id":5,"exam_version_id":2},
+    "generated_at":"2026-12-12","statistics":{"suppressed":False,"registered":10,"submitted":10,
+    "evaluation_complete":10,"global_score_eligible":10,"mean_percent":75.5},
+    "competencies":{"indicators":[indicator]},"methodology":"Metodología descriptiva",
+    "limitations":["Resultados no oficiales."]},
+    "actions":[{"evidence":indicator,"need":"Lectura comprensiva","action":"Reforzar comprensión",
+    "responsible":"Departamento","deadline":"2027-01-30","indicator":"Seguimiento","target":"80 %",
+    "review":"Primera revisión\nSegunda revisión"}]}}
+ns={"w":"http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+def word_text(data):
+    with ZipFile(BytesIO(data)) as archive:
+        assert archive.testzip() is None
+        assert {"[Content_Types].xml","_rels/.rels","word/document.xml","word/styles.xml","word/footer1.xml","word/_rels/document.xml.rels"}<=set(archive.namelist())
+        for name in archive.namelist():
+            ET.fromstring(archive.read(name))
+        body=ET.fromstring(archive.read("word/document.xml"))
+        footer=ET.fromstring(archive.read("word/footer1.xml"))
+        assert body.find(".//w:br",ns) is not None
+        assert "NO OFICIAL" in "".join(footer.itertext())
+        return "\n".join(t.text or "" for t in body.findall(".//w:t",ns))
+text=word_text(report_docx(draft))
+for expected in ("Evaluación & revisión <interna>","Comprensión & expresión <texto>","75.5","Reforzar comprensión","2027-01-30","Segunda revisión","ETCP","BORRADOR"):
+    assert expected in text,expected
+assert "private-token-sentinel" not in text
+assert report_pdf(draft).startswith(b"%PDF-")
+hidden=deepcopy(draft)
+hidden["content"]["report"]["statistics"].update(suppressed=True,registered=987654,mean_percent=987654)
+hidden_indicator=hidden["content"]["report"]["competencies"]["indicators"][0]
+hidden_indicator.update(suppressed=True,eligible=987654,mean_percent=987654)
+hidden["content"]["actions"][0]["evidence"]=hidden_indicator
+hidden_text=word_text(report_docx(hidden))
+assert "987654" not in hidden_text and "Datos suprimidos por privacidad." in hidden_text
+for endpoint,extension,mime in ((export_report_docx,"docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document"),(export_report_pdf,"pdf","application/pdf")):
+    with patch("correction.report_draft_detail",return_value=draft) as lookup:
+        response=endpoint(7,Response(),3,{"id":42})
+        assert lookup.call_args.args[2]=={"id":42}
+        assert response.media_type==mime and response.headers["cache-control"]=="no-store"
+        assert response.headers["content-disposition"]=='attachment; filename="informe-7-r3-borrador.'+extension+'"'
+        try:endpoint(7,Response(),2,{"id":42})
+        except HTTPException as error:assert error.status_code==409
+        else:raise AssertionError("Stale revision accepted")
+    with patch("correction.report_draft_detail",side_effect=HTTPException(404,"Borrador no disponible")):
+        try:endpoint(7,Response(),3,{"id":99})
+        except HTTPException as error:assert error.status_code==404
+        else:raise AssertionError("Unavailable draft exported")
+print("Report document structure, suppression and endpoint revision checks passed",flush=True)
