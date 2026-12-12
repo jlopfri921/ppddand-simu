@@ -1637,6 +1637,9 @@ revision_body={"expected_revision":1,"profile":{**profile_body,"title":"Entrenam
 call(other_manager,revision_path,"POST",revision_body,404)
 def profile_transition(actor,expected,target,code=200):
     return call(actor,vp+"/status","POST",{"expected_status":expected,"status":target,"note":"Contraste sintético CI"},code)
+profile_exam={"subject_id":subject,"code":"CI-PROFILE-SNAPSHOT","title":"Perfil versionado CI","units":[{"title":"Unidad","question_version_ids":[difficulty_item["version_id"]]}],"evaluation":{"mode":"training","duration_minutes":30,"profile_version_id":vid}}
+assert not any(x["version_id"]==vid for x in call(teacher,profile_path+"/approved")["profiles"])
+call(teacher,composite_path,"POST",profile_exam,422)
 profile_transition(teacher,"draft","approved",409)
 profile_transition(other_manager,"draft","in_review",403)
 profile_transition(teacher,"draft","in_review")
@@ -1644,6 +1647,16 @@ profile_transition(teacher,"in_review","approved",403)
 profile_transition(other_manager,"in_review","draft")
 profile_transition(teacher,"draft","in_review")
 profile_transition(other_manager,"in_review","approved")
+assert any(x["version_id"]==vid for x in call(teacher,profile_path+"/approved")["profiles"])
+for invalid_policy in ({"mode":"faithful"},{"duration_minutes":60},{"warning_minutes":[5]},{"show_timer":False}):
+    call(teacher,composite_path,"POST",{**profile_exam,"evaluation":{**profile_exam["evaluation"],**invalid_policy}},422)
+profile_model=call(teacher,composite_path,"POST",profile_exam,201)
+profile_model_path=f"/api/teacher/exam-models/versions/{profile_model['version_id']}"
+saved_policy=call(teacher,profile_model_path)["content"]["evaluation"]
+assert saved_policy["profile_version_id"]==vid and saved_policy["profile_revision"]==1
+assert saved_policy["profile"]==profile_body["key"]
+assert saved_policy["profile_snapshot"]["title"]==profile_body["title"]
+
 profile_transition(other_manager,"in_review","approved",409)
 new_profile=call(teacher,revision_path,"POST",revision_body,201)
 call(teacher,revision_path,"POST",revision_body,409)
@@ -1653,6 +1666,11 @@ assert [x["status"] for x in history]==["draft","approved"]
 assert history[1]["content"]["title"]==profile_body["title"]
 assert history[0]["version_id"]==new_profile["version_id"]
 profile_transition(teacher,"approved","archived")
+assert not any(x["version_id"]==vid for x in call(teacher,profile_path+"/approved")["profiles"])
+call(teacher,composite_path,"POST",{**profile_exam,"code":"CI-PROFILE-ARCHIVED"},422)
+assert call(teacher,profile_model_path)["content"]["evaluation"]==saved_policy
+print("Approved profile selection and historical exam snapshot passed",flush=True)
+
 assert [x["status"] for x in call(teacher,vp+"/events")["events"]]==["draft","in_review","draft","in_review","approved","archived"]
 print("Declarative profile lifecycle and independent approval passed",flush=True)
 
