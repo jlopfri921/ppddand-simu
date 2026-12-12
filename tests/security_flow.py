@@ -1601,6 +1601,9 @@ assert legacy_history[-1]["content"].get("difficulty_basis","unspecified")=="uns
 # Difficulty provenance is independent from the technical level.
 for invalid in ({"difficulty_basis":"documented","difficulty_reference":" "},{"difficulty_basis":"official_verified"},{"difficulty_reference":"x"*1001}):
     call(teacher,bankpath,"POST",{**curr_payload,**invalid},422)
+call(anonymous,bankpath+"/inventory",expected=401)
+call(applicator,bankpath+"/inventory",expected=403)
+question_inventory_before=call(teacher,bankpath+"/inventory")
 difficulty_item=call(teacher,bankpath,"POST",{**curr_payload,"title":"Dificultad documentada CI","difficulty":"advanced","difficulty_basis":"documented","difficulty_reference":" Guía sintética CI, p. 2 "},201)
 difficulty_history=call(teacher,bankpath+f"/{difficulty_item['id']}/versions")["versions"]
 assert difficulty_history[0]["content"]["difficulty"]=="advanced"
@@ -1615,6 +1618,25 @@ assert difficulty_history[0]["content"]["difficulty"]=="basic"
 old_difficulty=call(teacher,difficulty_model_path)["content"]["questions"][0]
 assert old_difficulty["difficulty"]=="advanced" and old_difficulty["difficulty_basis"]=="documented"
 assert old_difficulty["difficulty_reference"]=="Guía sintética CI, p. 2"
+question_inventory_after=call(teacher,bankpath+"/inventory")
+assert question_inventory_after["counts"]["question_entities"]==question_inventory_before["counts"]["question_entities"]+1
+assert question_inventory_after["counts"]["revisions"]==question_inventory_before["counts"]["revisions"]+2
+assert sum(g["question_count"] for g in question_inventory_after["groups"])==question_inventory_after["counts"]["question_entities"]
+assert any(g["subject_id"]==subject and g["provenance"]=="teacher_original" and g["review_status"]=="draft" for g in question_inventory_after["groups"])
+call(anonymous,media_path+"/inventory",expected=401)
+call(applicator,media_path+"/inventory",expected=403)
+media_inventory_before=call(teacher,media_path+"/inventory")
+duplicate_audio=call(teacher,media_path,"POST",{**media_body,"title":"Duplicado binario CI"},201)
+assert duplicate_audio["sha256"]==asset["sha256"]
+media_inventory_after=call(teacher,media_path+"/inventory")
+for key in ("media_count","audio_count"):
+    assert media_inventory_after["counts"][key]==media_inventory_before["counts"][key]+1
+for key in ("unique_hashes","unique_audio_hashes","reviewed_audio_hashes"):
+    assert media_inventory_after["counts"][key]==media_inventory_before["counts"][key]
+assert media_inventory_after["duplicates"]["duplicate_records"]==media_inventory_before["duplicates"]["duplicate_records"]+1
+assert sum(g["media_count"] for g in media_inventory_after["groups"])==media_inventory_after["counts"]["media_count"]
+assert all("payload" not in g and "transcript" not in g for g in media_inventory_after["groups"])
+print("Question entity counts, media deduplication and inventory permissions passed",flush=True)
 print("Difficulty provenance and historical isolation passed",flush=True)
 print("Optional curriculum metadata, invalid mappings and immutable snapshots passed",flush=True)
 
