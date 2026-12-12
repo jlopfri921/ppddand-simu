@@ -486,6 +486,45 @@ for dimension,labels in expected.items():
     assert all(not i["suppressed"] and i["eligible"]==8 and i["mean_percent"]==50 and i["item_count"]==1 and i["mapping_basis"]=="documented" for i in rows)
 assert "participants" not in indicators
 print("Candidate competency analysis passed")
+# Compare only identical immutable exam versions; never pool attempts.
+comparison_url="/api/teacher/analysis/comparison?exam_version_id="+str(model["version_id"])
+call(anon,comparison_url,expected=401)
+call(applicator,comparison_url,expected=403)
+comparison=call(analyst,comparison_url)
+assert comparison["aggregation"]=="separate_convocations" and comparison["pooled_result"] is None
+assert comparison["exam_version_id"]==model["version_id"]
+entries={e["convocation_id"]:e["statistics"] for e in comparison["convocations"]}
+assert {cid,aid} <= set(entries)
+assert pcid not in entries and kid not in entries and wid not in entries
+assert entries[aid]["mean_percent"]==25
+assert entries[cid]["suppressed"]
+assert all(entries[cid][k] is None for k in ("registered","submitted","evaluation_complete","global_score_eligible","mean_percent"))
+assert all("participants" not in e for e in entries.values())
+# Declared external reference data is separately versioned and not equated.
+leader=client()
+lpw=secrets.token_urlsafe(24)
+lr=call(admin,"/api/admin/teachers","POST",{"idea_id":"exam_leader","email":"exam_leader@example.invalid","roles":["leadership"]},201)
+call(leader,"/api/teacher/activate","POST",{"code":lr["activation_code"],"password":lpw})
+call(leader,"/api/teacher/login","POST",{"idea_id":"exam_leader","password":lpw})
+ref_path="/api/teacher/analysis/references"
+ref={"schema_version":1,"reference_key":"candidate-synthetic-isec","subject_id":subject,"scope":"similar_isec","source_kind":"synthetic","title":"Referencia sintetica candidata","source":"Datos ficticios","academic_year":"2026-2027","population":"Cohorte ficticia","methodology":"Media descriptiva no equiparada","isec_context":"Contexto ficticio","scale_label":"Escala sintetica","scale_min":"0","scale_max":"100","mean":"65","sample_size":25}
+ref_body={"expected_revision":0,"reference":ref}
+call(anon,ref_path,"POST",ref_body,401)
+call(analyst,ref_path,"POST",ref_body,403)
+for invalid in ({"isec_context":None},{"academic_year":"2026-2028"},{"mean":"101"},{"sample_size":4}):
+    call(leader,ref_path,"POST",{"expected_revision":0,"reference":{**ref,**invalid}},422)
+created=call(leader,ref_path,"POST",ref_body,201)
+assert created["revision"]==1 and created["verification"]=="declared_unverified" and created["comparison_enabled"] is False
+call(leader,ref_path,"POST",ref_body,409)
+assert call(leader,ref_path,"POST",{"expected_revision":1,"reference":{**ref,"mean":"70"}},201)["revision"]==2
+listing=call(analyst,ref_path+f"?subject_id={subject}")
+assert listing["comparison_enabled"] is False
+history=call(analyst,ref_path+"/"+ref["reference_key"]+"/history")["references"]
+assert [h["revision"] for h in history]==[2,1]
+assert [h["content"]["mean"] for h in history]==["70","65"]
+assert all(h["content"]["verification"]=="declared_unverified" for h in history)
+print("Candidate institutional comparison passed")
+
 
 
 
