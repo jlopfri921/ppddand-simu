@@ -1,5 +1,6 @@
 """Atomic preparation of common exam versions for groups in the active year."""
-from datetime import datetime
+from datetime import datetime,timedelta
+from zoneinfo import ZoneInfo
 import psycopg
 from psycopg.rows import dict_row
 from fastapi import APIRouter,Depends,HTTPException,Response,Query
@@ -31,6 +32,79 @@ def library(response:Response,limit:int=Query(default=25,ge=1,le=100),offset:int
         (SELECT count(*) FROM convocations v WHERE v.campaign_id=c.id) AS group_count
         FROM evaluation_campaigns c JOIN exam_versions e ON e.id=c.exam_version_id JOIN exam_models m ON m.id=e.model_id JOIN subjects s ON s.id=c.subject_id
         WHERE c.owner_id=%s ORDER BY c.id DESC LIMIT %s OFFSET %s""",(user["id"],limit,offset)).fetchall()}
+class DiagnosticPart(BaseModel):
+    day_number:int=Field(ge=1,le=3)
+    part_number:int=Field(ge=1,le=2)
+    exam_version_id:int=Field(gt=0)
+    groups:list[GroupSchedule]=Field(min_length=1,max_length=100)
+
+class DiagnosticSeries(BaseModel):
+    title:str=Field(min_length=1,max_length=160)
+    minimum_break_minutes:int=Field(ge=0,le=240)
+    parts:list[DiagnosticPart]=Field(min_length=6,max_length=6)
+    @model_validator(mode="after")
+    def validate_slots(self):
+        if not self.title.strip() or {(p.day_number,p.part_number) for p in self.parts}!={(d,n) for d in range(1,4) for n in (1,2)}:
+            raise ValueError("Se requieren exactamente seis partes distintas")
+        sets=[{g.group_id for g in p.groups} for p in self.parts]
+        if any(len(g)!=len(p.groups) or g!=sets[0] for g,p in zip(sets,self.parts)):
+            raise ValueError("Todas las partes deben incluir los mismos grupos, sin duplicados")
+        if len({p.exam_version_id for p in self.parts})!=6:
+            raise ValueError("Seleccione un modelo versionado distinto para cada parte")
+        return self
+
+@router.post("/diagnostic-series",status_code=201)
+def create_diagnostic_series(body:DiagnosticSeries,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(27002027)")
+        year=conn.execute("SELECT id FROM academic_years WHERE active").fetchone()
+        if not year:raise HTTPException(422,"Curso activo obligatorio")
+        parts=sorted(body.parts,key=lambda p:(p.day_number,p.part_number))
+        ids=[g.group_id for g in parts[0].groups]
+        if conn.execute("SELECT count(*) FROM training_groups WHERE year_id=%s AND id=ANY(%s)",(year[0],ids)).fetchone()[0]!=len(ids):
+            raise HTTPException(422,"Todos los grupos deben pertenecer al curso activo")
+        validated=[]
+        for p in parts:
+            row=conn.execute("""SELECT m.subject_id,s.code,v.content FROM exam_versions v
+                JOIN exam_models m ON m.id=v.model_id JOIN subjects s ON s.id=m.subject_id
+                WHERE v.id=%s AND s.active""",(p.exam_version_id,)).fetchone()
+            if not row:raise HTTPException(422,"Modelo no disponible")
+            policy=row[2].get("evaluation") or {}
+            duration=policy.get("duration_minutes")
+            if policy.get("mode")!="faithful" or type(duration) is not int or not 5<=duration<=240:
+                raise HTTPException(422,"Cada parte requiere un modelo con política de simulación fiel y duración válida")
+            validated.append((p,row[0],row[1],duration))
+        codes=[v[2] for v in validated]
+        if any(codes[i]!=codes[i+1] for i in (0,2,4)) or "LEN" not in codes[::2] or "MAT" not in codes[::2] or sum(c in ("ENG","FRA") for c in codes[::2])!=1:
+            raise HTTPException(422,"Se requiere Lengua, Matemáticas y una primera lengua extranjera, cada una con dos partes")
+        zone=ZoneInfo("Europe/Madrid")
+        for gid in ids:
+            dates=[]
+            for i in (0,2,4):
+                first,_,_,duration=validated[i]
+                second=validated[i+1][0]
+                a=next(g.scheduled_at for g in first.groups if g.group_id==gid)
+                b=next(g.scheduled_at for g in second.groups if g.group_id==gid)
+                if a.astimezone(zone).date()!=b.astimezone(zone).date() or b<a+timedelta(minutes=duration+body.minimum_break_minutes):
+                    raise HTTPException(422,"Horarios incompatibles con duración ordinaria y descanso")
+                dates.append(a.astimezone(zone).date())
+            if not dates[0]<dates[1]<dates[2]:
+                raise HTTPException(422,"Las tres jornadas deben tener fechas distintas y ordenadas")
+        sid=conn.execute("INSERT INTO diagnostic_series(year_id,owner_id,title,minimum_break_minutes) VALUES (%s,%s,%s,%s) RETURNING id",(year[0],user["id"],body.title.strip(),body.minimum_break_minutes)).fetchone()[0]
+        created=[]
+        for p,subject_id,code,duration in validated:
+            title=f"{body.title.strip()[:120]} - {code} - Parte {p.part_number}"
+            campaign=conn.execute("""INSERT INTO evaluation_campaigns(year_id,subject_id,exam_version_id,owner_id,title,duration_minutes,mode,series_id,day_number,part_number)
+                VALUES (%s,%s,%s,%s,%s,%s,'faithful',%s,%s,%s) RETURNING id""",(year[0],subject_id,p.exam_version_id,user["id"],title,duration,sid,p.day_number,p.part_number)).fetchone()[0]
+            convocation_ids=[]
+            for g in p.groups:
+                cid=conn.execute("""INSERT INTO convocations(group_id,subject_id,created_by,title,part,scheduled_at,duration_minutes,exam_version_id,campaign_id)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(g.group_id,subject_id,user["id"],title,f"Parte {p.part_number}",g.scheduled_at,duration,p.exam_version_id,campaign)).fetchone()[0]
+                convocation_ids.append(cid)
+            created.append({"day_number":p.day_number,"part_number":p.part_number,"campaign_id":campaign,"convocation_ids":convocation_ids})
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"diagnostic_series_created:{sid}:teacher:{user['id']}",))
+    return {"id":sid,"parts":created}
+
 @router.get("/{campaign_id}")
 def detail(campaign_id:int,response:Response,user=Depends(manager)):
     response.headers["Cache-Control"]="no-store"
