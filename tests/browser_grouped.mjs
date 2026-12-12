@@ -28,7 +28,7 @@ try {
  });
  await page.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
  await page.getByRole("button",{name:"Acceso docente"}).click();
- await page.getByRole("button",{name:"Consultar espacio"}).click();
+ await page.locator("article").filter({has:page.getByRole("heading",{name:"Gestor",exact:true})}).getByRole("button",{name:"Consultar espacio",exact:true}).click();
  await page.getByRole("button",{name:"Constructor de exámenes"}).click();
  await page.getByLabel("Materia",{exact:true}).selectOption("1");
  await page.getByLabel("Código",{exact:true}).fill("CI-BROWSER");
@@ -74,7 +74,7 @@ try {
  });
  await correction.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
  await correction.getByRole("button",{name:"Acceso docente"}).click();
- await correction.getByRole("button",{name:"Consultar espacio"}).click();
+ await correction.locator("article").filter({has:correction.getByRole("heading",{name:"Corrector",exact:true})}).getByRole("button",{name:"Consultar espacio",exact:true}).click();
  await correction.getByRole("button",{name:"Abrir corrección",exact:true}).click();
  await correction.getByRole("button",{name:"Ver ítems"}).click();
  await correction.getByRole("button",{name:"Corregir bloque conjunto"}).click();
