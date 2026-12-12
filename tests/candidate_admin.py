@@ -714,4 +714,36 @@ finally:
 
 
 
+# Measure simultaneous HTTPS requests with independent cookie jars.
+# This is a bounded CI smoke test, not a production capacity guarantee.
+wait_health()
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from math import ceil
+from time import perf_counter
+def concurrent_reads(workers,path,validate):
+    barrier=Barrier(workers)
+    def worker(_):
+        actor=client()
+        barrier.wait(timeout=30)
+        started=perf_counter()
+        data=call(actor,path)
+        elapsed=perf_counter()-started
+        validate(data)
+        return elapsed
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        timings=sorted(pool.map(worker,range(workers)))
+    p95=timings[ceil(.95*len(timings))-1]
+    result={"workers":workers,"requests":len(timings),"p50_ms":round(timings[ceil(.5*len(timings))-1]*1000,1),"p95_ms":round(p95*1000,1),"max_ms":round(max(timings)*1000,1),"errors":0}
+    assert max(timings)<15, "Read exceeded CI smoke budget"
+    print("Candidate concurrent metrics:",json.dumps(result),flush=True)
+def valid_health(data):
+    assert data["database"]=="postgresql"
+def valid_catalog(data):
+    assert {x["code"] for x in data["subjects"]}=={"LEN","MAT","ENG","FRA"}
+for workers in (10,30,60):
+    concurrent_reads(workers,"/api/health",valid_health)
+    concurrent_reads(workers,"/api/catalog/subjects",valid_catalog)
+assert call(reporter,dp)["revision"]==3
+print("Candidate concurrent read performance passed",flush=True)
 print("Candidate administrator bootstrap, recovery enrollment and teacher management passed")
