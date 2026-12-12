@@ -31,7 +31,7 @@ function StudentPreflight(){
  }
  return <details className="student-preflight"><summary>Comprobación técnica previa (opcional)</summary><p>Realiza estas comprobaciones antes de acceder con tu tarjeta. No inician una convocatoria ni certifican el equipo. Si ya tienes una prueba iniciada, su reloj no se detiene.</p><div><h4>Conexión</h4><button type="button" disabled={busy} onClick={()=>void checkConnection()}>Comprobar conexión</button><p role="status">{connection}</p></div><div><h4>Teclado y visualización</h4><label>Escribe PRUEBA<input value={keyboard} maxLength={20} autoComplete="off" spellCheck={false} onChange={e=>setKeyboard(e.target.value)}/></label><p>{keyboard.trim().toUpperCase()==="PRUEBA"?"Teclado comprobado":"Introduce el texto de muestra."}</p><p>Pantalla del navegador: {viewport.width} × {viewport.height} píxeles.</p><label className="role-option"><input type="checkbox" checked={visible} onChange={e=>setVisible(e.target.checked)}/>Puedo leer el texto y utilizar los controles.</label></div><div><h4>Sonido</h4><button type="button" onClick={()=>void testAudio()}>Reproducir tono de prueba</button><p role="status">{audio}</p><label className="role-option"><input type="checkbox" checked={heard} onChange={e=>setHeard(e.target.checked)}/>He escuchado el tono.</label><p>El tono es local y no consume escuchas del examen. En una prueba de escucha colectiva, el profesorado debe comprobar también los altavoces del aula.</p></div><p>Si alguna comprobación falla, consulta al aplicador. No introduzcas datos personales.</p></details>;
 }
-export default function Student({centerName=null}:{centerName?:string|null}){
+export default function Student({centerName=null,onLeaveRisk}:{centerName?:string|null;onLeaveRisk?:(risk:boolean)=>void}){
  const [session,setSession]=useState<Session|null>(null),[exam,setExam]=useState<Exam|null>(null),[form,setForm]=useState({convocation:"",username:"",password:""}),[ready,setReady]=useState(false),[index,setIndex]=useState(0),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[confirm,setConfirm]=useState(false),[serverNow,setServerNow]=useState<string|null>(null);
  async function load(){const s=await api("me");const x=await api("exam");setSession(s);setExam(x);setServerNow(x.server_now);setIndex(0)}
  useEffect(()=>{load().catch(()=>{})},[]);
@@ -65,6 +65,14 @@ export default function Student({centerName=null}:{centerName?:string|null}){
  const answered=(id:string)=>exam?.answers[id]?.choice!=null||Boolean(exam?.answers[id]?.choices?.length)||Boolean(exam?.answers[id]?.gaps?.some(v=>v.trim()))||Boolean(exam?.answers[id]?.text?.trim());
  const unit=exam?.units?.find(u=>u.id===q?.unit_id);
  const dirty=(q?.type==="cloze"||q?.type==="table_fill")?draftGaps.some((v,i)=>v!==(a.gaps?.[i]??"")):Boolean(q&&q.type!=="hotspot"&&q.type!=="ordering"&&q.type!=="matching"&&q.type!=="true_false"&&q.type!=="single_choice"&&q.type!=="multiple_choice"&&draftText!==(a.text??""));
+ const leaveRisk=Boolean(session&&exam&&!exam.submitted&&remaining>0&&(dirty||busy));
+ useEffect(()=>{onLeaveRisk?.(leaveRisk);return()=>onLeaveRisk?.(false)},[leaveRisk,onLeaveRisk]);
+ useEffect(()=>{
+  if(!leaveRisk)return;
+  const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=""};
+  window.addEventListener("beforeunload",warn);
+  return()=>window.removeEventListener("beforeunload",warn);
+ },[leaveRisk]);
  const total=exam?.questions.length??0;
  const completed=exam?.questions.filter(item=>answered(item.id)).length??0;
  const marked=exam?.questions.filter(item=>exam.answers[item.id]?.review).length??0;
