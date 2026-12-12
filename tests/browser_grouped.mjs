@@ -75,11 +75,28 @@ try {
  await page.locator("article").filter({has:page.getByText(questions[1].content.title,{exact:true})}).getByRole("button",{name:"Añadir a unidad",exact:true}).click();
  await examCoverage.getByText("2 preguntas seleccionadas · 2 con clasificación avanzada · 0 sin clasificación avanzada · 0 pendientes de recuperar.",{exact:true}).waitFor();
  console.log("Curricular coverage counts, mixed profiles and unknown difficulty passed (mock API)");
+ const balance=page.locator("details").filter({has:page.locator("summary").getByText("Equilibrio metodológico del examen",{exact:true})});
+ await balance.locator("summary").click();
+ await balance.getByText("Modalidad: Simulación fiel · 30 minutos · 2 preguntas · 1 unidades.",{exact:true}).waitFor();
+ await balance.getByText("Respuesta abierta: 2 (100.0 %)",{exact:true}).waitFor();
+ await balance.getByText("Todas las preguntas recuperadas tienen la misma tipología.",{exact:false}).waitFor();
+ await balance.getByText("Tiempo medio aritmético: 15.00 min/pregunta",{exact:false}).waitFor();
+ await minutes.selectOption("60");
+ await balance.getByText("Tiempo medio aritmético: 30.00 min/pregunta",{exact:false}).waitFor();
+ await minutes.selectOption("30");
+ await page.getByRole("button",{name:"Quitar",exact:true}).last().click();
+ await balance.getByText("Respuesta abierta: 1 (100.0 %)",{exact:true}).waitFor();
+ assert.equal(await balance.getByText("Todas las preguntas recuperadas tienen la misma tipología.",{exact:false}).count(),0);
+ await page.locator("article").filter({has:page.getByText(questions[1].content.title,{exact:true})}).getByRole("button",{name:"Añadir a unidad",exact:true}).click();
+ await balance.getByText("Respuesta abierta: 2 (100.0 %)",{exact:true}).waitFor();
+ console.log("Methodological balance, duration and dynamic counts passed (mock API)");
+
  await page.getByRole("button",{name:"Añadir rúbrica agrupada"}).click();
  await page.getByRole("combobox",{name:/^Rúbrica/}).selectOption("10");
  await page.getByRole("checkbox",{name:"Pregunta escrita 1",exact:true}).check();
  await page.getByRole("checkbox",{name:"Pregunta escrita 2",exact:true}).check();
  assert.equal(await page.getByRole("button",{name:"Quitar",exact:true}).first().isDisabled(),true);
+ await balance.getByText("Preguntas de respuesta escrita: 2 · Unidades con escucha: 0 · Bloques de rúbrica: 1 · Versiones pendientes: 0.",{exact:true}).waitFor();
  await page.getByRole("button",{name:"Guardar modelo completo"}).click();
  await page.getByText("Modelo guardado: versión 99",{exact:false}).waitFor();
  assert.deepEqual(saved.units[0].question_version_ids,[1,2]);
@@ -99,6 +116,8 @@ try {
  assert.equal(await page.getByRole("combobox",{name:/^Rúbrica/}).inputValue(),"9");
  assert.equal(await minutes.inputValue(),"60");
  assert.ok(historicalReads>=2&&rubricReads>=1);
+ assert.match(await balance.textContent(),/60 minutos · 2 preguntas · 1 unidades/);
+ assert.match(await balance.textContent(),/Bloques de rúbrica: 1 · Versiones pendientes: 0/);
  assert.match(await examCoverage.textContent(),/2 preguntas seleccionadas · 0 con clasificación avanzada · 2 sin clasificación avanzada · 0 pendientes de recuperar/);
  assert.match(await examCoverage.textContent(),/no determinada 2/);
  await page.getByRole("button",{name:"Guardar modelo completo"}).click();
