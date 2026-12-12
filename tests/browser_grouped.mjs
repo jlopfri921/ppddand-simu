@@ -44,6 +44,16 @@ try {
  await page.getByRole("combobox",{name:/^Materia/}).selectOption("1");
  await page.getByLabel("Código",{exact:true}).fill("CI-BROWSER");
  await page.getByLabel("Título",{exact:true}).fill("Modelo de prueba");
+ const minutes=page.getByRole("combobox",{name:/^Minutos/});
+ assert.equal(await minutes.inputValue(),"60");
+ await minutes.selectOption("30");
+ assert.equal(await minutes.inputValue(),"30");
+ const modality=page.getByRole("combobox",{name:/^Modalidad/});
+ await modality.selectOption("training");
+ await page.getByRole("spinbutton",{name:/^Minutos/}).fill("45");
+ await modality.selectOption("faithful");
+ assert.equal(await minutes.inputValue(),"60");
+ await minutes.selectOption("30");
  for(const q of questions)await page.locator("article").filter({has:page.getByText(q.content.title,{exact:true})}).getByRole("button",{name:"Añadir a unidad",exact:true}).click();
  await page.getByRole("button",{name:"Añadir rúbrica agrupada"}).click();
  await page.getByRole("combobox",{name:/^Rúbrica/}).selectOption("10");
@@ -55,6 +65,9 @@ try {
  assert.deepEqual(saved.units[0].question_version_ids,[1,2]);
  assert.deepEqual(saved.units[0].grouped_rubrics[0].question_version_ids,[1,2]);
  assert.equal(saved.units[0].grouped_rubrics[0].rubric_version_id,10);
+ assert.equal(saved.evaluation.mode,"faithful");
+ assert.equal(saved.evaluation.duration_minutes,30);
+ assert.deepEqual(saved.evaluation.warning_minutes,[10,5,1]);
  assert.deepEqual(failures,[]);
  console.log("Grouped builder browser test passed (mock API)");
  await page.getByRole("button",{name:"Mis borradores"}).click();
@@ -64,11 +77,13 @@ try {
  await page.getByRole("checkbox",{name:"Pregunta histórica 2",exact:true}).waitFor();
  await page.getByText("1 unidades · 2 preguntas · 6.00 puntos máximos · 1 bloques conjuntos",{exact:true}).waitFor();
  assert.equal(await page.getByRole("combobox",{name:/^Rúbrica/}).inputValue(),"9");
+ assert.equal(await minutes.inputValue(),"60");
  assert.ok(historicalReads>=2&&rubricReads>=1);
  await page.getByRole("button",{name:"Guardar modelo completo"}).click();
  await page.getByText("Modelo guardado: versión 99",{exact:false}).waitFor();
  assert.deepEqual(saved.units[0].question_version_ids,[101,102]);
  assert.equal(saved.units[0].grouped_rubrics[0].rubric_version_id,9);
+ assert.equal(saved.evaluation.duration_minutes,60);
  assert.deepEqual(failures,[]);
  console.log("Historical question and rubric browser test passed (mock API)");
  // A separate browser context models an assigned corrector, not a manager.
