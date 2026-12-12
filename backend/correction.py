@@ -670,14 +670,20 @@ def report_docx(draft):
     declaration='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     styles=[]
     for name,size,bold in (("Normal",22,False),("BodyText",22,False),("Title",36,True),("Heading2",28,True),("Heading3",24,True)):
-        ppr='<w:pPr><w:spacing w:after="120"/>'+('<w:keepNext/><w:outlineLvl w:val="'+("1" if name=="Heading2" else "2")+'"/>' if name in ("Heading2","Heading3") else "")+'</w:pPr>'
-        styles.append(f'<w:style w:type="paragraph" w:styleId="{name}"><w:name w:val="{name}"/>{ppr}<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="{size}"/>'+("<w:b/>" if bold else "")+'</w:rPr></w:style>')
+        heading_level={"Heading2":1,"Heading3":2}.get(name)
+        style_attrs=' w:default="1"' if name=="Normal" else ""
+        inheritance="" if name=="Normal" else '<w:basedOn w:val="Normal"/><w:next w:val="BodyText"/>'
+        keep='<w:keepNext/><w:keepLines/>' if bold else ""
+        outline=f'<w:outlineLvl w:val="{heading_level}"/>' if heading_level is not None else ""
+        ppr=f'<w:pPr>{keep}<w:spacing w:before="{180 if bold else 0}" w:after="120"/>{outline}</w:pPr>'
+        color="243B53" if bold else "202124"
+        styles.append(f'<w:style w:type="paragraph" w:styleId="{name}"{style_attrs}><w:name w:val="{name}"/>{inheritance}{ppr}<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>'+("<w:b/>" if bold else "")+f'<w:color w:val="{color}"/><w:sz w:val="{size}"/><w:lang w:val="es-ES"/></w:rPr></w:style>')
     parts={
         "[Content_Types].xml":f'<Types xmlns="{ct}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>',
         "_rels/.rels":f'<Relationships xmlns="{pkg}"><Relationship Id="rId1" Type="{rel}/officeDocument" Target="word/document.xml"/></Relationships>',
         "word/_rels/document.xml.rels":f'<Relationships xmlns="{pkg}"><Relationship Id="rId1" Type="{rel}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="{rel}/footer" Target="footer1.xml"/></Relationships>',
         "word/styles.xml":f'<w:styles xmlns:w="{ns}">{"".join(styles)}</w:styles>',
-        "word/footer1.xml":f'<w:ftr xmlns:w="{ns}"><w:p><w:r><w:t>SIMULADOR · BORRADOR · NO OFICIAL</w:t></w:r></w:p></w:ftr>',
+        "word/footer1.xml":f'<w:ftr xmlns:w="{ns}"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t xml:space="preserve">SIMULADOR · BORRADOR · NO OFICIAL · Página </w:t></w:r><w:fldSimple w:instr="PAGE"><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>',
         "word/document.xml":f'<w:document xmlns:w="{ns}" xmlns:r="{rel}"><w:body>{"".join(paragraphs)}<w:sectPr><w:footerReference w:type="default" r:id="rId2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1020" w:right="1020" w:bottom="1134" w:left="1020" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>'
     }
     buffer=BytesIO()
