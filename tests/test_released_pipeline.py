@@ -67,7 +67,13 @@ class PipelineTests(unittest.TestCase):
         # A conflicting variant cannot silently become an approved match.
         guide=next(d for d in pages["documents"] if "Guia" in d["path"])
         guide["path"]="adaptado/Guia de codificacion.pdf"
-        self.assertEqual(link(pages)["records"][0]["status"],"ambiguous")
+        split=link(pages)["records"]
+        self.assertEqual(len(split),2)
+        self.assertEqual({r["variant"] for r in split},{"ordinary","adapted"})
+        self.assertEqual(len({r["id"] for r in split}),2)
+        self.assertTrue(all(r["status"]=="missing_counterpart" for r in split))
+        self.assertTrue(all(not r["publishable"] and r["review_required"] for r in split))
+        self.assertTrue(all(len(r["references"])==1 for r in split))
 
     def test_image_and_tamper(self):
         result=extract_images(self.manifest)
