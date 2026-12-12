@@ -46,9 +46,15 @@ try{
  await identity.getByRole("button",{name:"Acceso docente"}).first().click();
  await identity.getByRole("heading",{name:"Acceso del profesorado",exact:true}).waitFor();
  await identity.getByRole("button",{name:"Volver al inicio"}).click();
- await identity.getByRole("button",{name:"Acceso al simulacro"}).click();
- await identity.getByText("IES Candidata Sintetica",{exact:true}).first().waitFor();
- await identity.getByRole("button",{name:"Volver al inicio"}).click();
+ assert.equal(await identity.getByRole("button",{name:"Acceso al simulacro"}).count(),0);
+ const pupil=await browser.newPage({ignoreHTTPSErrors:true});
+ pupil.on("pageerror",e=>errors.push(e.message));
+ await pupil.route("**/api/public/identity",route=>route.fulfill({json:{center_name:"IES Candidata Sintetica",official_assessment:false,version:"0.1.0-test"}}));
+ await pupil.goto(process.env.STUDENT_BROWSER_BASE_URL||"https://localhost:8444");
+ await pupil.locator(".student-identity").getByText("IES Candidata Sintetica",{exact:true}).waitFor();
+ assert.equal(await pupil.getByRole("button",{name:"Acceso docente"}).count(),0);
+ assert.equal(await pupil.getByRole("button",{name:"Abrir administración"}).count(),0);
+ await pupil.close();
  await identity.getByRole("button",{name:"Modo oscuro"}).click();
  assert.equal(await identity.locator("html").getAttribute("data-theme"),"dark");
  await identity.reload();
