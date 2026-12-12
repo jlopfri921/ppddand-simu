@@ -7,6 +7,9 @@ on:
       - .github/workflows/database-upgrade.yml
       - 'backend/migrations/**'
       - deploy/Dockerfile.postgres
+      - backend/Dockerfile
+      - backend/requirements.lock
+      - 'compose*.yml'
 permissions:
   contents: read
 jobs:
