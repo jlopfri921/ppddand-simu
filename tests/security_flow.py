@@ -360,12 +360,35 @@ call(teacher,tpath+"/applicators","PUT",{"teacher_ids":[app["id"]]})
 req=urllib.request.Request(base+tpath+"/credentials",data=b'{"count":3}',method="POST",headers={"Content-Type":"application/json"})
 with teacher.open(req,timeout=15) as result:
     tpw=re.findall(r"Clave: ([A-Za-z0-9_-]+)",PdfReader(BytesIO(result.read())).pages[0].extract_text())
+call(teacher,tpath+"/timing","PUT",{"positions":[2],"custom_minutes":90})
 call(applicator,tpath+"/open","POST",{})
 pupils=[client(),client()]
 logins=[{"convocation":f"SIM-{tid}","username":f"SIM{tid}-{p:02d}","password":tpw[p-1]} for p in (1,2)]
 for pupil,login_data in zip(pupils,logins):
     call(pupil,"/api/student/login","POST",login_data)
 call(pupils[0],"/api/student/answers/"+qid2,"PUT",{"text":text_answer})
+timing_stats=call(applicator,tpath+"/supervision")["participants"]
+assert timing_stats[1]["assigned_seconds"]==5400
+for p in timing_stats[:2]:
+    assert abs((iso_time(p["effective_deadline"])-iso_time(p["started_at"])).total_seconds()-p["assigned_seconds"])<1
+assert iso_time(timing_stats[1]["started_at"])>iso_time(timing_stats[0]["started_at"])
+# Restart actual services in the disposable integration environment.
+saved_deadline=timing_stats[0]["effective_deadline"]
+def restart_ci_service(service):
+    subprocess.run(["docker","compose","-f","compose.yml","-f","compose.https.yml","restart",service],check=True,timeout=60,env={**os.environ,"POSTGRES_PASSWORD":"ci-only-ephemeral-password"})
+    for _ in range(60):
+        try:
+            if call(anonymous,"/api/health")["database"]=="postgresql":return
+        except (OSError,AssertionError,ValueError):
+            pass
+        time.sleep(1)
+    raise AssertionError("Service did not recover: "+service)
+for service in ("backend","db"):
+    restart_ci_service(service)
+    call(pupils[0],"/api/student/login","POST",logins[0])
+    assert call(pupils[0],"/api/student/exam")["answers"][qid2]["text"]==text_answer
+    assert call(applicator,tpath+"/supervision")["participants"][0]["effective_deadline"]==saved_deadline
+
 call(applicator,tpath+"/participants/pause-batch","POST",{"positions":[1,1],"reason":"connection"},422)
 call(applicator,tpath+"/participants/pause-batch","POST",{"positions":[1,999999],"reason":"connection"},404)
 assert call(applicator,tpath+"/supervision")["participants"][0]["paused_at"] is None
@@ -383,13 +406,18 @@ call(applicator,tpath+"/participants/resume-batch","POST",{"entries":entries})
 call(applicator,tpath+"/participants/resume-batch","POST",{"entries":entries},409)
 stats=call(applicator,tpath+"/supervision")
 assert stats["participants"][1]["resume_remaining_seconds"]==batch[1]["remaining_seconds"]+5
+restart_ci_service("backend")
+persisted=call(applicator,tpath+"/supervision")
+assert persisted["participants"][1]["resume_remaining_seconds"]==batch[1]["remaining_seconds"]+5
+assert any(i["id"]==entries[1]["interruption_id"] and i["compensated_seconds"]==5 for i in persisted["interruptions"])
+
 for pupil,login_data in zip(pupils,logins):
     call(pupil,"/api/student/login","POST",login_data)
 assert call(pupils[0],"/api/student/exam")["answers"][qid2]["text"]==text_answer
 call(pupils[1],"/api/student/submit","POST",{})
 recovery={"reason":"computer","justification":"Fallo del equipo comprobado en CI","recovery_seconds":10}
 call(applicator,tpath+"/participants/2/recover-expired","POST",recovery,409)
-ci_sql(f"UPDATE participants SET effective_deadline=clock_timestamp()-interval '1 second',last_seen=clock_timestamp()-interval '120 seconds' WHERE convocation_id={tid} AND position=1")
+ci_sql(f"UPDATE participants SET effective_deadline=clock_timestamp()-interval '1 second',last_seen=clock_timestamp()-interval '120 seconds',started_at=LEAST(started_at,clock_timestamp()-interval '180 seconds') WHERE convocation_id={tid} AND position=1")
 # Keep the admission open until the incident has been resolved.
 for _ in range(20):
     stats=call(applicator,tpath+"/supervision")
