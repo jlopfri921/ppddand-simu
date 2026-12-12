@@ -1,0 +1,35 @@
+# F3.02 — Protocolo de aceptación de candidata interna 1.0.0
+
+Estado: preparación iniciada. No es una release, etiqueta ni autorización de publicación.
+Base de preparación: c8db503d936165e1ffb1272e27d5b91491bcea45.
+PR #1 borrador, feature/initial-architecture. Secret review #74 y Resource distribution review #29 superadas; CI #1313 pendiente al registrar. No considerar esta base candidata aceptada.
+
+## Identidad y aislamiento
+- Registrar SHA exacto de la candidata, fecha, entorno, versiones Docker/Compose, recursos del host y responsable.
+- Usar instalación desechable y datos sintéticos: centro ficticio, cursos, docentes, alumnado, pruebas y recursos de creación propia. No usar credenciales reales, datos personales ni materiales oficiales sin autorización.
+- Verificar identificación inequívoca de simulador no oficial y nombre del centro configurado. Seleccionar plantilla clásica o moderna antes de publicar la prueba.
+- Mantener admin separado, gestión docente para dirección y autorizados, aplicadores, correctores y análisis según permisos. La sección de informes se denomina Informes, con destinatario en el propio informe.
+- No publicar puertos externos, imágenes, etiquetas ni paquetes; IA desactivada por defecto. Limpiar el entorno desechable al terminar.
+
+## Matriz de aceptación
+| ID | Actuación | Evidencia mínima | Estado |
+|---|---|---|---|
+| 01 | Preparación | SHA de partida y protocolo | Iniciada |
+| 02 | Instalación limpia | arranque, health, esquema, configuración y bloqueo inicial | Pendiente |
+| 03 | Gestión institucional | alta admin, centro, curso, grupos, perfiles y denegaciones | Pendiente |
+| 04 | Preparación de prueba | preguntas, rúbricas, competencia, publicación y plantilla elegida | Pendiente |
+| 05 | Alumnado | acceso, navegación, temporizador, guardado, entrega y aislamiento | Pendiente |
+| 06 | Corrección | resultados esperados, manual, automática y asistencia IA supervisada | Pendiente |
+| 07 | Análisis e informes | agregación, privacidad, destinatario y exportaciones disponibles | Pendiente |
+| 08 | Usabilidad | capturas, teclado, contraste, tamaños de pantalla y errores | Pendiente |
+| 09 | Persistencia y rendimiento | reinicio, copia/restauración, actualización y carga medida | Pendiente |
+| 10 | Documentación | instalación reproducible, operación y recuperación | Pendiente |
+| 11 | Aceptación de candidata | CI y auditorías del SHA exacto, incidencias y decisión | Pendiente |
+| 12 | Preparación 1.0.0 | versión, notas, licencia y autorización de publicación | Pendiente |
+
+## Reglas de aceptación
+Cada prueba registra ID, SHA, entorno, pasos, resultado esperado/observado, evidencia sin datos sensibles e incidencias. Estados: pendiente, superada, fallida, bloqueada, no aplicable con justificación. No contabilizar pruebas mock como E2E real. Diferenciar inferencia determinista de Ollama real. No cerrar una prueba sin resultado observado. Repetir pruebas relevantes tras correcciones; conservar evidencias de la candidata exacta. Cualquier pérdida de datos, fuga de respuestas, acceso indebido o fallo de instalación bloquea aceptación. Separar aceptación interna de publicación; aplicar DISTRIBUTION_CHECKLIST.md y mantener F3.01e abierta.
+
+## Registro inicial
+[CI #1313](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025995503), [Secret review #74](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025995442), [Resource distribution review #29](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025995357).
+La evidencia histórica de F3_01H_ACCEPTANCE.md orienta las pruebas pero no sustituye la candidata única. No se ha ejecutado un simulacro nuevo por crear este documento.
