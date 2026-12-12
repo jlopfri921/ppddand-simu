@@ -4,6 +4,7 @@ on:
   push:
     branches: [feature/initial-architecture]
     paths:
+      - .github/candidate-validation.json
       - .github/workflows/database-upgrade.yml
       - 'backend/migrations/**'
       - deploy/Dockerfile.postgres
