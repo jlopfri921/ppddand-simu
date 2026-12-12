@@ -273,7 +273,7 @@ def compose_units(conn,body):
             if common is not None and own and own!=common:raise HTTPException(422,"Estímulo de pregunta distinto del estímulo común")
             question={k:data[k] for k in ("type","prompt","options","points")}
             question.update({"id":f"q{len(questions)+1}","unit_id":uid,"bank_question_version_id":vid,"stimulus_text":"" if common is not None else own})
-            for k in ("correct_index","correct_indices","scoring","selection_score_rules","short_text_policy","left_items","gaps","case_sensitive","numeric_value","numeric_tolerance","image_id","image_alt","option_images","zones","table_headers","table_rows","rubric","rubric_version_id","curriculum","competency","criterion","content_area","difficulty","difficulty_basis","difficulty_reference","reference_answer","reference_requires_review","provenance","ai_generation"):
+            for k in ("correct_index","correct_indices","scoring","selection_score_rules","short_text_policy","left_items","gaps","case_sensitive","numeric_value","numeric_tolerance","image_id","image_alt","option_images","zones","table_headers","table_rows","rubric","rubric_version_id","response_coding","curriculum","competency","criterion","content_area","difficulty","difficulty_basis","difficulty_reference","reference_answer","reference_requires_review","provenance","ai_generation"):
                 if k in data:question[k]=data[k]
             original=Decimal(str(question["points"]))
             if vid in u.points_override and original<=0:raise HTTPException(422,"La rúbrica debe tener puntuación máxima positiva")
