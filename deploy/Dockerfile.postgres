@@ -1,2 +1,2 @@
-FROM postgres:17
-RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+FROM postgres:17-alpine
+RUN apk upgrade --no-cache
