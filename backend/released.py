@@ -6,6 +6,7 @@ from psycopg.types.json import Jsonb
 from fastapi import APIRouter,Depends,HTTPException,Response,Query
 from pydantic import BaseModel,Field,ConfigDict
 from teachers import require_roles
+from bank import Create as BankQuestion, snapshot
 
 router=APIRouter(prefix="/api/teacher/released-imports")
 manager=require_roles("manager")
@@ -250,3 +251,41 @@ def private_media_preview(iid:int,cid:int,kind:Literal["images","audio"],digest:
     except (OSError,ValueError,subprocess.SubprocessError):
         raise HTTPException(422,"Recurso multimedia no disponible o no verificado")
     return Response(content=payload,media_type=mime,headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; sandbox"})
+
+class Transfer(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    expected_revision:int=Field(ge=2)
+    justification:str=Field(min_length=12,max_length=2000)
+    question:BankQuestion
+
+@router.post("/{iid}/candidates/{cid}/transfer",status_code=201)
+def transfer(iid:int,cid:int,body:Transfer,response:Response,user=Depends(manager)):
+    """Create a bank draft, never a published question, from an explicitly reviewed candidate."""
+    response.headers["Cache-Control"]="no-store"
+    justification=body.justification.strip()
+    if len(justification)<12:raise HTTPException(422,"Justificación obligatoria")
+    with psycopg.connect() as conn:
+        owned(conn,iid,user)
+        row=conn.execute("""SELECT c.revision,c.review_status,c.rights_status,c.variant,c.source_item_id,c.evidence,i.source_sha256
+            FROM released_candidates c JOIN released_imports i ON i.id=c.import_id
+            WHERE c.id=%s AND i.id=%s FOR UPDATE OF c""",(cid,iid)).fetchone()
+        if not row:raise HTTPException(404,"Candidato no disponible")
+        revision,review_status,rights_status,variant,source_item,evidence,source=row
+        if revision!=body.expected_revision:raise HTTPException(409,"Existe una revisión posterior")
+        if review_status!="reviewed" or rights_status!="permitted" or variant=="unknown":
+            raise HTTPException(409,"Revisión pedagógica, derechos y variante deben estar confirmados")
+        if conn.execute("SELECT 1 FROM released_bank_transfers WHERE candidate_id=%s",(cid,)).fetchone():
+            raise HTTPException(409,"Candidato ya incorporado")
+        if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.question.subject_id,)).fetchone():
+            raise HTTPException(422,"Materia no disponible")
+        data=snapshot(conn,body.question,body.question.subject_id)
+        data["provenance"]="released_resource_digitized"
+        data["official_assessment"]=False
+        data["released_source"]={"candidate_id":cid,"import_id":iid,"candidate_revision":revision,"source_item_id":source_item,"variant":variant,"source_sha256":source,"references":evidence["references"]}
+        qid=conn.execute("INSERT INTO bank_questions(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(body.question.subject_id,user["id"])).fetchone()[0]
+        vid=conn.execute("""INSERT INTO bank_question_versions(question_id,version,content,stimulus_version_id,review_status)
+            VALUES (%s,1,%s,%s,'draft') RETURNING id""",(qid,Jsonb(data),body.question.stimulus_version_id)).fetchone()[0]
+        conn.execute("""INSERT INTO released_bank_transfers(candidate_id,candidate_revision,question_id,version_id,teacher_id,justification)
+            VALUES (%s,%s,%s,%s,%s,%s)""",(cid,revision,qid,vid,user["id"],justification))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"released_transfer:{cid}:question:{qid}:teacher:{user['id']}",))
+    return {"question_id":qid,"version_id":vid,"review_status":"draft","publication_allowed":False}
