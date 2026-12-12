@@ -345,6 +345,61 @@ assert call(corrector,detail_path)["revision"]==4
 assert call(corrector,wpath+"/correction")["participants"][0]["score"]==5
 assert len(call(corrector,ai_path)["proposals"])==4
 print("Candidate AI correction persistence and review passed")
+# Independent composite exam: original points, overrides, unit weights and scale.
+bankpath="/api/teacher/bank/questions"
+closed=call(manager,bankpath,"POST",{"subject_id":subject,"title":"Lectura ponderada candidata","prompt":"Que actividad se menciona?","stimulus":"La biblioteca organiza una lectura.","type":"single_choice","options":["Lectura","Carrera"],"correct_index":0,"points":"1","response_coding":{"correct":"1","incorrect":"0","omitted":"9"}},201)
+opened=call(manager,bankpath,"POST",{"subject_id":subject,"title":"Respuesta ponderada candidata","prompt":"Explica dos ventajas de la lectura.","type":"open_text","rubric_version_id":rb["version_id"],"response_coding":{"correct":"2","incorrect":"0","omitted":"9","partial":"1"}},201)
+cv,ov=closed["version_id"],opened["version_id"]
+units=[{"title":"Comprension","question_version_ids":[cv],"weight":"25","points_override":{str(cv):"2"}},{"title":"Expresion","question_version_ids":[ov],"weight":"75","points_override":{str(ov):"10"}}]
+composite_body={"subject_id":subject,"code":"CAND-WEIGHTED","title":"Prueba ponderada candidata","units":units,"result_scale":500}
+cp="/api/teacher/exam-models/composite"
+call(manager,cp,"POST",{**composite_body,"units":[{**units[0],"weight":"20"},units[1]]},422)
+call(manager,cp,"POST",{**composite_body,"units":[{**units[0],"weight":None},units[1]]},422)
+call(manager,cp,"POST",{**composite_body,"result_scale":42},422)
+composite=call(manager,cp,"POST",composite_body,201)
+snap=call(manager,f"/api/teacher/exam-models/versions/{composite['version_id']}")["content"]
+assert [q["points"] for q in snap["questions"]]==[2,10]
+assert [q["original_points"] for q in snap["questions"]]==[1,5]
+assert [u["weight"] for u in snap["units"]]==[25,75]
+pcid=call(manager,"/api/teacher/convocations","POST",{**payload,"title":"Simulacro ponderado candidata"},201)["id"]
+ppath=f"/api/teacher/convocations/{pcid}"
+call(manager,ppath+"/exam-version","PUT",{"exam_version_id":composite["version_id"]})
+call(manager,ppath+"/applicators","PUT",{"teacher_ids":[applicator_id]})
+call(manager,ppath+"/correctors","PUT",{"teacher_ids":[cor["id"]]})
+req=urllib.request.Request(base+ppath+"/credentials",data=b'{"count":3}',method="POST",headers={"Content-Type":"application/json"})
+with manager.open(req,timeout=15) as result:
+    ppw=re.findall(r"Clave: ([A-Za-z0-9_-]+)",PdfReader(BytesIO(result.read())).pages[0].extract_text())
+call(applicator,ppath+"/open","POST",{})
+for pos in (1,2):
+    pupil=client()
+    call(pupil,"/api/student/login","POST",{"convocation":f"SIM-{pcid}","username":f"SIM{pcid}-{pos:02d}","password":ppw[pos-1]})
+    px=call(pupil,"/api/student/exam")
+    assert len(px["units"])==2 and len(px["questions"])==2
+    assert all("weight" not in u for u in px["units"])
+    assert all("points" not in q and "correct_index" not in q and "rubric" not in q for q in px["questions"])
+    if pos==1:
+        call(pupil,"/api/student/answers/q1","PUT",{"choice":0})
+        call(pupil,"/api/student/answers/q2","PUT",{"text":"La lectura permite aprender vocabulario y conocer otras culturas."})
+    call(pupil,"/api/student/submit","POST",{})
+call(applicator,ppath+"/close","POST",{})
+call(corrector,ppath+"/correction/run","POST",{})
+pr=call(corrector,ppath+"/correction")
+assert pr["weighted"] and pr["result_scale"]==500
+assert pr["participants"][0]["score"] is None and pr["participants"][0]["normalized_score"] is None
+assert pr["participants"][1]["score"]==0 and pr["participants"][1]["normalized_score"]==0
+assert pr["participants"][2]["normalized_score"] is None
+pdetail=ppath+"/correction/1/q2"
+assert call(corrector,pdetail)["max_score"]==10
+assert call(corrector,pdetail,"PUT",{"levels":[1,1],"expected_revision":0})["score"]==7
+pr=call(corrector,ppath+"/correction")["participants"][0]
+assert pr["score"]==9 and pr["max_score"]==12
+assert pr["weighted_score"]==77.5 and pr["normalized_score"]==387.5
+assert [u["weighted_points"] for u in pr["unit_results"]]==[25,52.5]
+call(corrector,pdetail,"PUT",{"levels":[2,1],"expected_revision":1})
+pr=call(corrector,ppath+"/correction")["participants"][0]
+assert pr["score"]==12 and pr["weighted_score"]==100 and pr["normalized_score"]==500
+print("Candidate weighted scoring passed")
+
 
 
 
