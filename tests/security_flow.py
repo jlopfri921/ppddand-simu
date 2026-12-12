@@ -392,6 +392,14 @@ for service in ("backend","db"):
 call(applicator,tpath+"/participants/pause-batch","POST",{"positions":[1,1],"reason":"connection"},422)
 call(applicator,tpath+"/participants/pause-batch","POST",{"positions":[1,999999],"reason":"connection"},404)
 assert call(applicator,tpath+"/supervision")["participants"][0]["paused_at"] is None
+# VT05: distinguish missing recent communication from suspension or expiry.
+ci_sql(f"UPDATE participants SET last_seen=clock_timestamp()-interval '45 seconds' WHERE convocation_id={tid} AND position=2")
+offline=call(applicator,tpath+"/supervision")["participants"][1]
+assert offline["started"] and not offline["recent_activity"] and not offline["submitted"]
+assert offline["paused_at"] is None and offline["resume_remaining_seconds"] is None
+call(pupils[1],"/api/student/heartbeat","POST",{})
+online=call(applicator,tpath+"/supervision")["participants"][1]
+assert online["recent_activity"] and online["effective_deadline"]==offline["effective_deadline"]
 # Deterministic evidence of a communication gap in the disposable database.
 ci_sql(f"UPDATE participants SET last_seen=clock_timestamp()-interval '10 seconds' WHERE convocation_id={tid} AND position=2")
 batch=call(applicator,tpath+"/participants/pause-batch","POST",{"positions":[1,2],"reason":"connection"})["participants"]
