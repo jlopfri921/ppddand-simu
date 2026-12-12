@@ -476,6 +476,90 @@ try {
  console.log("Student template "+template+" browser test passed (fixed synthetic server deadline)");
  }
 
+
+ // Institutional dashboards in Chromium: synthetic API fixtures, separate from HTTPS integration tests.
+ const institutional=await browser.newPage({acceptDownloads:true});
+ const institutionalErrors=[];
+ institutional.on("pageerror",e=>institutionalErrors.push(e.message));
+ const date="2026-12-01T10:00:00Z";
+ const entries=[{id:801,exam_version_id:91,subject_name:"Lengua CI",group_name:"2 ESO CI",scheduled_at:date},{id:802,exam_version_id:91,subject_name:"Lengua CI",group_name:"2 ESO CI",scheduled_at:"2026-12-02T10:00:00Z"}];
+ const visible={suppressed:false,minimum_cell_size:5,registered:10,submitted:10,evaluation_complete:10,global_score_eligible:10,mean_percent:75,corrected:true,weighted:false,result_scale:100,reference_kind:"simulator"};
+ const hidden={...visible,suppressed:true,registered:null,submitted:null,evaluation_complete:null,global_score_eligible:null,mean_percent:null};
+ const indicator={dimension:"specific_competencies",profile:"ESO",mapping_basis:"documented",label:"Comprensión CI",eligible:10,item_count:2,mean_percent:75,suppressed:false,evidence_token:"a".repeat(64)};
+ const suppressedIndicator={...indicator,label:"Indicador protegido CI",eligible:null,mean_percent:null,suppressed:true,evidence_token:undefined};
+ const scope={convocation_id:801,exam_version_id:91,subject:"Lengua CI",group:"2 ESO CI",scheduled_at:date};
+ let stored=null,stale=false;
+ await institutional.route("**/api/**",async route=>{
+  const url=new URL(route.request().url()),path=url.pathname,method=route.request().method();
+  const reply=(json,status=200)=>route.fulfill({json,status});
+  if(path==="/api/spaces")return reply({spaces:[{id:"analysis",name:"Análisis",description:"Docente"}]});
+  if(path==="/api/teacher/me")return reply({id:9,idea_id:"ci_leadership",roles:["leadership"]});
+  if(path.startsWith("/api/teacher/spaces/"))return reply({available:true});
+  if(path==="/api/teacher/analysis/convocations"||path==="/api/teacher/reports/convocations")return reply({convocations:entries});
+  if(path==="/api/teacher/analysis/convocations/801")return reply(visible);
+  if(path==="/api/teacher/analysis/convocations/802")return reply(hidden);
+  if(path==="/api/teacher/analysis/convocations/801/competencies")return reply({indicators:[indicator,suppressedIndicator],grouped_items_excluded_from_curriculum:0});
+  if(path==="/api/teacher/analysis/comparison")return reply({exam_version_id:91,truncated:false,convocations:entries.map((e,i)=>({convocation_id:e.id,scheduled_at:e.scheduled_at,group_name:e.group_name,subject_name:e.subject_name,statistics:i?hidden:visible}))});
+  if(path==="/api/teacher/reports/preview"){const q=route.request().postDataJSON();return reply({...q,status:"draft",generated_at:date,scope,statistics:visible,competencies:{indicators:[indicator]},methodology:"Metodología sintética",limitations:["No oficial"]});}
+  if(path==="/api/teacher/reports/drafts"&&method==="POST"){
+   const body=route.request().postDataJSON();
+   assert.equal(body.actions[0].evidence_token,indicator.evidence_token);
+   stored={id:81,revision:1,content:{request:body.request,report:{...body.request,status:"draft",generated_at:date,scope,statistics:visible,competencies:{indicators:[indicator]},methodology:"Metodología sintética",limitations:["No oficial"]},actions:body.actions}};
+   return reply(stored,201);
+  }
+  if(path==="/api/teacher/reports/drafts")return reply({drafts:stored?[{id:81,revision:stored.revision,recipient:stored.content.request.recipient,scope}]:[]});
+  if(path==="/api/teacher/reports/drafts/81"&&method==="DELETE"){stored=null;return reply({ok:true});}
+  if(path==="/api/teacher/reports/drafts/81")return reply(stored);
+  if(/^\/api\/teacher\/reports\/drafts\/81\/(pdf|docx)$/.test(path)){
+   assert.equal(url.searchParams.get("expected_revision"),"1");
+   if(stale)return reply({detail:"Revisión desactualizada."},409);
+   const pdf=path.endsWith("/pdf");
+   return route.fulfill({status:200,contentType:pdf?"application/pdf":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",body:pdf?"%PDF-synthetic":"synthetic-docx"});
+  }
+  return reply({});
+ });
+ await institutional.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
+ await institutional.getByRole("button",{name:"Acceso docente"}).click();
+ const openSpace=async name=>institutional.locator("article").filter({has:institutional.getByRole("heading",{name,exact:true})}).getByRole("button",{name:"Consultar espacio"}).click();
+ await openSpace("Análisis");
+ await institutional.getByRole("combobox",{name:"Convocatoria",exact:true}).selectOption("801");
+ await institutional.getByText("75 %",{exact:true}).waitFor();
+ await institutional.getByRole("button",{name:"Consultar análisis competencial"}).click();
+ await institutional.getByText("Competencias específicas: Comprensión CI",{exact:true}).waitFor();
+ await institutional.getByText("Datos suprimidos por privacidad",{exact:true}).waitFor();
+ await institutional.getByRole("button",{name:"Comparar convocatorias de la misma versión"}).click();
+ await institutional.getByRole("combobox",{name:"Grupo para evolución"}).selectOption("2 ESO CI");
+ await institutional.getByText(/Variación entre primera y última convocatoria visible: No calculable/).waitFor();
+ await institutional.getByRole("combobox",{name:"Convocatoria",exact:true}).selectOption("802");
+ await institutional.getByText(/Datos suprimidos por privacidad: mínimo/).waitFor();
+ await institutional.getByRole("button",{name:"Volver al escritorio"}).click();
+ await openSpace("Informes");
+ await institutional.getByRole("combobox",{name:"Convocatoria",exact:true}).selectOption("801");
+ await institutional.getByLabel("Finalidad",{exact:true}).fill("Finalidad sintética CI");
+ await institutional.getByRole("button",{name:"Generar borrador"}).click();
+ await institutional.getByRole("heading",{name:"Informe de resultados del simulador"}).waitFor();
+ await institutional.getByRole("button",{name:"Añadir actuación de mejora"}).click();
+ await institutional.getByLabel("Evidencia asociada").selectOption("0");
+ await institutional.getByLabel("Actuación propuesta").fill("Refuerzo CI");
+ institutional.once("dialog",d=>d.accept());
+ await institutional.getByRole("button",{name:"Guardar borrador",exact:true}).click();
+ await institutional.getByText("Borrador guardado. Revise las evidencias recalculadas.",{exact:true}).waitFor();
+ for(const [label,ext] of [["Descargar PDF guardado","pdf"],["Descargar Word editable","docx"]]){
+  const download= institutional.waitForEvent("download");
+  await institutional.getByRole("button",{name:label}).click();
+  assert.equal((await download).suggestedFilename(),"informe-81-r1-borrador."+ext);
+  await institutional.getByText(ext.toUpperCase()+" de la revisión guardada preparado.",{exact:true}).waitFor();
+ }
+ stale=true;
+ await institutional.getByRole("button",{name:"Descargar Word editable"}).click();
+ await institutional.getByText("Revisión desactualizada.",{exact:true}).waitFor();
+ institutional.once("dialog",d=>d.accept());
+ await institutional.getByRole("button",{name:"Eliminar borrador",exact:true}).click();
+ await institutional.getByRole("button",{name:"Recuperar",exact:true}).waitFor({state:"detached"});
+ assert.equal(stored,null);
+ assert.deepEqual(institutionalErrors,[]);
+ await institutional.close();
+ console.log("Institutional analysis and report browser workflow passed (mock API)");
 } catch(error) {
  for(const context of browser.contexts())for(const p of context.pages()){
   console.error("Synthetic browser state:",(await p.locator("body").innerText().catch(()=>"Unavailable")).slice(0,12000));
