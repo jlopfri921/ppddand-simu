@@ -84,7 +84,7 @@ def cancel(convocation_id:int,user=Depends(manager)):
 class Assignment(BaseModel):
     teacher_ids:list[int]=Field(max_length=20)
 class Generate(BaseModel):
-    count:int=Field(ge=1,le=33)
+    count:int=Field(ge=1,le=2147483647)
 class Distributed(BaseModel):
     distributed:bool
 
@@ -130,6 +130,12 @@ def credentials(cid:int,body:Generate,user=Depends(manager)):
     with psycopg.connect() as conn:
         _,capacity=owned_draft(conn,cid,user)
         if body.count>capacity: raise HTTPException(422,"Capacidad excedida")
+        ordinary,administrative,exceptional=conn.execute("""SELECT i.ordinary_capacity,i.administrative_capacity,g.exceptional_authorized
+            FROM convocations c JOIN training_groups g ON g.id=c.group_id CROSS JOIN institution i
+            WHERE c.id=%s AND i.id=1 FOR SHARE OF g,i""",(cid,)).fetchone()
+        from timing import authorize_capacity
+        try:authorize_capacity(body.count,capacity,exceptional_authorized=exceptional,ordinary=ordinary,administrative=administrative)
+        except ValueError as exc:raise HTTPException(422,str(exc)) from exc
         existing=conn.execute("SELECT position,distributed,custom_duration_minutes FROM participants WHERE convocation_id=%s ORDER BY position",(cid,)).fetchall()
         if any(p[1] for p in existing):
             raise HTTPException(409,"No se pueden regenerar credenciales repartidas")
@@ -335,7 +341,7 @@ def lock_participant(cid:int,position:int,body:LockInput,user=Depends(reader)):
 
 from typing import Literal
 class IncidentInput(BaseModel):
-    position:int|None=Field(default=None,ge=1,le=33)
+    position:int|None=Field(default=None,ge=1,le=2147483647)
     category:Literal["connection","audio","keyboard","display","credentials","other"]
 
 @router.post("/{cid}/incidents",status_code=201)
