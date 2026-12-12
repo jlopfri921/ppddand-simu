@@ -17,6 +17,10 @@ services:
       retries: 20
   backend:
     build: ./backend
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       PGHOST: db
       PGDATABASE: ppdd
