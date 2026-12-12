@@ -58,10 +58,7 @@ def login(body:Login,response:Response):
                     raise HTTPException(409,"Finalice la primera parte antes de iniciar la segunda")
                 if prior[0] is None and prior[3]!="closed":
                     raise HTTPException(409,"La primera parte debe cerrarse para participantes sin acceso")
-                if prior[1] is not None:
-                    from datetime import timedelta
-                    if now<prior[1]+timedelta(minutes=previous[1]):
-                        raise HTTPException(409,"Descanso mínimo entre partes todavía vigente")
+                # Break duration is informational only; it never delays authentication.
         if p[4] is None and c[1] is not None:
             permission=conn.execute("""SELECT id FROM late_admissions WHERE convocation_id=%s AND position=%s
                 AND consumed_at IS NULL AND revoked_at IS NULL FOR UPDATE""",(cid,pos)).fetchone()
