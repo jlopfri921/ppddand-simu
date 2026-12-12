@@ -429,6 +429,15 @@ def recover_expired(cid:int,position:int,body:RecoverExpired,user=Depends(reader
         now=conn.execute("SELECT clock_timestamp()").fetchone()[0]
         if not p[0] or not p[3] or p[3]>now or p[5] or (p[1] and p[2]!="timeout"):
             raise HTTPException(409,"Solo se recuperan intentos agotados, nunca entregas voluntarias")
+        # A first-part recovery must not reopen an attempt after the same pupil starts part two.
+        # Part-two login locks this first convocation before reading its completion state.
+        if conn.execute("""SELECT 1 FROM convocations first_c JOIN evaluation_campaigns e ON e.id=first_c.campaign_id
+            JOIN evaluation_campaigns next_e ON next_e.series_id=e.series_id AND next_e.day_number=e.day_number AND next_e.part_number=2
+            JOIN convocations next_c ON next_c.campaign_id=next_e.id AND next_c.group_id=first_c.group_id
+            JOIN participants first_p ON first_p.convocation_id=first_c.id AND first_p.position=%s
+            JOIN participants next_p ON next_p.convocation_id=next_c.id AND next_p.roster_pseudonym=first_p.roster_pseudonym
+            WHERE first_c.id=%s AND e.part_number=1 AND next_p.started_at IS NOT NULL""",(position,cid)).fetchone():
+            raise HTTPException(409,"No se puede recuperar la primera parte después de iniciar la segunda")
         last_answer=conn.execute("SELECT max(updated_at) FROM student_answers WHERE convocation_id=%s AND position=%s",(cid,position)).fetchone()[0]
         evidence=max([v for v in (p[4],last_answer,p[0]) if v is not None])
         maximum=max(0,int((p[3]-evidence).total_seconds()))
@@ -499,6 +508,20 @@ def supervision(cid:int,response:Response,user=Depends(reader)):
             p.effective_deadline,p.custom_duration_minutes,p.last_seen,p.paused_at,p.paused_remaining_seconds,p.resume_remaining_seconds,p.absent,
             (SELECT max(updated_at) FROM student_answers a WHERE a.convocation_id=p.convocation_id AND a.position=p.position)
             FROM participants p WHERE p.convocation_id=%s ORDER BY p.position""",(cid,)).fetchall()
+        rest_rows=conn.execute("""SELECT current_p.position,
+            CASE WHEN prior_p.position IS NULL THEN 'not_prepared'
+                 WHEN prior_p.started_at IS NOT NULL AND prior_p.submitted_at IS NULL THEN 'first_in_progress'
+                 WHEN prior_p.started_at IS NULL AND prior.status<>'closed' THEN 'first_not_closed'
+                 WHEN prior_p.submitted_at IS NOT NULL AND prior_p.submitted_at+d.minimum_break_minutes*interval '1 minute'>clock_timestamp() THEN 'resting'
+                 ELSE 'ready' END,
+            prior_p.submitted_at+d.minimum_break_minutes*interval '1 minute'
+            FROM convocations current_c JOIN evaluation_campaigns e ON e.id=current_c.campaign_id
+            JOIN diagnostic_series d ON d.id=e.series_id
+            JOIN evaluation_campaigns first_e ON first_e.series_id=e.series_id AND first_e.day_number=e.day_number AND first_e.part_number=1
+            JOIN convocations prior ON prior.campaign_id=first_e.id AND prior.group_id=current_c.group_id
+            JOIN participants current_p ON current_p.convocation_id=current_c.id
+            LEFT JOIN participants prior_p ON prior_p.convocation_id=prior.id AND prior_p.roster_pseudonym=current_p.roster_pseudonym
+            WHERE current_c.id=%s AND e.part_number=2 AND current_p.started_at IS NULL ORDER BY current_p.position""",(cid,)).fetchall()
         total=conn.execute("SELECT jsonb_array_length(v.content->'questions') FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id WHERE c.id=%s",(cid,)).fetchone()[0]
         exam_content=conn.execute("SELECT v.content FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id WHERE c.id=%s",(cid,)).fetchone()[0]
         listening=exam_content.get("listening")
@@ -509,7 +532,7 @@ def supervision(cid:int,response:Response,user=Depends(reader)):
         outages=conn.execute("""SELECT o.id,o.last_tick_at,o.detected_at,p.position,p.previous_deadline,p.last_seen_at
             FROM server_outage_candidates p JOIN server_outages o ON o.id=p.outage_id
             WHERE p.convocation_id=%s ORDER BY o.id DESC,p.position LIMIT 1000""",(cid,)).fetchall()
-    return {"late_admissions":[{"id":i,"position":p,"teacher_id":t,"justification":j,"created_at":c,"consumed_at":u,"revoked_at":r,"revoked_by":rb} for i,p,t,j,c,u,r,rb in late_admissions],"outage_candidates":[{"outage_id":i,"last_tick_at":last,"detected_at":detected,"position":p,"previous_deadline":due,"last_seen_at":seen} for i,last,detected,p,due,seen in outages],"interruptions":[{"id":i,"position":p,"reason":r,"last_seen_at":ls,"last_answer_at":la,"previous_deadline":old,"paused_at":pa,"remaining_seconds":rem,"resumed_at":ra,"compensated_seconds":comp,"new_deadline":new,"paused_by":pb,"resumed_by":rb,"justification":justification} for i,p,r,ls,la,old,pa,rem,ra,comp,new,pb,rb,justification in interruptions],"individual_start":clock[5],"admission_closed_at":clock[6],"listening":listening,"listening_units":listening_units,"clock":{"title":clock[0],"duration_minutes":clock[1],"deadline":clock[2],"server_now":clock[3],"closed_at":clock[4]},"status":status,"total_questions":total,"participants":[{"position":p,"distributed":d,"locked":l,"started":s is not None,"submitted":t is not None,"finish_reason":r,"recent_activity":a,"answered":n,"assigned_seconds":assigned_seconds,"effective_deadline":due,"custom_duration_minutes":custom,"started_at":s,"last_seen_at":seen,"last_answer_at":answer,"paused_at":paused,"paused_remaining_seconds":remaining,"resume_remaining_seconds":reserved,"absent":absent} for p,d,l,s,t,r,a,n,assigned_seconds,due,custom,seen,paused,remaining,reserved,absent,answer in rows],"incidents":[{"id":i,"position":p,"category":c,"created_at":t,"resolved_at":r} for i,p,c,t,r in incidents]}
+    return {"rest_status":[{"position":p,"state":st,"available_at":at} for p,st,at in rest_rows],"late_admissions":[{"id":i,"position":p,"teacher_id":t,"justification":j,"created_at":c,"consumed_at":u,"revoked_at":r,"revoked_by":rb} for i,p,t,j,c,u,r,rb in late_admissions],"outage_candidates":[{"outage_id":i,"last_tick_at":last,"detected_at":detected,"position":p,"previous_deadline":due,"last_seen_at":seen} for i,last,detected,p,due,seen in outages],"interruptions":[{"id":i,"position":p,"reason":r,"last_seen_at":ls,"last_answer_at":la,"previous_deadline":old,"paused_at":pa,"remaining_seconds":rem,"resumed_at":ra,"compensated_seconds":comp,"new_deadline":new,"paused_by":pb,"resumed_by":rb,"justification":justification} for i,p,r,ls,la,old,pa,rem,ra,comp,new,pb,rb,justification in interruptions],"individual_start":clock[5],"admission_closed_at":clock[6],"listening":listening,"listening_units":listening_units,"clock":{"title":clock[0],"duration_minutes":clock[1],"deadline":clock[2],"server_now":clock[3],"closed_at":clock[4]},"status":status,"total_questions":total,"participants":[{"position":p,"distributed":d,"locked":l,"started":s is not None,"submitted":t is not None,"finish_reason":r,"recent_activity":a,"answered":n,"assigned_seconds":assigned_seconds,"effective_deadline":due,"custom_duration_minutes":custom,"started_at":s,"last_seen_at":seen,"last_answer_at":answer,"paused_at":paused,"paused_remaining_seconds":remaining,"resume_remaining_seconds":reserved,"absent":absent} for p,d,l,s,t,r,a,n,assigned_seconds,due,custom,seen,paused,remaining,reserved,absent,answer in rows],"incidents":[{"id":i,"position":p,"category":c,"created_at":t,"resolved_at":r} for i,p,c,t,r in incidents]}
 
 class LockInput(BaseModel):
     locked:bool
