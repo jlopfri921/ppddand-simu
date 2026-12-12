@@ -12,7 +12,7 @@ MAX_TOTAL = 1024**3
 MAX_ENTRIES = 10000
 MAX_DEPTH = 2
 
-def inventory(source):
+def inventory(source, store=None):
     entries = []
     remaining = MAX_TOTAL
     seen = 0
@@ -30,22 +30,24 @@ def inventory(source):
                     continue
                 row = {"archive":parent,"path":name,"bytes":item.file_size,"status":"quarantined","publishable":False}
                 entries.append(row)
-                if path.is_absolute() or ".." in path.parts or ":" in name or name in names or stat.S_ISLNK(item.external_attr >> 16):
+                if path.is_absolute() or ".." in path.parts or ":" in name or str(path) in names or stat.S_ISLNK(item.external_attr >> 16):
                     row["reason"]="unsafe_or_duplicate_path"
                     continue
-                names.add(name)
+                names.add(str(path))
                 if item.file_size > MAX_ENTRY or item.file_size > remaining:
                     row["reason"]="size_limit"
                     continue
                 try:
                     with archive.open(item) as handle:
-                        data=handle.read(MAX_ENTRY+1)
-                    if len(data)!=item.file_size:
+                        data=handle.read(min(MAX_ENTRY,remaining)+1)
+                    if len(data)!=item.file_size or len(data)>remaining:
                         raise ValueError("Invalid size")
                     remaining-=len(data)
                     row["sha256"]=hashlib.sha256(data).hexdigest()
                     row["status"]="inventoried"
                     row["rights"]="unverified"
+                    if store is not None and path.suffix.lower()!=".zip":
+                        row["object_id"]=store(data,row["sha256"])
                     if path.suffix.lower()==".zip":
                         if depth>=MAX_DEPTH:
                             row["status"]="quarantined"
