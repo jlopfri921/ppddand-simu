@@ -1,5 +1,6 @@
 """Atomic preparation of common exam versions for groups in the active year."""
 from datetime import datetime,timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo
 import psycopg
 from psycopg.rows import dict_row
@@ -8,6 +9,15 @@ from pydantic import BaseModel,Field,field_validator,model_validator
 from teachers import require_roles
 router=APIRouter(prefix="/api/teacher/campaigns")
 manager=require_roles("manager")
+
+def check_purpose(conn,vid,content,purpose):
+    if purpose!='simulation':return
+    from exams import publication_blockers
+    status=conn.execute('SELECT status FROM exam_publication_events WHERE version_id=%s ORDER BY id DESC LIMIT 1',(vid,)).fetchone()
+    if not status or status[0]!='published':raise HTTPException(409,'El simulacro educativo requiere modelos publicados')
+    blockers=publication_blockers(conn,content)
+    if blockers:raise HTTPException(409,{'message':'Modelo sin validación vigente','blockers':blockers})
+
 class GroupSchedule(BaseModel):
     group_id:int=Field(gt=0)
     scheduled_at:datetime
@@ -17,6 +27,7 @@ class GroupSchedule(BaseModel):
         if v.utcoffset() is None:raise ValueError("Fecha con zona horaria obligatoria")
         return v
 class Campaign(BaseModel):
+    purpose:Literal["technical","simulation"]="technical"
     title:str=Field(min_length=1,max_length=160)
     exam_version_id:int=Field(gt=0)
     groups:list[GroupSchedule]=Field(min_length=1,max_length=100)
@@ -39,6 +50,7 @@ class DiagnosticPart(BaseModel):
     groups:list[GroupSchedule]=Field(min_length=1,max_length=100)
 
 class DiagnosticSeries(BaseModel):
+    purpose:Literal["technical","simulation"]="technical"
     title:str=Field(min_length=1,max_length=160)
     minimum_break_minutes:int=Field(ge=0,le=240)
     parts:list[DiagnosticPart]=Field(min_length=6,max_length=6)
@@ -67,8 +79,9 @@ def create_diagnostic_series(body:DiagnosticSeries,user=Depends(manager)):
         for p in parts:
             row=conn.execute("""SELECT m.subject_id,s.code,v.content FROM exam_versions v
                 JOIN exam_models m ON m.id=v.model_id JOIN subjects s ON s.id=m.subject_id
-                WHERE v.id=%s AND s.active""",(p.exam_version_id,)).fetchone()
+                WHERE v.id=%s AND s.active FOR UPDATE OF v""",(p.exam_version_id,)).fetchone()
             if not row:raise HTTPException(422,"Modelo no disponible")
+            check_purpose(conn,p.exam_version_id,row[2],body.purpose)
             policy=row[2].get("evaluation") or {}
             duration=policy.get("duration_minutes")
             if policy.get("mode")!="faithful" or type(duration) is not int or not 5<=duration<=240:
@@ -98,8 +111,8 @@ def create_diagnostic_series(body:DiagnosticSeries,user=Depends(manager)):
                 VALUES (%s,%s,%s,%s,%s,%s,'faithful',%s,%s,%s) RETURNING id""",(year[0],subject_id,p.exam_version_id,user["id"],title,duration,sid,p.day_number,p.part_number)).fetchone()[0]
             convocation_ids=[]
             for g in p.groups:
-                cid=conn.execute("""INSERT INTO convocations(group_id,subject_id,created_by,title,part,scheduled_at,duration_minutes,exam_version_id,campaign_id)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(g.group_id,subject_id,user["id"],title,f"Parte {p.part_number}",g.scheduled_at,duration,p.exam_version_id,campaign)).fetchone()[0]
+                cid=conn.execute("""INSERT INTO convocations(group_id,subject_id,created_by,title,part,scheduled_at,duration_minutes,exam_version_id,campaign_id,purpose)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(g.group_id,subject_id,user["id"],title,f"Parte {p.part_number}",g.scheduled_at,duration,p.exam_version_id,campaign,body.purpose)).fetchone()[0]
                 convocation_ids.append(cid)
             created.append({"day_number":p.day_number,"part_number":p.part_number,"campaign_id":campaign,"convocation_ids":convocation_ids})
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"diagnostic_series_created:{sid}:teacher:{user['id']}",))
@@ -123,7 +136,7 @@ def diagnostic_series_detail(series_id:int,response:Response,user=Depends(manage
         parts=conn.execute("""SELECT e.id AS campaign_id,e.day_number,e.part_number,e.duration_minutes,e.exam_version_id,s.code AS subject_code,s.name AS subject_name,m.title AS model_title
             FROM evaluation_campaigns e JOIN subjects s ON s.id=e.subject_id JOIN exam_versions v ON v.id=e.exam_version_id JOIN exam_models m ON m.id=v.model_id
             WHERE e.series_id=%s ORDER BY e.day_number,e.part_number""",(series_id,)).fetchall()
-        convocations=conn.execute("""SELECT c.id,c.campaign_id,c.group_id,g.name AS group_name,c.scheduled_at,c.status,
+        convocations=conn.execute("""SELECT c.id,c.campaign_id,c.group_id,g.name AS group_name,c.scheduled_at,c.status,c.purpose,
             (SELECT count(*) FROM diagnostic_roster r WHERE r.series_id=e.series_id AND r.group_id=c.group_id) AS roster_count,
             (SELECT count(*) FROM participants p WHERE p.convocation_id=c.id) AS participant_count,
             (SELECT count(*) FROM participants p WHERE p.convocation_id=c.id AND p.submitted_at IS NOT NULL) AS submitted_count
@@ -193,7 +206,7 @@ def detail(campaign_id:int,response:Response,user=Depends(manager)):
     with psycopg.connect(row_factory=dict_row) as conn:
         row=conn.execute("SELECT * FROM evaluation_campaigns WHERE id=%s AND owner_id=%s",(campaign_id,user["id"])).fetchone()
         if not row:raise HTTPException(404,"Campaña no disponible")
-        groups=conn.execute("SELECT c.id,c.group_id,g.name AS group_name,c.scheduled_at,c.status,c.duration_minutes,c.exam_version_id FROM convocations c JOIN training_groups g ON g.id=c.group_id WHERE c.campaign_id=%s ORDER BY g.name",(campaign_id,)).fetchall()
+        groups=conn.execute("SELECT c.id,c.group_id,g.name AS group_name,c.scheduled_at,c.status,c.duration_minutes,c.exam_version_id,c.purpose FROM convocations c JOIN training_groups g ON g.id=c.group_id WHERE c.campaign_id=%s ORDER BY g.name",(campaign_id,)).fetchall()
         return {"campaign":row,"convocations":groups}
 @router.post("",status_code=201)
 def create(body:Campaign,user=Depends(manager)):
@@ -201,8 +214,9 @@ def create(body:Campaign,user=Depends(manager)):
         conn.execute("SELECT pg_advisory_xact_lock(27002027)")
         year=conn.execute("SELECT id FROM academic_years WHERE active").fetchone()
         if not year:raise HTTPException(422,"Curso activo obligatorio")
-        model=conn.execute("SELECT m.subject_id,v.content FROM exam_versions v JOIN exam_models m ON m.id=v.model_id JOIN subjects s ON s.id=m.subject_id WHERE v.id=%s AND s.active",(body.exam_version_id,)).fetchone()
+        model=conn.execute("SELECT m.subject_id,v.content FROM exam_versions v JOIN exam_models m ON m.id=v.model_id JOIN subjects s ON s.id=m.subject_id WHERE v.id=%s AND s.active FOR UPDATE OF v",(body.exam_version_id,)).fetchone()
         if not model:raise HTTPException(422,"Modelo no disponible")
+        check_purpose(conn,body.exam_version_id,model[1],body.purpose)
         policy=model[1].get("evaluation")
         if not policy or policy.get("mode") not in ("faithful","training"):raise HTTPException(422,"Modelo con política de evaluación versionada obligatorio")
         duration=policy["duration_minutes"]
@@ -211,7 +225,7 @@ def create(body:Campaign,user=Depends(manager)):
         campaign=conn.execute("INSERT INTO evaluation_campaigns(year_id,subject_id,exam_version_id,owner_id,title,duration_minutes,mode) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id",(year[0],model[0],body.exam_version_id,user["id"],body.title.strip(),duration,policy["mode"])).fetchone()[0]
         created=[]
         for g in body.groups:
-            cid=conn.execute("INSERT INTO convocations(group_id,subject_id,created_by,title,part,scheduled_at,duration_minutes,exam_version_id,campaign_id) VALUES (%s,%s,%s,%s,'Prueba completa',%s,%s,%s,%s) RETURNING id",(g.group_id,model[0],user["id"],body.title.strip(),g.scheduled_at,duration,body.exam_version_id,campaign)).fetchone()[0]
+            cid=conn.execute("INSERT INTO convocations(group_id,subject_id,created_by,title,part,scheduled_at,duration_minutes,exam_version_id,campaign_id,purpose) VALUES (%s,%s,%s,%s,'Prueba completa',%s,%s,%s,%s,%s) RETURNING id",(g.group_id,model[0],user["id"],body.title.strip(),g.scheduled_at,duration,body.exam_version_id,campaign,body.purpose)).fetchone()[0]
             created.append(cid)
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"campaign_created:{campaign}:teacher:{user['id']}",))
     return {"id":campaign,"convocation_ids":created,"duration_minutes":duration,"mode":policy["mode"]}
