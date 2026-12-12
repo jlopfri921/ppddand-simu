@@ -128,14 +128,28 @@ def participants(cid:int,response:Response,user=Depends(reader)):
 @router.post("/{cid}/credentials")
 def credentials(cid:int,body:Generate,user=Depends(manager)):
     with psycopg.connect() as conn:
-        _,capacity=owned_draft(conn,cid,user)
-        if body.count>capacity: raise HTTPException(422,"Capacidad excedida")
-        ordinary,administrative,exceptional=conn.execute("""SELECT i.ordinary_capacity,i.administrative_capacity,g.exceptional_authorized
+        owned_draft(conn,cid,user)
+        capacity,ordinary,administrative,exceptional=conn.execute("""SELECT g.capacity,i.ordinary_capacity,i.administrative_capacity,g.exceptional_authorized
             FROM convocations c JOIN training_groups g ON g.id=c.group_id CROSS JOIN institution i
             WHERE c.id=%s AND i.id=1 FOR SHARE OF g,i""",(cid,)).fetchone()
         from timing import authorize_capacity
         try:authorize_capacity(body.count,capacity,exceptional_authorized=exceptional,ordinary=ordinary,administrative=administrative)
         except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+        if body.count>1000:raise HTTPException(422,"Máximo técnico de 1000 tarjetas por generación")
+        series=conn.execute("""SELECT e.series_id,c.group_id FROM convocations c
+            JOIN evaluation_campaigns e ON e.id=c.campaign_id WHERE c.id=%s AND e.series_id IS NOT NULL""",(cid,)).fetchone()
+        roster={}
+        if series:
+            sid,gid=series
+            conn.execute("SELECT id FROM diagnostic_series WHERE id=%s FOR UPDATE",(sid,))
+            roster=dict(conn.execute("SELECT position,pseudonym FROM diagnostic_roster WHERE series_id=%s AND group_id=%s ORDER BY position",(sid,gid)).fetchall())
+            if roster and set(roster)!=set(range(1,body.count+1)):
+                raise HTTPException(409,"Mantenga el mismo censo de participantes en las seis partes; las ausencias no reducen el censo")
+            if not roster:
+                for pos in range(1,body.count+1):
+                    pseudonym=secrets.token_hex(16)
+                    conn.execute("INSERT INTO diagnostic_roster(series_id,group_id,position,pseudonym) VALUES (%s,%s,%s,%s)",(sid,gid,pos,pseudonym))
+                    roster[pos]=pseudonym
         existing=conn.execute("SELECT position,distributed,custom_duration_minutes FROM participants WHERE convocation_id=%s ORDER BY position",(cid,)).fetchall()
         if any(p[1] for p in existing):
             raise HTTPException(409,"No se pueden regenerar credenciales repartidas")
@@ -160,8 +174,8 @@ def credentials(cid:int,body:Generate,user=Depends(manager)):
             pdf.drawString(x,y,value)
         for p in range(1,body.count+1):
             password=secrets.token_urlsafe(16)
-            conn.execute("""INSERT INTO participants(convocation_id,position,password_hash) VALUES (%s,%s,%s)
-                ON CONFLICT(convocation_id,position) DO UPDATE SET password_hash=excluded.password_hash""",(cid,p,digest(password)))
+            conn.execute("""INSERT INTO participants(convocation_id,position,password_hash,roster_pseudonym) VALUES (%s,%s,%s,%s)
+                ON CONFLICT(convocation_id,position) DO UPDATE SET password_hash=excluded.password_hash,roster_pseudonym=excluded.roster_pseudonym""",(cid,p,digest(password),roster.get(p)))
             k=(p-1)%8
             x=35+(k%2)*265
             y=640-(k//2)*180
