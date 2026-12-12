@@ -5,6 +5,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Verify individual timing and capacity policies
+        run: python3 tests/test_timing.py
       - name: Build and start
         env:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
