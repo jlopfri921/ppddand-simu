@@ -15,6 +15,9 @@ try {
  questions[1].content.curriculum={profile:"Perfil B",specific_competencies:["CE1"]};
  questions[1].content.difficulty="intermediate";
  let saved, savedRubric, savedQuestion;
+ const templateFixture={id:501,created_by:1,title:"Convocatoria visual CI",group_name:"2 ESO A",subject_name:"Francés",part:"Parte 1",purpose:"technical",scheduled_at:"2026-01-01T10:00:00Z",duration_minutes:60,status:"draft",exam_version_id:null,campaign_id:null,visual_template:"modern"};
+ let templateWrites=0;
+
  const oldRubric={id:9,version:1,content:{title:"Rúbrica histórica",criteria:[{levels:[{points:"0"},{points:"6"}]}]}};
  const oldQuestions=[101,102].map((version_id,i)=>({id:i+1,version_id,subject_id:1,version:1,review_status:"validated",content:{title:"Pregunta histórica "+(i+1),prompt:"Texto histórico",type:"open_text",points:"5",stimulus:""}}));
  let historicalReads=0,rubricReads=0;
@@ -26,6 +29,9 @@ try {
   else if(path==="/api/spaces")data={spaces:[{id:"manager",name:"Gestor",description:"Docente"}]};
   else if(path==="/api/teacher/me")data={id:1,idea_id:"ci_browser",roles:["manager"]};
   else if(path==="/api/teacher/spaces/manager")data={message:"Gestor"};
+  else if(path==="/api/teacher/convocations")data={convocations:[templateFixture]};
+  else if(path==="/api/teacher/convocations/501/visual-template"&&method==="PUT"){templateFixture.visual_template=route.request().postDataJSON().visual_template;templateWrites++;data={ok:true,visual_template:templateFixture.visual_template};}
+  else if(path==="/api/teacher/convocations/501/open"&&method==="POST"){templateFixture.status="open";data={ok:true};}
   else if(path==="/api/teacher/convocations/catalog")data={subjects:[subject],groups:[],years:[]};
   else if(path==="/api/teacher/rubrics"){if(method==="POST"){savedRubric=route.request().postDataJSON();data={id:88,version_id:89,version:1};}else data={rubrics:[rubric],user_id:1};}
   else if(path==="/api/teacher/rubrics/5/versions"){rubricReads++;data={versions:[{id:10,version:2,content:rubric.content},oldRubric]};}
@@ -48,6 +54,24 @@ try {
  await page.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
  await page.getByRole("button",{name:"Acceso docente"}).click();
  await page.locator("article").filter({has:page.getByRole("heading",{name:"Gestor",exact:true})}).getByRole("button",{name:"Consultar espacio",exact:true}).click();
+ const picker=page.getByRole("group",{name:"Plantilla visual de la prueba"});
+ await picker.waitFor();
+ assert.equal(await picker.getByRole("radio",{name:/Moderna/}).isChecked(),true);
+ assert.equal(await picker.getByRole("button",{name:"Guardar plantilla"}).isDisabled(),true);
+ await picker.getByRole("radio",{name:/Clásica/}).check();
+ await picker.getByRole("button",{name:"Guardar plantilla"}).click();
+ await picker.getByText("Plantilla guardada",{exact:true}).waitFor();
+ assert.equal(templateFixture.visual_template,"classic");
+ assert.equal(templateWrites,1);
+ await page.getByRole("button",{name:"Actualizar",exact:true}).click();
+ assert.equal(await picker.getByRole("radio",{name:/Clásica/}).isChecked(),true);
+ page.once("dialog",dialog=>dialog.accept());
+ await page.getByRole("button",{name:"Abrir prueba",exact:true}).click();
+ await picker.waitFor({state:"detached"});
+ assert.equal(templateFixture.status,"open");
+ assert.equal(templateWrites,1);
+ await page.getByText(/Abierta.*Plantilla: Clásica/).waitFor();
+ console.log("Manager template picker save, reload and open lock passed (mock API)");
  await page.getByRole("button",{name:"Constructor de exámenes"}).click();
  await page.getByRole("heading",{name:"Constructor de exámenes",exact:true}).waitFor();
  await page.getByRole("combobox",{name:/^Materia/}).selectOption("1");
