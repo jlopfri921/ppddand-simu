@@ -122,3 +122,24 @@ Database upgrade #8 y candidata #35 completadas satisfactoriamente; CI #1410 com
 Guías de instalación, administración, gestión, aplicación, corrección, informes, IA, copias e incidencias disponibles en docs/README.md; README principal y CHANGELOG actualizados en 6415a55fae03d9df4387611fc67607a151129abb. La documentación conserva la versión 0.1.0-dev y restricciones de uso sintético. Revisión de referencias Markdown de README, índice y changelog: 27 destinos únicos; 0 no presentes en inventario de cambios de PR. No constituye prueba de ejecución de todos los comandos en Windows/macOS ni validación de capturas. Aceptación documental interna limitada a redacción y coherencia de referencias y procedimientos; pendientes pruebas manuales y aceptación definitiva. Los registros históricos no se reescriben como resultados actuales.
 
 Siguiente: cerrar recuperación administrativa con código real sintético y fijar una candidata de pruebas única. Ollama real, revisión visual y lectores de pantalla y distribución permanecen abiertos.
+
+
+## F3.02.11 — Candidata coordinada 01
+
+Recuperación administrativa: [candidata #36](https://github.com/jlopfri921/ppddand-simu/actions/runs/49032755001), SHA 446679ea5f80c1f2740c474c3043a5c352ca005a, completada con éxito (11/11 pasos). El log confirma Candidate administrator recovery and one-use code passed. Se ejercitaron las funciones reales con entrada de consola simulada y códigos sintéticos suministrados por la prueba, no una captura manual de códigos del PDF. Contraseña anterior invalidada según verificación de hash, acceso HTTPS con nueva contraseña, dos sesiones revocadas, rechazo de códigos y respuestas incorrectos y reutilización, 24 códigos disponibles, auditoría. Regresión de 60 alumnos: P95 1952.5 ms, máximo 1980.9 ms, cero errores.
+
+Base nominada: cb4d05446f29d74d1403ebc5e144f92dc5467866, internal-1.0.0-validation-01. Los nueve workflows se han observado activados sobre ese SHA. Estado al registrar:
+
+| Workflow | Ejecución | Estado |
+|---|---|---|
+| CI | [#1446](https://github.com/jlopfri921/ppddand-simu/actions/runs/49032909229) | En cola |
+| Candidate clean installation | [#38](https://github.com/jlopfri921/ppddand-simu/actions/runs/49032909185) | En cola |
+| Database upgrade | [#10](https://github.com/jlopfri921/ppddand-simu/actions/runs/49032909199) | En cola |
+| Database recovery | [#14](https://github.com/jlopfri921/ppddand-simu/actions/runs/49032909186) | En ejecución |
+| Container inventory | [#37](https://github.com/jlopfri921/ppddand-simu/actions/runs/49032909282) | En cola |
+| Dependency inventory | [#8](https://github.com/jlopfri921/ppddand-simu/actions/runs/49032909209) | En cola |
+| Container network policy | [#14](https://github.com/jlopfri921/ppddand-simu/actions/runs/49032909246) | En cola |
+| Secret review | [#146](https://github.com/jlopfri921/ppddand-simu/actions/runs/49032909214) | En cola |
+| Resource distribution review | [#162](https://github.com/jlopfri921/ppddand-simu/actions/runs/49032909222) | En cola |
+
+Este registro posterior es exclusivamente documental y no sustituye el SHA nominado. No declarar aceptación automática hasta observar los nueve resultados. Ollama real, comprobaciones manuales de accesibilidad y visualización, licencia y distribución siguen pendientes. No se autoriza publicación.
