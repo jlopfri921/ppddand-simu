@@ -18,7 +18,7 @@ Evidencia posterior complementaria: [Dependency inventory #6](https://github.com
 |---|---|
 | 01 Consolidación de evidencias | Completada |
 | 02 Backend | Aceptado técnicamente en la base #1287 |
-| 03 Frontend | Pendiente |
+| 03 Frontend | Aceptado técnicamente en la base #1287 |
 | 04 Persistencia y migraciones | Pendiente |
 | 05 Seguridad y autorización | Pendiente |
 | 06 Infraestructura | Pendiente |
@@ -29,3 +29,7 @@ Consultar F3_01G_ACCEPTANCE.md, BASE_IMAGES.md, DISTRIBUTION_CHECKLIST.md y RESO
 ## F3.01h.02 — Backend
 
 Inspeccionado el workflow CI y los registros del job 150793845576 de CI #1287. Inventario: 26 módulos backend y 15 registros de router; 193 rutas y operaciones únicas, 181 guardas detectadas y 12 entradas públicas o de sesión. Superadas las etapas de arquitectura/empaquetado, políticas de tiempo/capacidad, inventario y pipeline de recursos privados, rechazo de manipulación, configuración de base de datos y privacidad de errores, matriz docente, consistencia OpenAPI, puntuación y contratos IA. Los logs confirman puntuación numérica, selección explícita, validación de rúbricas agrupadas, respuesta corta y persistencia de publicación. Smoke test positivo: PostgreSQL, siete espacios y frontend accesible. Seguridad HTTPS y persistencia IA determinista superadas. Aceptación técnica del backend limitada a esa base, sin inferencia externa real ni prueba exhaustiva de todas las combinaciones de entrada. Repetir en candidata final. Secret review #68 y Resource distribution review #17 positivos para 311b771; CI #1301 en ejecución al registrar este apartado.
+
+## F3.01h.03 — Frontend
+
+Revisados los registros del job 150793845576 de CI #1287: 53 módulos fuente, cero señales de ciclos y cero módulos no alcanzables desde el punto de entrada según el análisis estático; compilación Vite positiva (80 módulos transformados). Chromium: constructor de rúbricas agrupadas, historial de preguntas y rúbricas, corrección agrupada e informes/análisis institucional con API simulada; plantillas de alumnado moderna y clásica con plazo sintético fijo; recuperación ante almacenamiento bloqueado y respuestas públicas malformadas. Smoke test positivo del frontend y siete espacios. La integración HTTPS confirma flujos de corrección y persistencia en backend, pero las pruebas de navegador con mocks no constituyen una prueba de extremo a extremo de cada pantalla contra PostgreSQL. Quedan pendientes aceptación manual de experiencia de usuario, accesibilidad y navegadores/dispositivos adicionales en la candidata final. Secret review #69 y Resource distribution review #19 superadas para bf0899e; CI #1303 en ejecución al registrar este apartado. Aceptación técnica interna de la base #1287, no certificación visual ni publicación.
