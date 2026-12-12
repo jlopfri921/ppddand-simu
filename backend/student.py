@@ -28,7 +28,7 @@ def login(body:Login,response:Response):
         if not c:
             raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
         p=conn.execute("""SELECT password_hash,locked,effective_deadline,submitted_at,started_at,
-            custom_duration_minutes,extra_time_seconds,paused_at FROM participants
+            custom_duration_minutes,extra_time_seconds,paused_at,resume_remaining_seconds FROM participants
             WHERE convocation_id=%s AND position=%s FOR UPDATE""",(cid,pos)).fetchone()
         if not p or p[1] or p[3] is not None or not hmac.compare_digest(p[0],digest(body.password)):
             raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
@@ -39,13 +39,16 @@ def login(body:Login,response:Response):
             raise HTTPException(401,"Admisión cerrada")
         from datetime import timedelta
         from timing import effective_duration_seconds
-        if c[0] and p[4] is None:
+        if p[8] is not None:
+            due=now+timedelta(seconds=p[8])
+            conn.execute("UPDATE attempt_interruptions SET reconnected_at=%s,new_deadline=%s WHERE id=(SELECT id FROM attempt_interruptions WHERE convocation_id=%s AND position=%s AND resumed_at IS NOT NULL AND reconnected_at IS NULL ORDER BY id DESC LIMIT 1)",(now,due,cid,pos))
+        elif c[0] and p[4] is None:
             due=now+timedelta(seconds=effective_duration_seconds(c[3],p[5],p[6]))
         else:
             due=p[2] or c[2]+timedelta(minutes=c[3])
         if due<=now:
             raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
-        conn.execute("UPDATE participants SET started_at=COALESCE(started_at,%s),last_seen=%s,effective_deadline=%s WHERE convocation_id=%s AND position=%s",(now,now,due,cid,pos))
+        conn.execute("UPDATE participants SET started_at=COALESCE(started_at,%s),last_seen=%s,effective_deadline=%s,resume_remaining_seconds=NULL WHERE convocation_id=%s AND position=%s",(now,now,due,cid,pos))
         conn.execute("DELETE FROM student_sessions WHERE convocation_id=%s AND position=%s",(cid,pos))
         conn.execute("INSERT INTO student_sessions(token_hash,convocation_id,position,expires_at) VALUES (%s,%s,%s,%s)",(digest(token),cid,pos,due))
     response.set_cookie(COOKIE,token,httponly=True,secure=True,samesite="strict",path="/api/student",expires=due.astimezone(timezone.utc))
