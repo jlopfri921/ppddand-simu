@@ -50,12 +50,25 @@ def link(data):
                 groups[(doc["archive"],item)].append(ref)
     records=[]
     for (archive,item),refs in sorted(groups.items()):
-        guides=[r for r in refs if r["kind"]=="guide"]
-        booklets=[r for r in refs if r["kind"]=="booklet"]
-        variants={r["variant"] for r in refs if r["variant"]!="unknown"}
-        status="candidate_pair" if len(guides)==len(booklets)==1 and len(variants)<=1 and len(refs)==2 else "ambiguous" if guides and booklets else "missing_counterpart"
-        key=hashlib.sha256(json.dumps([source,archive,item],ensure_ascii=False).encode()).hexdigest()
-        records.append({"id":key,"source_item_id":item,"archive":archive,"variant":next(iter(variants)) if len(variants)==1 else "unknown","status":status,"references":refs,"review_required":True,"publishable":False,"rights":"unverified"})
+        known={r["variant"] for r in refs if r["variant"]!="unknown"}
+        # Separate explicitly identified variants. Unknown references are not
+        # silently assigned to either variant when both are present.
+        partitions=[]
+        if len(known)>1:
+            for v in sorted(known):
+                partitions.append((v,[r for r in refs if r["variant"]==v]))
+            unknown=[r for r in refs if r["variant"]=="unknown"]
+            if unknown:partitions.append(("unknown",unknown))
+        else:
+            partitions.append((next(iter(known)) if known else "unknown",refs))
+        for v,subset in partitions:
+            guides=[r for r in subset if r["kind"]=="guide"]
+            booklets=[r for r in subset if r["kind"]=="booklet"]
+            status="candidate_pair" if len(guides)==len(booklets)==1 and len(subset)==2 else "ambiguous" if guides and booklets else "missing_counterpart"
+            # Preserve the legacy identifier for unsplit groups.
+            identity=[source,archive,item] if len(known)<=1 else [source,archive,item,v]
+            key=hashlib.sha256(json.dumps(identity,ensure_ascii=False).encode()).hexdigest()
+            records.append({"id":key,"source_item_id":item,"archive":archive,"variant":v,"status":status,"references":subset,"review_required":True,"publishable":False,"rights":"unverified"})
     return {"schema_version":1,"source_sha256":source,"official_assessment":False,"publication_allowed":False,"records":records,"unclassified_pages":unclassified}
 
 def main():
