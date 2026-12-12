@@ -28,10 +28,12 @@ def login(body:Login,response:Response):
         if not c:
             raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
         p=conn.execute("""SELECT password_hash,locked,effective_deadline,submitted_at,started_at,
-            custom_duration_minutes,extra_time_seconds,paused_at,resume_remaining_seconds FROM participants
+            custom_duration_minutes,extra_time_seconds,paused_at,resume_remaining_seconds,absent FROM participants
             WHERE convocation_id=%s AND position=%s FOR UPDATE""",(cid,pos)).fetchone()
         if not p or p[1] or p[3] is not None or not hmac.compare_digest(p[0],digest(body.password)):
             raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
+        if p[9]:
+            raise HTTPException(409,"Ausencia registrada; consulte al aplicador")
         if p[7] is not None:
             raise HTTPException(409,"Intento suspendido por el aplicador")
         now=conn.execute("SELECT clock_timestamp()").fetchone()[0]
