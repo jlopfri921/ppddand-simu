@@ -440,6 +440,74 @@ def import_package(body:QuestionPackage,user=Depends(manager)):
             ids.append({"id":qid,"version_id":vid})
     return {"imported":len(ids),"questions":ids,"status":"draft"}
 
+# Schema 2 uses package-local keys, never database IDs, for textual dependencies.
+from stimuli import Stimulus
+
+class PackageStimulus(Stimulus):
+    model_config={"extra":"forbid"}
+
+class PackageRubric(Rubric):
+    model_config={"extra":"forbid"}
+
+class LinkedPackageQuestion(BaseModel):
+    model_config={"extra":"forbid"}
+    question:dict
+    stimulus_key:str|None=Field(default=None,max_length=64)
+    rubric_key:str|None=Field(default=None,max_length=64)
+
+class LinkedQuestionPackage(BaseModel):
+    model_config={"extra":"forbid"}
+    schema_version:Literal[2]
+    subject_code:str=Field(min_length=1,max_length=40)
+    rights_confirmed:Literal[True]
+    stimuli:dict[str,PackageStimulus]=Field(default_factory=dict,max_length=100)
+    rubrics:dict[str,PackageRubric]=Field(default_factory=dict,max_length=100)
+    questions:list[LinkedPackageQuestion]=Field(min_length=1,max_length=100)
+    @model_validator(mode="after")
+    def check_manifest(self):
+        import re
+        if len(self.model_dump_json().encode("utf-8"))>1024*1024:
+            raise ValueError("Paquete superior a 1 MiB")
+        if any(not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}",k) for k in (*self.stimuli,*self.rubrics)):
+            raise ValueError("Clave de dependencia no válida")
+        if any(not s.title.strip() or not s.text.strip() for s in self.stimuli.values()):
+            raise ValueError("Estímulo vacío")
+        if {q.stimulus_key for q in self.questions if q.stimulus_key is not None}!=set(self.stimuli) or {q.rubric_key for q in self.questions if q.rubric_key is not None}!=set(self.rubrics):
+            raise ValueError("Dependencias ausentes o sin utilizar")
+        for item in self.questions:
+            data=item.question
+            if set(data)-set(Question.model_fields):
+                raise ValueError("Campos de pregunta desconocidos")
+            if any(data.get(k) is not None for k in ("image_id","stimulus_version_id","rubric_version_id")) or data.get("option_image_ids"):
+                raise ValueError("No se admiten identificadores locales ni imágenes en este formato")
+            Question.model_validate({**data,"stimulus_version_id":1 if item.stimulus_key else None,"rubric_version_id":1 if item.rubric_key else None})
+        return self
+
+@router.post("/packages/import-linked",status_code=201)
+def import_linked_package(body:LinkedQuestionPackage,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        subject=conn.execute("SELECT id FROM subjects WHERE code=%s AND active",(body.subject_code,)).fetchone()
+        if not subject:raise HTTPException(422,"Materia del paquete no disponible")
+        sid=subject[0]
+        stimuli={}
+        rubrics={}
+        for key,stim in body.stimuli.items():
+            ident=conn.execute("INSERT INTO bank_stimuli(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(sid,user["id"])).fetchone()[0]
+            stimuli[key]=conn.execute("INSERT INTO bank_stimulus_versions(stimulus_id,version,content) VALUES (%s,1,%s) RETURNING id",(ident,Jsonb({**stim.model_dump(mode="json"),"type":"text","provenance":"imported_unverified"}))).fetchone()[0]
+        for key,rubric in body.rubrics.items():
+            ident=conn.execute("INSERT INTO rubrics(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(sid,user["id"])).fetchone()[0]
+            rubrics[key]=conn.execute("INSERT INTO rubric_versions(rubric_id,version,content) VALUES (%s,1,%s) RETURNING id",(ident,Jsonb({**rubric.model_dump(mode="json"),"provenance":"imported_unverified"}))).fetchone()[0]
+        ids=[]
+        for item in body.questions:
+            question=Question.model_validate({**item.question,"stimulus_version_id":stimuli.get(item.stimulus_key),"rubric_version_id":rubrics.get(item.rubric_key)})
+            data=snapshot(conn,question,sid)
+            data["provenance"]="imported_unverified"
+            qid=conn.execute("INSERT INTO bank_questions(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(sid,user["id"])).fetchone()[0]
+            vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content,stimulus_version_id,review_status) VALUES (%s,1,%s,%s,'draft') RETURNING id",(qid,Jsonb(data),question.stimulus_version_id)).fetchone()[0]
+            audit(conn,qid,user)
+            ids.append({"id":qid,"version_id":vid})
+    return {"imported":len(ids),"questions":ids,"stimuli":len(stimuli),"rubrics":len(rubrics),"status":"draft"}
+
 @router.get("/inventory")
 def inventory(response:Response,user=Depends(manager)):
     """Count question entities by latest revision, never count historical versions as new items."""
