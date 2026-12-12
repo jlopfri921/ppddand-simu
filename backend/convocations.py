@@ -316,7 +316,7 @@ def close_convocation(cid:int,user=Depends(reader)):
             finish_reason=CASE WHEN COALESCE(effective_deadline,%s)<=%s THEN 'timeout' ELSE 'teacher_close' END
             WHERE convocation_id=%s AND started_at IS NOT NULL AND submitted_at IS NULL""",
             (closed_at,row[1],row[1],closed_at,cid))
-        conn.execute("UPDATE convocations SET status='closed',closed_at=%s WHERE id=%s",(closed_at,cid))
+        conn.execute("UPDATE convocations SET status='closed',closed_at=%s,admission_closed_at=COALESCE(admission_closed_at,%s) WHERE id=%s",(closed_at,closed_at,cid))
         conn.execute("DELETE FROM student_sessions WHERE convocation_id=%s",(cid,))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_closed:{cid}:teacher:{user['id']}",))
     return {"status":"closed"}
