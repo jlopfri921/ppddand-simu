@@ -19,7 +19,7 @@ Evidencia posterior complementaria: [Dependency inventory #6](https://github.com
 | 01 Consolidación de evidencias | Completada |
 | 02 Backend | Aceptado técnicamente en la base #1287 |
 | 03 Frontend | Aceptado técnicamente en la base #1287 |
-| 04 Persistencia y migraciones | Pendiente |
+| 04 Persistencia y migraciones | Aceptada técnicamente en las bases verificadas |
 | 05 Seguridad y autorización | Pendiente |
 | 06 Infraestructura | Pendiente |
 | 07 Aceptación técnica integral | Pendiente |
@@ -33,3 +33,7 @@ Inspeccionado el workflow CI y los registros del job 150793845576 de CI #1287. I
 ## F3.01h.03 — Frontend
 
 Revisados los registros del job 150793845576 de CI #1287: 53 módulos fuente, cero señales de ciclos y cero módulos no alcanzables desde el punto de entrada según el análisis estático; compilación Vite positiva (80 módulos transformados). Chromium: constructor de rúbricas agrupadas, historial de preguntas y rúbricas, corrección agrupada e informes/análisis institucional con API simulada; plantillas de alumnado moderna y clásica con plazo sintético fijo; recuperación ante almacenamiento bloqueado y respuestas públicas malformadas. Smoke test positivo del frontend y siete espacios. La integración HTTPS confirma flujos de corrección y persistencia en backend, pero las pruebas de navegador con mocks no constituyen una prueba de extremo a extremo de cada pantalla contra PostgreSQL. Quedan pendientes aceptación manual de experiencia de usuario, accesibilidad y navegadores/dispositivos adicionales en la candidata final. Secret review #69 y Resource distribution review #19 superadas para bf0899e; CI #1303 en ejecución al registrar este apartado. Aceptación técnica interna de la base #1287, no certificación visual ni publicación.
+
+## F3.01h.04 — Persistencia y migraciones
+
+CI #1287 (job 150793845576): revisión Alembic 0052 observada en PostgreSQL, catálogo inicial y reinicio del backend superados; persistencia de publicación, respuestas cortas, corrección, IA determinista y montaje privado de solo lectura confirmadas. [Database upgrade #3](https://github.com/jlopfri921/ppddand-simu/actions/runs/49017310414), job 150770371405: 10/10 etapas positivas, incluidas preparación y limpieza; inicialización histórica, huellas de tablas, actualización 0050 a 0052, comparación de registros y rollback mediante copia. [Database recovery #6](https://github.com/jlopfri921/ppddand-simu/actions/runs/49017304815), job 150770353524: 12/12 etapas positivas; datos sintéticos, exportación y restauración integral, comparación del esquema y todas las tablas públicas, conexión de aplicación y reapertura HTTPS con identidad institucional y guarda comprobadas. Artefacto de evidencia 16635750605. Las ejecuciones especializadas corresponden a una base anterior; repetir recuperación y actualización en la candidata final. No acredita restauración de datos reales, tiempos de recuperación ni copias externas del almacén privado. Secret review #70 y Resource distribution review #21 positivas para 7e4abbf; CI #1305 en ejecución al registrar este apartado.
