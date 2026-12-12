@@ -142,13 +142,19 @@ try {
  student.on("pageerror",e=>failures.push(e.message));
  const deadline=Date.now()+1800000;
  let examReads=0;
+ let studentAnswers={},studentSubmitted=false,studentAuthenticated=false,studentWrites=0;
  await student.route("**/api/**",async route=>{
   const path=new URL(route.request().url()).pathname;
   let data;
   if(path==="/api/health")data={database:"postgresql"};
   else if(path==="/api/spaces")data={spaces:[{id:"student",name:"Alumnado",description:"Simulacro"}]};
+  else if(path==="/api/public/identity")data={center_name:"Centro sintético",official_assessment:false,version:"0.1.0-dev"};
+  else if(path==="/api/student/me"&&!studentAuthenticated){await route.fulfill({status:401,json:{detail:"Sin sesión"}});return;}
+  else if(path==="/api/student/login"){studentAuthenticated=true;data={};}
   else if(path==="/api/student/me")data={center_name:"Centro sintético",purpose:"technical",individual_start:true,title:"Prueba temporal",part:"Parte 1",expires_at:new Date(deadline).toISOString(),position:1,duration_minutes:30};
-  else if(path==="/api/student/exam"){examReads++;data={stimulus:{text:"Texto sintético"},questions:[{id:"q1",type:"open_text",prompt:"Pregunta",options:[]}],answers:{},submitted:false,server_now:new Date().toISOString()};}
+  else if(path==="/api/student/exam"){examReads++;data={stimulus:{text:"Texto sintético"},questions:[{id:"q1",type:"open_text",prompt:"Pregunta",options:[]},{id:"q2",type:"single_choice",prompt:"Segunda pregunta",options:["A","B"]}],answers:studentAnswers,submitted:studentSubmitted,server_now:new Date().toISOString()};}
+  else if(path.startsWith("/api/student/answers/")&&route.request().method()==="PUT"){studentAnswers[path.split("/").at(-1)]=route.request().postDataJSON();studentWrites++;data={};}
+  else if(path==="/api/student/submit"){studentSubmitted=true;data={submitted:true};}
   else if(path==="/api/student/heartbeat")data={expires_at:new Date(deadline).toISOString(),duration_minutes:30,server_now:new Date().toISOString()};
   else data={};
   await route.fulfill({json:data});
@@ -163,7 +169,22 @@ try {
  }
  const toSeconds=s=>{const [m,n]=s.split(":").map(Number);return m*60+n;};
  await student.goto(base);
- let timer=await openStudent();
+ await student.getByRole("button",{name:"Acceso al simulacro"}).click();
+ const preflight=student.locator(".student-preflight");
+ await preflight.locator("summary").click();
+ await preflight.getByRole("button",{name:"Comprobar conexión"}).click();
+ await preflight.getByText("Servidor accesible",{exact:true}).waitFor();
+ await preflight.getByLabel("Escribe PRUEBA").fill("PRUEBA");
+ await preflight.getByText("Teclado comprobado",{exact:true}).waitFor();
+ assert.equal(examReads,0);
+ await student.locator(".student-identity").getByText("Centro sintético",{exact:true}).waitFor();
+ await student.getByLabel("Convocatoria",{exact:true}).fill("SIM-1");
+ await student.getByLabel("Usuario ficticio").fill("SIM1-01");
+ await student.getByLabel("Contraseña de la tarjeta").fill("synthetic");
+ await student.getByRole("button",{name:"Acceder",exact:true}).click();
+ let timer=student.getByRole("timer");
+ await timer.waitFor();
+ await student.waitForFunction(()=>document.querySelector('[role="timer"]')?.textContent!=="00:00");
  const initial=toSeconds(await timer.innerText());
  assert.ok(initial<=1800&&initial>=1790);
  await student.waitForFunction(first=>{const t=document.querySelector('[role="timer"]')?.textContent||"00:00";const [m,s]=t.split(":").map(Number);return m*60+s<=first-3;},initial);
@@ -173,6 +194,43 @@ try {
  const afterReload=toSeconds(await timer.innerText());
  assert.ok(afterReload<=beforeReload&&afterReload>=beforeReload-15);
  assert.ok(examReads>=2);
+ assert.deepEqual(failures,[]);
+ await student.getByRole("button",{name:"Ir a las preguntas"}).click();
+ await student.getByLabel("Respuesta escrita").fill("Respuesta sintética");
+ assert.equal(await student.getByRole("button",{name:"Siguiente",exact:true}).isDisabled(),true);
+ assert.equal(await student.getByRole("button",{name:"Entregar prueba",exact:true}).isDisabled(),true);
+ let exitWarning=false;
+ student.once("dialog",async dialog=>{exitWarning=true;await dialog.dismiss()});
+ await student.getByRole("button",{name:"Volver al inicio"}).click();
+ assert.ok(exitWarning);
+ assert.equal(await student.getByLabel("Respuesta escrita").inputValue(),"Respuesta sintética");
+ await student.getByRole("button",{name:"Guardar respuesta escrita"}).click();
+ await student.getByRole("button",{name:"Pregunta 1, respondida",exact:true}).waitFor({state:"visible"});
+ await student.getByRole("button",{name:"Marcar para revisión"}).click();
+ await student.getByRole("button",{name:"Pregunta 1, respondida, marcada para revisión",exact:true}).waitFor();
+ assert.equal(studentWrites,2);
+ for(const [width,height] of [[1920,1080],[1366,768],[768,1024],[390,844]]){
+  await student.setViewportSize({width,height});
+  for(const theme of ["dark","light"]){
+   await student.evaluate(t=>{document.documentElement.dataset.theme=t},theme);
+   assert.ok(await student.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2));
+   const columns=await student.locator(".student-workspace").evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length);
+   assert.equal(columns,width<=760?1:2);
+  }
+ }
+ await student.getByRole("button",{name:"Siguiente",exact:true}).click();
+ await student.getByRole("radio",{name:"B",exact:true}).check();
+ await student.getByRole("button",{name:"Pregunta 2, respondida",exact:true}).waitFor();
+ await student.getByRole("button",{name:"Entregar prueba",exact:true}).click();
+ const confirm=student.getByRole("article",{name:"Confirmación de entrega"});
+ assert.deepEqual(await confirm.locator("dd").allTextContents(),["2","0","1"]);
+ await student.getByRole("button",{name:"Continuar prueba"}).click();
+ assert.equal(studentSubmitted,false);
+ await student.getByRole("button",{name:"Entregar prueba",exact:true}).click();
+ await student.getByRole("button",{name:"Confirmar entrega"}).click();
+ await student.getByRole("heading",{name:"Prueba entregada",exact:true}).waitFor();
+ assert.ok(studentSubmitted);
+ assert.deepEqual(await student.locator(".student-finish dd").allTextContents(),["2","0","1"]);
  assert.deepEqual(failures,[]);
  await student.close();
  console.log("Student clock reload browser test passed (fixed synthetic server deadline)");
