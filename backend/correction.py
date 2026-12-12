@@ -163,6 +163,19 @@ def run(cid:int,user=Depends(reader)):
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"correction_run:{cid}:teacher:{user['id']}",))
     return {"corrected":True,"already_exists":False}
 
+def criterion_codes(rubric,levels):
+    # No inferred level for omissions, pending corrections or legacy records.
+    if not rubric or levels is None:return []
+    criteria=rubric.get("criteria",[])
+    if len(criteria)!=len(levels):return []
+    result=[]
+    for index,(criterion,level_index) in enumerate(zip(criteria,levels)):
+        if not isinstance(level_index,int) or not 0<=level_index<len(criterion["levels"]):return []
+        level=criterion["levels"][level_index]
+        if level.get("response_code") is not None:
+            result.append({"criterion_index":index,"title":criterion["title"],"level_index":level_index,"label":level["label"],"response_code":level["response_code"]})
+    return result
+
 @router.get("/convocations/{cid}/correction")
 def results(cid:int,response:Response,user=Depends(reader)):
     response.headers["Cache-Control"]="no-store"
@@ -175,22 +188,23 @@ def results(cid:int,response:Response,user=Depends(reader)):
         result_scale=content[0].get("result_scale") if content else None
         corrected=bool(conn.execute("SELECT 1 FROM correction_runs WHERE convocation_id=%s",(cid,)).fetchone())
         participants=conn.execute("SELECT position,submitted_at IS NOT NULL,finish_reason FROM participants WHERE convocation_id=%s ORDER BY position",(cid,)).fetchall()
-        items=conn.execute("SELECT position,question_id,status,score,max_score,manual_levels IS NOT NULL FROM correction_items WHERE convocation_id=%s ORDER BY position,question_id",(cid,)).fetchall()
-        grouped_items=conn.execute("SELECT position,group_id,status,score,max_score,manual_levels IS NOT NULL FROM grouped_correction_items WHERE convocation_id=%s ORDER BY position,group_id",(cid,)).fetchall()
+        items=conn.execute("SELECT position,question_id,status,score,max_score,manual_levels FROM correction_items WHERE convocation_id=%s ORDER BY position,question_id",(cid,)).fetchall()
+        grouped_items=conn.execute("SELECT position,group_id,status,score,max_score,manual_levels FROM grouped_correction_items WHERE convocation_id=%s ORDER BY position,group_id",(cid,)).fetchall()
         assigned=[r[0] for r in conn.execute("SELECT teacher_id FROM convocation_correctors WHERE convocation_id=%s ORDER BY teacher_id",(cid,)).fetchall()]
     groups={g["id"]:g for u in units for g in u.get("grouped_rubrics",[])}
     competency_group_ids={gid for gid,g in groups.items() if g.get("competency_only")}
     member_ids={qid for g in groups.values() for qid in g["question_ids"]}
     expected_questions={q["id"] for q in content[0]["questions"]}-member_ids if content else set()
     grouped_by_position={}
-    for p,gid,status,score,maximum,manual in grouped_items:
+    for p,gid,status,score,maximum,levels in grouped_items:
         g=groups.get(gid)
         if g is None:raise HTTPException(409,"Corrección agrupada incompatible con el modelo")
-        grouped_by_position.setdefault(p,[]).append({"group_id":gid,"title":g["title"],"question_ids":g["question_ids"],"status":status,"score":float(score) if score is not None else None,"max_score":float(maximum),"manual":manual or status=="pending",**({"competency_only":True,"competency":g["rubric"]["competency"]} if gid in competency_group_ids else {})})
+        grouped_by_position.setdefault(p,[]).append({"group_id":gid,"title":g["title"],"question_ids":g["question_ids"],"status":status,"score":float(score) if score is not None else None,"max_score":float(maximum),"manual":levels is not None or status=="pending","criterion_codes":criterion_codes(g.get("rubric"),levels),**({"competency_only":True,"competency":g["rubric"]["competency"]} if gid in competency_group_ids else {})})
     question_codings={q["id"]:q.get("response_coding") for q in content[0]["questions"]} if content else {}
+    question_rubrics={q["id"]:q.get("rubric") for q in content[0]["questions"]} if content else {}
     by_position={}
-    for p,q,s,v,m,manual in items:
-        item={"question_id":q,"status":s,"score":float(v) if v is not None else None,"max_score":float(m),"manual":manual or s=="pending"}
+    for p,q,s,v,m,levels in items:
+        item={"question_id":q,"status":s,"score":float(v) if v is not None else None,"max_score":float(m),"manual":levels is not None or s=="pending","criterion_codes":criterion_codes(question_rubrics.get(q),levels)}
         coding=question_codings.get(q)
         if coding is not None:
             # Codes are labels of the immutable item version, not arithmetic scores.
