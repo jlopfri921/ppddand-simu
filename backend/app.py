@@ -1,4 +1,6 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 import psycopg
 import asyncio
 from contextlib import asynccontextmanager,suppress
@@ -15,6 +17,13 @@ async def lifespan(app):
             await task
 
 app = FastAPI(title="PPDDAND-SIMU", version="0.1.0-dev", docs_url=None, redoc_url=None, lifespan=lifespan)
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    # Never echo submitted values, exception context or unknown field names.
+    # Keep the existing 422 detail-list contract for client compatibility.
+    detail = [{"type": "validation_error", "loc": [str(error.get("loc", ("body",))[0]) if error.get("loc") and error["loc"][0] in ("body", "query", "path", "header", "cookie") else "request"], "msg": "Dato no válido"} for error in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": detail}, headers={"Cache-Control": "no-store"})
 
 @app.get("/api/health")
 def health():
