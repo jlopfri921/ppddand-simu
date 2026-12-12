@@ -28,7 +28,7 @@ def expire_due():
                 EXISTS (SELECT 1 FROM participants p WHERE p.convocation_id=c.id
                     AND p.started_at IS NOT NULL AND p.submitted_at IS NULL AND p.paused_at IS NULL AND p.resume_remaining_seconds IS NULL
                     AND COALESCE(p.effective_deadline,c.opened_at+c.duration_minutes*interval '1 minute')<=clock_timestamp())
-                OR ((c.admission_closed_at IS NOT NULL OR (NOT c.individual_start AND
+                OR (NOT c.individual_start AND (c.admission_closed_at IS NOT NULL OR (NOT c.individual_start AND
                     c.opened_at+c.duration_minutes*interval '1 minute'<=clock_timestamp()))
                     AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.convocation_id=c.id AND p.submitted_at IS NULL
                       AND (p.paused_at IS NOT NULL OR p.resume_remaining_seconds IS NOT NULL OR ((p.started_at IS NOT NULL OR NOT c.individual_start)
@@ -40,7 +40,8 @@ def expire_due():
                 WHERE convocation_id=%s AND started_at IS NOT NULL AND submitted_at IS NULL AND paused_at IS NULL AND resume_remaining_seconds IS NULL
                 AND COALESCE(effective_deadline,%s)<=clock_timestamp()""",(ordinary_deadline,cid,ordinary_deadline))
             conn.execute("DELETE FROM student_sessions WHERE convocation_id=%s AND expires_at<=clock_timestamp()",(cid,))
-            if individual and admission_closed is None:
+            # Individual convocations require explicit final closure after incident review.
+            if individual:
                 continue
             if not individual and conn.execute("SELECT %s>clock_timestamp()",(ordinary_deadline,)).fetchone()[0] and admission_closed is None:
                 continue
