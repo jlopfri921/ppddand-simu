@@ -185,7 +185,40 @@ second_password=re.findall(r"Clave: ([A-Za-z0-9_-]+)",card_text)[1]
 second=client()
 call(second,"/api/student/login","POST",{"convocation":f"SIM-{cid}","username":f"SIM{cid}-02","password":second_password})
 call(second,"/api/student/answers/"+qid,"PUT",{"choice":1})
-subprocess.run(["docker","compose","exec","-T","db","psql","-U","ppdd","-d","ppdd","-v","ON_ERROR_STOP=1","-c",f"UPDATE convocations SET opened_at=now()-interval '5 hours' WHERE id={int(cid)}"],check=True,env={**os.environ,"POSTGRES_PASSWORD":"ci-only-ephemeral-password"})
+# Individual clock and interruption regression, using real authenticated endpoints.
+timing_path=f"/api/teacher/convocations/{cid}"
+before=call(applicator,timing_path+"/supervision")["participants"][1]
+assert before["started_at"] and before["effective_deadline"]
+from datetime import datetime
+def iso_time(value):
+    return datetime.fromisoformat(value.replace("Z","+00:00"))
+assert abs((iso_time(before["effective_deadline"])-iso_time(before["started_at"])).total_seconds()-before["assigned_seconds"])<1
+call(second,"/api/student/logout","POST",{})
+second_login={"convocation":f"SIM-{cid}","username":f"SIM{cid}-02","password":second_password}
+call(second,"/api/student/login","POST",second_login)
+assert call(applicator,timing_path+"/supervision")["participants"][1]["effective_deadline"]==before["effective_deadline"]
+paused=call(applicator,timing_path+"/participants/2/pause","POST",{"reason":"computer"})
+assert paused["remaining_seconds"]>0
+call(second,"/api/student/exam",expected=401)
+call(second,"/api/student/login","POST",second_login,409)
+call(applicator,timing_path+"/participants/2/pause","POST",{"reason":"computer"},409)
+resume_body={"interruption_id":paused["interruption_id"],"compensation_seconds":0}
+resumed=call(applicator,timing_path+"/participants/2/resume","POST",resume_body)
+assert resumed["awaiting_reconnection"] and resumed["expires_at"] is None
+reserved=call(applicator,timing_path+"/supervision")["participants"][1]
+assert reserved["resume_remaining_seconds"]==paused["remaining_seconds"]
+call(applicator,timing_path+"/participants/2/resume","POST",resume_body,409)
+call(applicator,timing_path+"/close","POST",{},409)
+call(applicator,timing_path+"/admission/close","POST",{})
+call(second,"/api/student/login","POST",second_login)
+after=call(applicator,timing_path+"/supervision")["participants"][1]
+assert after["resume_remaining_seconds"] is None
+assert after["started_at"]==before["started_at"]
+assert call(second,"/api/student/exam")["answers"][qid]["choice"]==1
+third=client()
+call(third,"/api/student/login","POST",{"convocation":f"SIM-{cid}","username":f"SIM{cid}-03","password":re.findall(r"Clave: ([A-Za-z0-9_-]+)",card_text)[2]},401)
+
+subprocess.run(["docker","compose","exec","-T","db","psql","-U","ppdd","-d","ppdd","-v","ON_ERROR_STOP=1","-c",f"UPDATE participants SET effective_deadline=clock_timestamp()-interval '1 second' WHERE convocation_id={int(cid)} AND position=2"],check=True,env={**os.environ,"POSTGRES_PASSWORD":"ci-only-ephemeral-password"})
 for _ in range(20):
     stats=call(applicator,f"/api/teacher/convocations/{cid}/supervision")
     if stats["status"]=="closed":break
