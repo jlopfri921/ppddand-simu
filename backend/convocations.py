@@ -302,6 +302,10 @@ def close_convocation(cid:int,user=Depends(reader)):
         row=conn.execute("SELECT id,opened_at+duration_minutes*interval '1 minute' FROM convocations c WHERE id=%s AND status='open' AND ((%s AND created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) FOR UPDATE",(cid,"manager" in user["roles"],user["id"],"applicator" in user["roles"],user["id"])).fetchone()
         if not row: raise HTTPException(404,"Convocatoria abierta no disponible")
         closed_at=conn.execute("SELECT clock_timestamp()").fetchone()[0]
+        if conn.execute("SELECT 1 FROM late_admissions WHERE convocation_id=%s AND consumed_at IS NULL AND revoked_at IS NULL",(cid,)).fetchone():raise HTTPException(409,"Resuelva las autorizaciones tardías pendientes antes del cierre")
+        if conn.execute("""SELECT 1 FROM participants p JOIN convocations c ON c.id=p.convocation_id
+            WHERE c.id=%s AND c.individual_start AND p.started_at IS NOT NULL AND p.submitted_at IS NULL
+            AND p.effective_deadline>%s""",(cid,closed_at)).fetchone():raise HTTPException(409,"Hay intentos individuales con tiempo vigente")
         if conn.execute("SELECT 1 FROM participants WHERE convocation_id=%s AND resume_remaining_seconds IS NOT NULL",(cid,)).fetchone():raise HTTPException(409,"Hay participantes pendientes de reconexión autorizada")
         if conn.execute("SELECT 1 FROM participants WHERE convocation_id=%s AND paused_at IS NOT NULL AND submitted_at IS NULL",(cid,)).fetchone():raise HTTPException(409,"Resuelva las suspensiones antes del cierre")
         if conn.execute("""SELECT 1 FROM participants WHERE convocation_id=%s AND submitted_at IS NULL
@@ -330,6 +334,31 @@ def close_admission(cid:int,user=Depends(reader)):
         conn.execute("UPDATE convocations SET admission_closed_at=COALESCE(admission_closed_at,clock_timestamp()) WHERE id=%s",(cid,))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"admission_closed:{cid}:teacher:{user['id']}",))
     return {"ok":True}
+
+class LateAdmissionInput(BaseModel):
+    justification:str=Field(min_length=12,max_length=500)
+
+@router.post("/{cid}/participants/{position}/late-admission",status_code=201)
+def grant_late_admission(cid:int,position:int,body:LateAdmissionInput,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Convocatoria cerrada")
+        mode,closed=conn.execute("SELECT individual_start,admission_closed_at FROM convocations WHERE id=%s",(cid,)).fetchone()
+        if not mode or closed is None:raise HTTPException(409,"Requiere inicio individual y admisión cerrada")
+        p=conn.execute("SELECT started_at,submitted_at,absent,locked FROM participants WHERE convocation_id=%s AND position=%s FOR UPDATE",(cid,position)).fetchone()
+        if not p:raise HTTPException(404,"Participante inexistente")
+        if p[0] or p[1] or p[2] or p[3]:raise HTTPException(409,"Rectifique ausencia o bloqueo antes de autorizar; el intento no debe estar iniciado")
+        if len(body.justification.strip())<12:raise HTTPException(422,"Justificación obligatoria")
+        if conn.execute("SELECT 1 FROM late_admissions WHERE convocation_id=%s AND position=%s AND consumed_at IS NULL AND revoked_at IS NULL",(cid,position)).fetchone():raise HTTPException(409,"Ya existe autorización pendiente")
+        aid=conn.execute("INSERT INTO late_admissions(convocation_id,position,teacher_id,justification) VALUES (%s,%s,%s,%s) RETURNING id",(cid,position,user["id"],body.justification.strip())).fetchone()[0]
+    return {"id":aid,"position":position}
+
+@router.delete("/{cid}/participants/{position}/late-admission")
+def revoke_late_admission(cid:int,position:int,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Convocatoria cerrada")
+        row=conn.execute("UPDATE late_admissions SET revoked_at=clock_timestamp(),revoked_by=%s WHERE convocation_id=%s AND position=%s AND consumed_at IS NULL AND revoked_at IS NULL RETURNING id",(user["id"],cid,position)).fetchone()
+        if not row:raise HTTPException(409,"No existe autorización pendiente")
+    return {"id":row[0],"revoked":True}
 
 class AttendanceInput(BaseModel):
     absent:bool
