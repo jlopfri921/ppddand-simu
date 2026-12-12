@@ -4,6 +4,7 @@ on:
   push:
     branches: [feature/initial-architecture]
     paths:
+      - .github/candidate-validation.json
       - deploy/Dockerfile.caddy
       - deploy/Dockerfile.postgres
       - backend/Dockerfile
