@@ -1536,7 +1536,27 @@ assert curr_history[1]["content"]["curriculum"]==expected_curr
 assert call(teacher,curr_model_path)["content"]["questions"][0]["curriculum"]==expected_curr
 curr_copy=call(teacher,bankpath,"POST",{**curr_payload,"title":"Copia curricular CI","curriculum":curr_revised},201)
 assert call(teacher,bankpath+f"/{curr_copy['id']}/versions")["versions"][0]["content"]["curriculum"]==curr_revised
-assert history[1]["content"].get("curriculum") is None
+legacy_history=call(teacher,bankpath+f"/{bq['id']}/versions")["versions"]
+assert legacy_history[-1]["content"].get("curriculum") is None
+assert legacy_history[-1]["content"].get("difficulty_basis","unspecified")=="unspecified"
+# Difficulty provenance is independent from the technical level.
+for invalid in ({"difficulty_basis":"documented","difficulty_reference":" "},{"difficulty_basis":"official_verified"},{"difficulty_reference":"x"*1001}):
+    call(teacher,bankpath,"POST",{**curr_payload,**invalid},422)
+difficulty_item=call(teacher,bankpath,"POST",{**curr_payload,"title":"Dificultad documentada CI","difficulty":"advanced","difficulty_basis":"documented","difficulty_reference":" Guía sintética CI, p. 2 "},201)
+difficulty_history=call(teacher,bankpath+f"/{difficulty_item['id']}/versions")["versions"]
+assert difficulty_history[0]["content"]["difficulty"]=="advanced"
+assert difficulty_history[0]["content"]["difficulty_basis"]=="documented"
+assert difficulty_history[0]["content"]["difficulty_reference"]=="Guía sintética CI, p. 2"
+difficulty_model=call(teacher,composite_path,"POST",{"subject_id":subject,"code":"CI-DIFFICULTY","title":"Dificultad CI","units":[{"title":"Unidad","question_version_ids":[difficulty_item["version_id"]]}]},201)
+difficulty_model_path=f"/api/teacher/exam-models/versions/{difficulty_model['version_id']}"
+call(teacher,bankpath+f"/{difficulty_item['id']}/versions","POST",{**curr_payload,"difficulty":"basic","difficulty_basis":"teacher_estimate","expected_version":1},201)
+difficulty_history=call(teacher,bankpath+f"/{difficulty_item['id']}/versions")["versions"]
+assert difficulty_history[0]["content"]["difficulty_basis"]=="teacher_estimate"
+assert difficulty_history[0]["content"]["difficulty"]=="basic"
+old_difficulty=call(teacher,difficulty_model_path)["content"]["questions"][0]
+assert old_difficulty["difficulty"]=="advanced" and old_difficulty["difficulty_basis"]=="documented"
+assert old_difficulty["difficulty_reference"]=="Guía sintética CI, p. 2"
+print("Difficulty provenance and historical isolation passed",flush=True)
 print("Optional curriculum metadata, invalid mappings and immutable snapshots passed",flush=True)
 
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
