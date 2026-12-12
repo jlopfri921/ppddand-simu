@@ -7,7 +7,7 @@ type Group={id:number;year_id:number;name:string;capacity:number;capacity_reason
 type Config={institution:Institution;years:Year[];subjects:Subject[];groups:Group[]};
 async function api(path:string,method="GET",body?:unknown){
  const r=await fetch("/api/admin"+path,{method,headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
- if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(typeof d.detail==="string"?d.detail:"Operación no disponible ("+r.status+")")}
+ if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(typeof d?.detail==="string"?d.detail:"Operación no disponible ("+r.status+")")}
  return r.json();
 }
 export default function Admin(){
