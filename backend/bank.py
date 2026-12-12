@@ -31,6 +31,9 @@ class TableCell(BaseModel):
         if self.answers and (self.text or any(not v.strip() or len(v)>200 for v in self.answers)):raise ValueError("Alternativas de celda no válidas")
         if self.numeric_value is None and self.tolerance!=0:raise ValueError("Tolerancia sin valor numérico")
         return self
+class SelectionScoreRule(BaseModel):
+    indices:list[int]=Field(min_length=1,max_length=8)
+    points:Decimal=Field(ge=0,le=100,decimal_places=2)
 class Question(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     prompt:str=Field(min_length=1,max_length=4000)
@@ -49,6 +52,7 @@ class Question(BaseModel):
     left_items:list[str]=Field(default_factory=list,max_length=8)
     correct_indices:list[int]=Field(default_factory=list,max_length=8)
     scoring:Literal["exact","partial"]="exact"
+    selection_score_rules:list[SelectionScoreRule]|None=Field(default=None,min_length=1,max_length=255)
     correct_index:int|None=Field(default=None,ge=0)
     points:Decimal=Field(default=Decimal("1"),gt=0,le=100,decimal_places=2)
     rubric_version_id:int|None=Field(default=None,gt=0)
@@ -62,6 +66,7 @@ class Question(BaseModel):
     def check_shape(self):
         if not self.title.strip() or not self.prompt.strip():raise ValueError("Título y enunciado obligatorios")
         if any(not t.strip() or len(t)>60 for t in self.tags):raise ValueError("Etiquetas no válidas")
+        if self.type!="multiple_choice" and self.selection_score_rules is not None:raise ValueError("Reglas explícitas solo para selección múltiple")
         if self.type!="table_fill" and (self.table_headers or self.table_rows):raise ValueError("Tabla incompatible")
         if self.type!="hotspot" and (self.image_id is not None or self.zones):raise ValueError("Zonas incompatibles")
         if self.type!="numeric" and (self.numeric_value is not None or self.numeric_tolerance!=0):raise ValueError("Configuración numérica incompatible")
@@ -92,6 +97,18 @@ class Question(BaseModel):
             if not 2<=n<=8 or len(self.options)!=n or any(not x.strip() or len(x)>1000 for x in self.left_items+self.options) or len({x.strip().casefold() for x in self.left_items})!=n or len({x.strip().casefold() for x in self.options})!=n or sorted(self.correct_indices)!=list(range(n)) or self.correct_index is not None or self.rubric_version_id is not None:raise ValueError("Emparejamiento requiere correspondencia uno a uno")
         elif self.type=="multiple_choice":
             if not 3<=len(self.options)<=8 or any(not o.strip() or len(o)>1000 for o in self.options) or len({o.strip().casefold() for o in self.options})!=len(self.options) or not 2<=len(self.correct_indices)<len(self.options) or len(set(self.correct_indices))!=len(self.correct_indices) or any(i<0 or i>=len(self.options) for i in self.correct_indices) or self.correct_index is not None or self.rubric_version_id is not None:raise ValueError("Opciones múltiples y soluciones no válidas")
+            if self.selection_score_rules is not None:
+                if self.scoring!="exact":raise ValueError("Las reglas explícitas no se combinan con puntuación proporcional")
+                combinations=set()
+                full=tuple(sorted(self.correct_indices))
+                for rule in self.selection_score_rules:
+                    key=tuple(sorted(rule.indices))
+                    if len(set(key))!=len(key) or any(i<0 or i>=len(self.options) for i in key) or key in combinations:
+                        raise ValueError("Combinación de puntuación inválida o duplicada")
+                    if rule.points>self.points or (rule.points==self.points)!=(key==full):
+                        raise ValueError("Puntuación incompatible con la solución completa")
+                    combinations.add(key)
+                if full not in combinations:raise ValueError("Falta la puntuación de la solución completa")
         elif self.type=="true_false":
             if self.options not in ([],["Verdadero","Falso"]) or self.correct_index not in (0,1) or self.rubric_version_id is not None:raise ValueError("Afirmación de verdadero o falso no válida")
             self.options=["Verdadero","Falso"]
