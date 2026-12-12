@@ -15,6 +15,10 @@ try {
  questions[1].content.curriculum={profile:"Perfil B",specific_competencies:["CE1"]};
  questions[1].content.difficulty="intermediate";
  let saved, savedRubric, savedQuestion;
+ const profileFixture={schema_version:1,key:"ci-browser-profile",title:"Perfil sintético navegador",reference_kind:"synthetic_training",academic_year:null,references:[],presentation:{template:"modern",layout:"columns",density:"comfortable",palette:"neutral",show_timer:true,show_progress:true},structure:{modes:["training"],durations:[30,45],default_duration:45,listening_modes:["individual"],warning_minutes:[5,1]}};
+ let profileEntries=[{id:701,owner_id:1,version_id:702,revision:1,key:profileFixture.key,status:"approved",content:profileFixture}];
+ let profileImported=null;
+
  const templateFixture={id:501,created_by:1,title:"Convocatoria visual CI",group_name:"2 ESO A",subject_name:"Francés",part:"Parte 1",purpose:"technical",scheduled_at:"2026-01-01T10:00:00Z",duration_minutes:60,status:"draft",exam_version_id:null,campaign_id:null,visual_template:"modern"};
  let templateWrites=0;
 
@@ -32,6 +36,10 @@ try {
   else if(path==="/api/teacher/convocations")data={convocations:[templateFixture]};
   else if(path==="/api/teacher/convocations/501/visual-template"&&method==="PUT"){templateFixture.visual_template=route.request().postDataJSON().visual_template;templateWrites++;data={ok:true,visual_template:templateFixture.visual_template};}
   else if(path==="/api/teacher/convocations/501/open"&&method==="POST"){templateFixture.status="open";data={ok:true};}
+  else if(path==="/api/teacher/profile-management/approved")data={profiles:profileEntries.filter(p=>p.status==="approved")};
+  else if(path==="/api/teacher/profile-management"){if(method==="POST"){profileImported=route.request().postDataJSON();profileEntries.push({id:703,owner_id:1,version_id:704,revision:1,key:profileImported.key,status:"draft",content:profileImported});data={id:703,version_id:704,revision:1,status:"draft"};}else data={profiles:profileEntries,user_id:1};}
+  else if(path==="/api/teacher/profile-management/versions/704/status"){const body=route.request().postDataJSON();assert.equal(body.expected_status,"draft");assert.equal(body.status,"in_review");assert.equal(body.note,"Revisión sintética");profileEntries[1].status=body.status;data={version_id:704,status:body.status};}
+  else if(path==="/api/teacher/profile-management/versions/704/events")data={events:[{id:1,status:"draft",actor_id:1,note:"Nueva revisión",created_at:"2026-01-01T10:00:00Z"},{id:2,status:"in_review",actor_id:1,note:"Revisión sintética",created_at:"2026-01-01T10:01:00Z"}]};
   else if(path==="/api/teacher/convocations/catalog")data={subjects:[subject],groups:[],years:[]};
   else if(path==="/api/teacher/rubrics"){if(method==="POST"){savedRubric=route.request().postDataJSON();data={id:88,version_id:89,version:1};}else data={rubrics:[rubric],user_id:1};}
   else if(path==="/api/teacher/rubrics/5/versions"){rubricReads++;data={versions:[{id:10,version:2,content:rubric.content},oldRubric]};}
@@ -72,6 +80,33 @@ try {
  assert.equal(templateWrites,1);
  await page.getByText(/Abierta.*Plantilla: Clásica/).waitFor();
  console.log("Manager template picker save, reload and open lock passed (mock API)");
+ await page.getByRole("button",{name:"Perfiles de evaluación",exact:true}).click();
+ await page.getByRole("heading",{name:"Perfiles de evaluación",exact:true}).waitFor();
+ const originalProfile=page.locator("article").filter({has:page.getByRole("heading",{name:profileFixture.title,exact:true})});
+ const profileDownload=page.waitForEvent("download");
+ await originalProfile.getByRole("button",{name:"Exportar JSON",exact:true}).click();
+ const profileFile=await profileDownload;
+ assert.equal(profileFile.suggestedFilename(),"perfil-ci-browser-profile-r1.json");
+ assert.deepEqual(JSON.parse(await readFile(await profileFile.path(),"utf8")),profileFixture);
+ const importedProfile={...profileFixture,key:"ci-import-profile",title:"Perfil importado CI"};
+ const fileInput=page.getByLabel("Importar perfil JSON");
+ await fileInput.setInputFiles({name:"invalid.json",mimeType:"application/json",buffer:Buffer.from("[]")});
+ await page.getByText("Se requiere un objeto JSON de perfil",{exact:true}).waitFor();
+ assert.equal(profileImported,null);
+ page.once("dialog",dialog=>dialog.accept());
+ await fileInput.setInputFiles({name:"profile.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(importedProfile))});
+ await page.getByText("Perfil importado como borrador",{exact:true}).waitFor();
+ assert.deepEqual(profileImported,importedProfile);
+ const importedCard=page.locator("article").filter({has:page.getByRole("heading",{name:importedProfile.title,exact:true})});
+ const send=importedCard.getByRole("button",{name:"Enviar a revisión",exact:true});
+ assert.equal(await send.isDisabled(),true);
+ await importedCard.getByLabel("Justificación").fill("Revisión sintética");
+ await send.click();
+ await page.getByText("Estado actualizado",{exact:true}).waitFor();
+ assert.equal(await importedCard.getByRole("button",{name:"Aprobar",exact:true}).count(),0);
+ await importedCard.getByRole("button",{name:"Historial de decisiones",exact:true}).click();
+ await importedCard.getByText(/in_review · Gestor 1/).waitFor();
+ console.log("Profile JSON export/import and review controls passed (mock API)");
  await page.getByRole("button",{name:"Constructor de exámenes"}).click();
  await page.getByRole("heading",{name:"Constructor de exámenes",exact:true}).waitFor();
  await page.getByRole("combobox",{name:/^Materia/}).selectOption("1");
