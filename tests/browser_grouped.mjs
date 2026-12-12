@@ -13,7 +13,7 @@ try {
  questions[0].content.difficulty_basis="documented";
  questions[1].content.curriculum={profile:"Perfil B",specific_competencies:["CE1"]};
  questions[1].content.difficulty="intermediate";
- let saved;
+ let saved, savedRubric, savedQuestion;
  const oldRubric={id:9,version:1,content:{title:"Rúbrica histórica",criteria:[{levels:[{points:"0"},{points:"6"}]}]}};
  const oldQuestions=[101,102].map((version_id,i)=>({id:i+1,version_id,subject_id:1,version:1,review_status:"validated",content:{title:"Pregunta histórica "+(i+1),prompt:"Texto histórico",type:"open_text",points:"5",stimulus:""}}));
  let historicalReads=0,rubricReads=0;
@@ -26,7 +26,7 @@ try {
   else if(path==="/api/teacher/me")data={id:1,idea_id:"ci_browser",roles:["manager"]};
   else if(path==="/api/teacher/spaces/manager")data={message:"Gestor"};
   else if(path==="/api/teacher/convocations/catalog")data={subjects:[subject],groups:[],years:[]};
-  else if(path==="/api/teacher/rubrics")data={rubrics:[rubric]};
+  else if(path==="/api/teacher/rubrics"){if(method==="POST"){savedRubric=route.request().postDataJSON();data={id:88,version_id:89,version:1};}else data={rubrics:[rubric],user_id:1};}
   else if(path==="/api/teacher/rubrics/5/versions"){rubricReads++;data={versions:[{id:10,version:2,content:rubric.content},oldRubric]};}
   else if(path==="/api/teacher/exam-drafts")data={drafts:[{id:77,subject_id:1,title:"Borrador histórico",revision:1,updated_at:"2026-01-01T00:00:00Z"}]};
   else if(path==="/api/teacher/exam-drafts/77"){
@@ -34,7 +34,7 @@ try {
    else data={id:77,subject_id:1,revision:1,payload:{subject_id:1,code:"CI-HISTORIC",title:"Modelo histórico",instructions:"",result_scale:100,units:[{title:"Unidad histórica",stimulus_version_id:null,question_version_ids:[101,102],grouped_rubrics:[{title:"Bloque histórico",rubric_version_id:9,question_version_ids:[101,102]}],weight:null,points_override:{}}],evaluation:{mode:"faithful",duration_minutes:60,warning_minutes:[10,5,1]}}};
   }
   else if(path==="/api/teacher/bank/questions/versions/101/detail"||path==="/api/teacher/bank/questions/versions/102/detail"){historicalReads++;data=oldQuestions.find(q=>q.version_id===Number(path.split("/").at(-2)));}
-  else if(path==="/api/teacher/bank/questions")data={questions};
+  else if(path==="/api/teacher/bank/questions"){if(method==="POST"){savedQuestion=route.request().postDataJSON();data={id:90,version_id:91,version:1};}else data={questions:questions.map(q=>({...q,subject_id:1,content:{...q.content,tags:[]}})),user_id:1};}
   else if(path==="/api/teacher/bank/stimuli")data={stimuli:[]};
   else if(path==="/api/teacher/bank/media")data={media:[]};
   else if(path==="/api/teacher/exam-models/composite"&&method==="POST"){saved=route.request().postDataJSON();data={version_id:99,question_count:2};}
@@ -127,6 +127,36 @@ try {
  assert.equal(saved.evaluation.duration_minutes,60);
  assert.deepEqual(failures,[]);
  console.log("Historical question and rubric browser test passed (mock API)");
+ await page.getByRole("button",{name:"Biblioteca de rúbricas",exact:true}).click();
+ await page.getByRole("heading",{name:"Biblioteca de rúbricas",exact:true}).waitFor();
+ await page.getByLabel("Materia",{exact:true}).selectOption("1");
+ await page.getByLabel("Título",{exact:true}).fill("Rúbrica codificada CI");
+ const rubricCodes=page.getByLabel("Código cualitativo (opcional)",{exact:true});
+ await rubricCodes.nth(0).fill("N0");
+ await rubricCodes.nth(1).fill("N1");
+ await page.getByRole("button",{name:"Guardar nueva versión",exact:true}).click();
+ await page.getByText("Versión guardada",{exact:true}).waitFor();
+ assert.deepEqual(savedRubric.criteria[0].levels.map(l=>l.response_code),["N0","N1"]);
+ await page.getByRole("button",{name:"Banco de preguntas",exact:true}).click();
+ await page.getByRole("button",{name:"Nueva pregunta",exact:true}).click();
+ const identification=page.getByRole("group",{name:"Identificación",exact:true});
+ await identification.getByLabel("Materia",{exact:true}).selectOption("1");
+ await identification.getByLabel("Título",{exact:true}).fill("Pregunta codificada CI");
+ await identification.getByLabel("Tipo",{exact:true}).selectOption("open_text");
+ await page.getByLabel("Enunciado",{exact:true}).fill("Respuesta sintética");
+ await page.getByLabel("Rúbrica",{exact:false}).selectOption("10");
+ const coding=page.getByRole("group",{name:"Codificación cualitativa por ítem (opcional)",exact:true});
+ await coding.getByRole("checkbox",{name:"Configurar códigos de respuesta"}).check();
+ await coding.getByLabel("Correcta",{exact:true}).fill("2");
+ await coding.getByLabel("Incorrecta",{exact:true}).fill("0");
+ await coding.getByLabel("En blanco",{exact:true}).fill("9");
+ await coding.getByLabel("Parcial (opcional)",{exact:true}).fill("1");
+ await coding.getByLabel("Referencia de codificación",{exact:true}).fill("Guía sintética CI");
+ await page.getByRole("button",{name:"Guardar borrador",exact:true}).click();
+ await page.getByText("Pregunta guardada como nueva versión en borrador",{exact:true}).waitFor();
+ assert.deepEqual(savedQuestion.response_coding,{correct:"2",incorrect:"0",omitted:"9",partial:"1",reference:"Guía sintética CI"});
+ assert.deepEqual(failures,[]);
+ console.log("Question and rubric coding editor payloads passed (mock API)");
  // A separate browser context models an assigned corrector, not a manager.
  const correction=await browser.newPage({viewport:{width:390,height:844}});
  correction.on("pageerror",e=>failures.push(e.message));
