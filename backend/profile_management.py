@@ -97,3 +97,12 @@ def transition(vid:int,body:StatusInput,user=Depends(manager)):
         conn.execute("INSERT INTO evaluation_profile_events(version_id,status,actor_id,note) VALUES (%s,%s,%s,%s)",(vid,body.status,actor,body.note))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"evaluation_profile_status:{vid}:{body.status}:teacher:{actor}",))
     return {"version_id":vid,"status":body.status}
+
+@router.get("/approved")
+def approved_profiles(response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return {"profiles":conn.execute("""SELECT p.key,v.id AS version_id,v.revision,v.content
+          FROM evaluation_profile_versions v JOIN evaluation_profiles p ON p.id=v.profile_id
+          JOIN LATERAL (SELECT status FROM evaluation_profile_events WHERE version_id=v.id ORDER BY id DESC LIMIT 1) e ON true
+          WHERE e.status='approved' ORDER BY p.key,v.revision DESC""").fetchall()}
