@@ -257,6 +257,16 @@ call(applicator,timing_path+"/close","POST",{})
 assert call(applicator,timing_path+"/supervision")["status"]=="closed"
 call(teacher,template_path,"PUT",{"visual_template":"modern"},404)
 assert next(x for x in call(teacher,"/api/teacher/convocations")["convocations"] if x["id"]==cid)["visual_template"]=="classic"
+# A second draft using the identical exam version must have independent presentation.
+other_template_id=call(teacher,"/api/teacher/convocations","POST",{**payload,"title":"Aislamiento visual CI"},201)["id"]
+other_template_path=f"/api/teacher/convocations/{other_template_id}"
+call(teacher,other_template_path+"/exam-version","PUT",{"exam_version_id":model["version_id"]})
+call(teacher,other_template_path+"/visual-template","PUT",{"visual_template":"modern"})
+by_id={x["id"]:x for x in call(teacher,"/api/teacher/convocations")["convocations"]}
+assert by_id[cid]["visual_template"]=="classic" and by_id[other_template_id]["visual_template"]=="modern"
+assert by_id[cid]["exam_version_id"]==by_id[other_template_id]["exam_version_id"]==model["version_id"]
+call(teacher,other_template_path+"/cancel","POST",{})
+
 corrector=client()
 cor_pw=secrets.token_urlsafe(24)
 cor=call(admin,"/api/admin/teachers","POST",{"idea_id":"ci_corrector","email":"cor@example.invalid","roles":["corrector"]},201)
