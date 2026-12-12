@@ -83,6 +83,18 @@ def cancel(convocation_id:int,user=Depends(manager)):
     return {"ok":True}
 
 
+class VisualTemplateInput(BaseModel):
+    visual_template:Literal["classic","modern"]
+
+@router.put("/{cid}/visual-template")
+def set_visual_template(cid:int,body:VisualTemplateInput,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        owned_draft(conn,cid,user)
+        conn.execute("UPDATE convocations SET visual_template=%s WHERE id=%s",(body.visual_template,cid))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_visual_template:{cid}:{body.visual_template}:teacher:{user['id']}",))
+    return {"ok":True,"visual_template":body.visual_template}
+
+
 class Assignment(BaseModel):
     teacher_ids:list[int]=Field(max_length=20)
 class Generate(BaseModel):
