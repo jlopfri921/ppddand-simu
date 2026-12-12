@@ -346,7 +346,7 @@ def resume_one(conn,cid,position,body,user,now):
         WHERE id=%s AND convocation_id=%s AND position=%s AND resumed_at IS NULL FOR UPDATE""",(body.interruption_id,cid,position)).fetchone()
     if not i:raise HTTPException(409,"Interrupción inexistente o resuelta")
     evidence=max([v for v in (i[0],i[1]) if v is not None],default=i[3])
-    max_compensation=max(0,int((i[3]-evidence).total_seconds()))
+    max_compensation=0 if i[2]<=i[3] else max(0,int((i[3]-evidence).total_seconds()))
     if body.compensation_seconds>max_compensation:raise HTTPException(422,"Compensación superior al intervalo sin actividad registrada")
     due=now+timedelta(seconds=p[1]+body.compensation_seconds)
     conn.execute("""UPDATE participants SET paused_at=NULL,paused_remaining_seconds=NULL,effective_deadline=%s
@@ -354,6 +354,36 @@ def resume_one(conn,cid,position,body,user,now):
     conn.execute("""UPDATE attempt_interruptions SET resumed_by=%s,resumed_at=%s,compensated_seconds=%s,new_deadline=%s WHERE id=%s""",
         (user["id"],now,body.compensation_seconds,due,body.interruption_id))
     return {"ok":True,"expires_at":due,"remaining_seconds":p[1]+body.compensation_seconds}
+
+class RecoverExpired(PauseAttempt):
+    justification:str=Field(min_length=12,max_length=500)
+    recovery_seconds:int=Field(gt=0,le=14400)
+
+@router.post("/{cid}/participants/{position}/recover-expired")
+def recover_expired(cid:int,position:int,body:RecoverExpired,user=Depends(reader)):
+    """Recover only a timed-out attempt while its convocation remains open."""
+    with psycopg.connect() as conn:
+        if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"La convocatoria debe permanecer abierta")
+        p=conn.execute("""SELECT started_at,submitted_at,finish_reason,effective_deadline,last_seen,paused_at
+            FROM participants WHERE convocation_id=%s AND position=%s FOR UPDATE""",(cid,position)).fetchone()
+        if not p:raise HTTPException(404,"Participante inexistente")
+        now=conn.execute("SELECT clock_timestamp()").fetchone()[0]
+        if not p[0] or not p[3] or p[3]>now or p[5] or (p[1] and p[2]!="timeout"):
+            raise HTTPException(409,"Solo se recuperan intentos agotados, nunca entregas voluntarias")
+        last_answer=conn.execute("SELECT max(updated_at) FROM student_answers WHERE convocation_id=%s AND position=%s",(cid,position)).fetchone()[0]
+        evidence=max([v for v in (p[4],last_answer,p[0]) if v is not None])
+        maximum=max(0,int((p[3]-evidence).total_seconds()))
+        if body.recovery_seconds>maximum:raise HTTPException(422,"La recuperación supera el tiempo restante en la última actividad registrada")
+        if len(body.justification.strip())<12:raise HTTPException(422,"Justificación obligatoria")
+        iid=conn.execute("""INSERT INTO attempt_interruptions
+            (convocation_id,position,paused_by,reason,last_seen_at,last_answer_at,previous_deadline,paused_at,remaining_seconds)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (cid,position,user["id"],body.reason,p[4],last_answer,p[3],now,body.recovery_seconds)).fetchone()[0]
+        conn.execute("""UPDATE participants SET submitted_at=NULL,finish_reason=NULL,paused_at=%s,
+            paused_remaining_seconds=%s WHERE convocation_id=%s AND position=%s""",(now,body.recovery_seconds,cid,position))
+        conn.execute("DELETE FROM student_sessions WHERE convocation_id=%s AND position=%s",(cid,position))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"expired_recovered:{cid}:{position}:teacher:{user['id']}:interruption:{iid}:seconds:{body.recovery_seconds}:justification:{body.justification.strip()}",))
+    return {"interruption_id":iid,"remaining_seconds":body.recovery_seconds,"maximum_seconds":maximum,"status":"paused"}
 
 class BatchPause(PauseAttempt):
     positions:list[int]=Field(min_length=1,max_length=1000)
