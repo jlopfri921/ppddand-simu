@@ -272,6 +272,69 @@ def aggregate_snapshot(snapshot):
         "corrected":snapshot["corrected"],"weighted":snapshot["weighted"],
         "result_scale":snapshot["result_scale"],"reference_kind":"simulator"}
 
+from typing import Literal
+from pydantic import model_validator
+
+class StatisticalReference(BaseModel):
+    model_config={"extra":"forbid","str_strip_whitespace":True}
+    schema_version:Literal[1]
+    reference_key:str=Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+    subject_id:int=Field(gt=0)
+    scope:Literal["centre","zone","similar_isec","andalusia"]
+    source_kind:Literal["official","institutional","synthetic"]
+    title:str=Field(min_length=1,max_length=200)
+    source:str=Field(min_length=1,max_length=1000)
+    academic_year:str=Field(pattern=r"^20[0-9]{2}-20[0-9]{2}$")
+    population:str=Field(min_length=1,max_length=500)
+    methodology:str=Field(min_length=1,max_length=2000)
+    isec_context:str|None=Field(default=None,min_length=1,max_length=500)
+    scale_label:str=Field(min_length=1,max_length=100)
+    scale_min:Decimal
+    scale_max:Decimal
+    mean:Decimal
+    sample_size:int|None=Field(default=None,ge=5)
+    @model_validator(mode="after")
+    def validate_reference(self):
+        if int(self.academic_year[5:])!=int(self.academic_year[:4])+1:
+            raise ValueError("Curso académico no consecutivo")
+        if not all(x.is_finite() and abs(x)<=1000000 for x in (self.scale_min,self.scale_max,self.mean)) or not self.scale_min<self.scale_max or not self.scale_min<=self.mean<=self.scale_max:
+            raise ValueError("Escala o media no válida")
+        if self.scope=="similar_isec" and not self.isec_context:
+            raise ValueError("Documente el contexto ISEC de referencia")
+        return self
+
+class ReferenceRevision(BaseModel):
+    model_config={"extra":"forbid"}
+    expected_revision:int=Field(ge=0)
+    reference:StatisticalReference
+
+@router.get("/analysis/references")
+def list_statistical_references(response:Response,subject_id:int|None=None,user=Depends(analyst)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        rows=conn.execute("""SELECT DISTINCT ON (reference_key) id,reference_key,revision,subject_id,content,created_at
+            FROM analysis_references WHERE (%s::integer IS NULL OR subject_id=%s)
+            ORDER BY reference_key,revision DESC LIMIT 200""",(subject_id,subject_id)).fetchall()
+    return {"references":rows,"limit":200,"comparison_enabled":False}
+
+@router.post("/analysis/references",status_code=201)
+def create_statistical_reference(body:ReferenceRevision,user=Depends(require_roles("leadership"))):
+    ref=body.reference
+    with psycopg.connect() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",("analysis_reference:"+ref.reference_key,))
+        if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(ref.subject_id,)).fetchone():
+            raise HTTPException(422,"Materia no disponible")
+        previous=conn.execute("SELECT revision,subject_id FROM analysis_references WHERE reference_key=%s ORDER BY revision DESC LIMIT 1",(ref.reference_key,)).fetchone()
+        current=previous[0] if previous else 0
+        if current!=body.expected_revision:raise HTTPException(409,"Revisión de referencia desactualizada")
+        if previous and previous[1]!=ref.subject_id:raise HTTPException(422,"La materia del referente no puede cambiar")
+        content=ref.model_dump(mode="json")
+        content["verification"]="declared_unverified"
+        rid=conn.execute("""INSERT INTO analysis_references(reference_key,revision,subject_id,created_by,content)
+            VALUES (%s,%s,%s,%s,%s) RETURNING id""",(ref.reference_key,current+1,ref.subject_id,user["id"],Jsonb(content))).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"analysis_reference_created:{rid}:teacher:{user['id']}",))
+    return {"id":rid,"revision":current+1,"verification":"declared_unverified","comparison_enabled":False}
+
 @router.get("/analysis/convocations")
 def analysis_catalog(response:Response,user=Depends(analyst)):
     response.headers["Cache-Control"]="no-store"
