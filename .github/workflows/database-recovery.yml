@@ -14,6 +14,10 @@ on:
       - deploy/Dockerfile.caddy
       - deploy/Caddyfile
       - frontend/Dockerfile
+      - frontend/.dockerignore
+      - 'frontend/scripts/**'
+      - frontend/package.json
+      - frontend/tsconfig.json
 permissions:
   contents: read
 jobs:
