@@ -54,8 +54,10 @@ jobs:
           assert mount["read_only"]
           rel=services("released")
           mount=next(v for v in rel["backend"]["volumes"] if v["target"]=="/srv/released-private")
-          assert mount["type"]=="bind" and mount["read_only"] and mount["bind"]["create_host_path"] is False
+          assert mount["type"]=="bind" and mount["read_only"] and mount.get("bind",{}).get("create_host_path",False) is False
           assert rel["backend"]["environment"]["RELEASED_PRIVATE_ROOT"]==mount["target"]
+          # Compose may omit false-valued properties in normalized JSON.
+          assert "create_host_path: false" in pathlib.Path("compose.released.yml").read_text().splitlines()[-1].strip()
           print("Secret requirement, optional AI defaults, HTTPS configuration and private resource mount verified.")
           PY
       - uses: actions/upload-artifact@v4
