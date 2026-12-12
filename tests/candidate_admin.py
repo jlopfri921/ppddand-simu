@@ -280,6 +280,22 @@ call(corrector,wpath+"/correction/2/"+wqid,expected=404)
 call(corrector,detail_path,"PUT",{"levels":[2,1],"expected_revision":1})
 assert call(corrector,wpath+"/correction")["participants"][0]["score"]==5
 print("Candidate manual correction passed")
+# Exercise actual HTTPS permissions and disabled-by-default correction AI.
+ai_path=detail_path+"/ai-proposals"
+assert call(corrector,ai_path+"/configuration")=={"enabled":False,"models":[],"draft_only":True}
+assert call(corrector,ai_path)["proposals"]==[]
+for actor,status in ((anon,401),(manager,403),(applicator,403)):
+    call(actor,ai_path+"/configuration",expected=status)
+    call(actor,ai_path,expected=status)
+body={"model":"ci-fake","reviewed_answer":"Texto sintetico revisado","privacy_reviewed":True,"expected_revision":2}
+call(corrector,ai_path,"POST",{**body,"privacy_reviewed":False},422)
+call(corrector,ai_path,"POST",{**body,"expected_revision":1},409)
+call(corrector,ai_path,"POST",body,503)
+assert call(corrector,ai_path)["proposals"]==[]
+assert call(corrector,detail_path)["revision"]==2
+assert call(corrector,wpath+"/correction")["participants"][0]["score"]==5
+print("Candidate AI correction authorization passed")
+
 
 
 
