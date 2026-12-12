@@ -746,4 +746,54 @@ for workers in (10,30,60):
     concurrent_reads(workers,"/api/catalog/subjects",valid_catalog)
 assert call(reporter,dp)["revision"]==3
 print("Candidate concurrent read performance passed",flush=True)
+# Exercise two complete classrooms in concurrent waves using actual credentials.
+classrooms=[]
+for name in ("A","B"):
+    group=call(admin,"/api/admin/institution/groups","POST",{"year_id":year,"name":"2 ESO carga "+name,"capacity":30},201)
+    classroom_id=call(manager,"/api/teacher/convocations","POST",{**payload,"group_id":group["id"],"title":"Aula concurrente "+name},201)["id"]
+    classroom_path=f"/api/teacher/convocations/{classroom_id}"
+    call(manager,classroom_path+"/exam-version","PUT",{"exam_version_id":cm["version_id"]})
+    call(manager,classroom_path+"/applicators","PUT",{"teacher_ids":[applicator_id]})
+    call(manager,classroom_path+"/correctors","PUT",{"teacher_ids":[cor["id"]]})
+    req=urllib.request.Request(base+classroom_path+"/credentials",data=b'{"count":30}',method="POST",headers={"Content-Type":"application/json"})
+    with manager.open(req,timeout=30) as result:
+        codes=re.findall(r"Clave: ([A-Za-z0-9_-]+)","\n".join(p.extract_text() for p in PdfReader(BytesIO(result.read())).pages))
+    assert len(codes)==30
+    call(applicator,classroom_path+"/open","POST",{})
+    classrooms.append((classroom_id,classroom_path,codes))
+# Limit password hashing bursts to one classroom at a time; all 60 sessions
+# coexist before the simultaneous read/write/submit waves.
+pupils=[]
+def wave(items,action,workers):
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(action,items))
+for classroom_id,classroom_path,codes in classrooms:
+    def login_pupil(pos):
+        actor=client()
+        call(actor,"/api/student/login","POST",{"convocation":f"SIM-{classroom_id}","username":f"SIM{classroom_id}-{pos:02d}","password":codes[pos-1]})
+        return actor,classroom_id,pos
+    pupils.extend(wave(range(1,31),login_pupil,10))
+def complete_pupil(item):
+    actor,cid_load,pos=item
+    started=perf_counter()
+    exam=call(actor,"/api/student/exam")
+    qid=exam["questions"][0]["id"]
+    assert not exam["answers"]
+    call(actor,"/api/student/answers/"+qid,"PUT",{"choice":0 if pos<=15 else 1})
+    persisted=call(actor,"/api/student/exam")
+    assert persisted["answers"][qid]["choice"]==(0 if pos<=15 else 1)
+    call(actor,"/api/student/submit","POST",{})
+    return perf_counter()-started
+elapsed=sorted(wave(pupils,complete_pupil,30))
+assert len(elapsed)==60
+for classroom_id,classroom_path,_ in classrooms:
+    call(applicator,classroom_path+"/close","POST",{})
+    call(corrector,classroom_path+"/correction/run","POST",{})
+    stats=call(analyst,f"/api/teacher/analysis/convocations/{classroom_id}")
+    assert not stats["suppressed"]
+    assert all(stats[k]==30 for k in ("registered","submitted","evaluation_complete","global_score_eligible"))
+    assert stats["mean_percent"]==50
+print("Candidate classroom metrics:",json.dumps({"students":60,"groups":2,"parallel_workers":30,"workflow_p95_ms":round(elapsed[ceil(.95*len(elapsed))-1]*1000,1),"workflow_max_ms":round(max(elapsed)*1000,1),"errors":0}),flush=True)
+print("Candidate complete concurrent classrooms passed",flush=True)
+
 print("Candidate administrator bootstrap, recovery enrollment and teacher management passed")
