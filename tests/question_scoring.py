@@ -122,3 +122,30 @@ for changes in [
     else:raise AssertionError(changes)
 assert Question.model_validate({**short,"short_text_policy":None,"rubric_version_id":1}).rubric_version_id==1
 print("Short-answer scoring, normalization, policy validation and roundtrip passed")
+
+
+# Statistical aggregation: equal participant weighting, explicit denominators and suppression.
+from correction import aggregate_snapshot
+def participant(score=3,maximum=4,submitted=True,complete=True,blocked=False,weighted=None):
+    return {"submitted":submitted,"evaluation_complete":complete,"global_score_blocked":blocked,
+            "score":score,"max_score":maximum,"weighted_score":weighted,"position":999}
+def aggregate(rows,weighted=False):
+    return aggregate_snapshot({"participants":rows,"weighted":weighted,"corrected":True,"result_scale":100})
+a=aggregate([participant() for _ in range(5)])
+assert a["mean_percent"]==75 and a["registered"]==a["global_score_eligible"]==5
+assert a["reference_kind"]=="simulator" and "participants" not in a and "position" not in a
+assert aggregate([participant(1,2)]*5+[participant(9,10)]*5)["mean_percent"]==70
+assert aggregate([participant(weighted=25)]*5+[participant(weighted=75)]*5,True)["mean_percent"]==50
+for rows in ([],[participant()]*4,[participant()]*5+[participant(submitted=False,complete=False)],
+             [participant()]*5+[participant(complete=False)],
+             [participant()]*5+[participant(blocked=True)]):
+    a=aggregate(rows)
+    assert a["suppressed"] and all(a[k] is None for k in ("registered","submitted","evaluation_complete","global_score_eligible","mean_percent"))
+a=aggregate([participant()]*5+[participant(submitted=False,complete=False)]*5+[participant(complete=False)]*5+[participant(blocked=True)]*5)
+assert not a["suppressed"] and (a["registered"],a["submitted"],a["evaluation_complete"],a["global_score_eligible"])==(20,15,10,5)
+assert a["mean_percent"]==75
+a=aggregate([participant(blocked=True)]*5)
+assert not a["suppressed"] and a["global_score_eligible"]==0 and a["mean_percent"] is None
+a=aggregate([participant(0,4)]*5)
+assert a["mean_percent"]==0
+print("Statistical aggregation and complementary suppression passed",flush=True)
