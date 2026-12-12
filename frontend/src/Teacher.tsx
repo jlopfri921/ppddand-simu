@@ -17,7 +17,8 @@ import {ApplicatorDashboard} from "./Preparation";
 type User={id:number;idea_id:string;roles:string[]};
 async function api(path:string,body?:unknown){
  const r=await fetch("/api/teacher/"+path,{method:body===undefined?"GET":"POST",headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
- const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Operación no disponible");return d;
+ if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(typeof d?.detail==="string"?d.detail:"Operación no disponible");}
+ return r.json();
 }
 export default function Teacher(){
  const [user,setUser]=useState<User|null>(null),[activation,setActivation]=useState(false),[id,setId]=useState(""),[code,setCode]=useState(""),[password,setPassword]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);
