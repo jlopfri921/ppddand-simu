@@ -26,6 +26,26 @@ jobs:
           docker run --rm ppdd-gateway-candidate:local apk info -v > evidence/packages.txt
           docker run --rm ppdd-gateway-candidate:local caddy list-modules > evidence/modules.txt
           docker run --rm -e PPDD_SITE=localhost -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" ppdd-gateway-candidate:local caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile --validate > evidence/adapted.json
+      - name: Verify HTTPS reverse proxy and certificate persistence
+        run: |
+          set -eu
+          docker network create ppdd-gateway-test
+          docker volume create ppdd-gateway-data
+          trap 'docker rm -f ppdd-gateway-test ppdd-gateway-frontend >/dev/null 2>&1 || true; docker network rm ppdd-gateway-test; docker volume rm ppdd-gateway-data' EXIT
+          docker run -d --name ppdd-gateway-frontend --network ppdd-gateway-test --network-alias frontend nginx:alpine@sha256:15306c4d74667b1bc983f3683fd35331b2eceb1325c860df6905b568b3a0ebbb
+          docker run -d --name ppdd-gateway-test --network ppdd-gateway-test -p 127.0.0.1:8443:443 -e PPDD_SITE=localhost -e XDG_DATA_HOME=/data -e XDG_CONFIG_HOME=/config -v ppdd-gateway-data:/data -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" ppdd-gateway-candidate:local caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+          for i in $(seq 1 60); do
+            if docker cp ppdd-gateway-test:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/gateway-ca.crt" && curl -fsS --cacert "$RUNNER_TEMP/gateway-ca.crt" https://localhost:8443/ > evidence/proxy-response.html; then break; fi
+            sleep 2
+          done
+          curl -fsS --cacert "$RUNNER_TEMP/gateway-ca.crt" https://localhost:8443/ | grep -F 'Welcome to nginx'
+          docker restart ppdd-gateway-test
+          for i in $(seq 1 30); do
+            if curl -fsS --cacert "$RUNNER_TEMP/gateway-ca.crt" https://localhost:8443/ > /dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS --cacert "$RUNNER_TEMP/gateway-ca.crt" https://localhost:8443/ | grep -F 'Welcome to nginx'
+          echo 'HTTPS proxy and certificate persistence verified' | tee evidence/runtime.txt
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
         with:
           version: v0.69.3
