@@ -610,6 +610,38 @@ for fmt in ("pdf","docx"):
     if fmt=="pdf":assert pages>1
     assert all(f"FIN-ACTUACION-{n:02d}" in text for n in range(1,21))
 print("Candidate report exports passed")
+# Restart all persistent services without removing volumes; compare actual API
+# snapshots, excluding only volatile metadata by selecting stable endpoints.
+import time
+checks=[
+    (admin,"/api/admin/institution"),
+    (corrector,wpath+"/correction"),
+    (corrector,ai_path),
+    (corrector,ppath+"/correction"),
+    (analyst,kurl),
+    (analyst,ref_path+"/"+ref["reference_key"]+"/history"),
+    (reporter,dp),
+]
+before=[call(actor,path) for actor,path in checks]
+for service in ("backend","frontend","db"):
+    subprocess.run(["docker","compose","-f","compose.yml","-f","compose.https.yml","restart",service],check=True,timeout=60,capture_output=True)
+    for attempt in range(60):
+        try:
+            if call(anon,"/api/health")["database"]=="postgresql":
+                break
+        except (urllib.error.URLError,ValueError,AssertionError,OSError):
+            pass
+        time.sleep(2)
+    else:
+        raise AssertionError("Service did not recover: "+service)
+    for (actor,path),expected_snapshot in zip(checks,before):
+        assert call(actor,path)==expected_snapshot,("Persistence mismatch",service,path)
+    assert call(anon,"/api/public/identity")["center_name"]=="Centro ficticio candidata"
+    call(anon,dp,expected=401)
+    call(leader,dp,expected=404)
+    print("Candidate persistence after restart:",service,flush=True)
+print("Candidate full service restart persistence passed")
+
 
 
 
