@@ -174,6 +174,7 @@ def roster_matrix(series_id:int,group_id:int,response:Response,user=Depends(mana
             WHERE e.series_id=%s AND c.group_id=%s ORDER BY e.day_number,e.part_number""",(series_id,group_id)).fetchall()
         rows=conn.execute("""SELECT r.position,c.id AS convocation_id,
             CASE WHEN p.position IS NULL THEN 'not_prepared'
+                 WHEN p.absent THEN 'absent'
                  WHEN p.submitted_at IS NOT NULL THEN COALESCE(p.finish_reason,'submitted')
                  WHEN p.paused_at IS NOT NULL THEN 'paused'
                  WHEN p.resume_remaining_seconds IS NOT NULL THEN 'awaiting_reconnection'
