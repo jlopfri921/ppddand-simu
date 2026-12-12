@@ -160,6 +160,10 @@ def exam(request:Request,response:Response):
                 public["listening"]={k:lp[k] for k in ("mode","repetitions","reading_seconds","pause_seconds")}
                 if lp["mode"]=="individual":public["listening"]["media_ids"]=lp["media_ids"]
         policy=content.get("evaluation",{})
+        stored_presentation=policy.get("profile_snapshot",{}).get("presentation",{})
+        presentation={key:stored_presentation.get(key,default) if stored_presentation.get(key,default) in allowed else default
+            for key,default,allowed in (("layout","columns",("columns","stacked")),("density","comfortable",("comfortable","compact")),("palette","neutral",("neutral","blue","high_contrast")))}
+
         timer={"show_timer":policy.get("show_timer",True),"show_progress":policy.get("show_progress",True),"warning_minutes":policy.get("warning_minutes",[10,5,1])}
         listening=content.get("listening")
         public_listening=None
@@ -168,7 +172,7 @@ def exam(request:Request,response:Response):
             if listening["mode"]=="individual":public_listening["media_ids"]=listening["media_ids"]
         cloze_ids={q["id"] for q in content["questions"] if q["type"] in ("cloze","table_fill")}
         public_answers={q:{"choice":a,"review":r,**({"gaps":json.loads(t)} if q in cloze_ids and t is not None else {"text":t} if t is not None else {}),**({"choices":cs} if cs is not None else {})} for q,a,r,t,cs in answers}
-        return {"units":units,"listening":public_listening,"timer":timer,"stimulus":{"type":"text","text":content["stimulus"]["text"],"geometries":[{k:g[k] for k in ("title","kind","a","b","c","unit","show_dimensions","alt")} for g in content["stimulus"].get("geometries",[])],"expressions":[{k:e[k] for k in ("kind","a","b")} for e in content["stimulus"].get("expressions",[])],"charts":[{k:c[k] for k in ("title","kind","unit","labels","values")} for c in content["stimulus"].get("charts",[])],"tables":[{"caption":t["caption"],"headers":t["headers"],"rows":t["rows"]} for t in content["stimulus"].get("tables",[])],"images":[{"id":i["id"],"alt":i["alt"]} for i in content["stimulus"].get("images",[])]},"questions":questions,"answers":public_answers,"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
+        return {"units":units,"listening":public_listening,"timer":timer,"presentation":presentation,"stimulus":{"type":"text","text":content["stimulus"]["text"],"geometries":[{k:g[k] for k in ("title","kind","a","b","c","unit","show_dimensions","alt")} for g in content["stimulus"].get("geometries",[])],"expressions":[{k:e[k] for k in ("kind","a","b")} for e in content["stimulus"].get("expressions",[])],"charts":[{k:c[k] for k in ("title","kind","unit","labels","values")} for c in content["stimulus"].get("charts",[])],"tables":[{"caption":t["caption"],"headers":t["headers"],"rows":t["rows"]} for t in content["stimulus"].get("tables",[])],"images":[{"id":i["id"],"alt":i["alt"]} for i in content["stimulus"].get("images",[])]},"questions":questions,"answers":public_answers,"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
 
 @router.put("/answers/{question_id}")
 def save_answer(question_id:str,body:Answer,request:Request):
