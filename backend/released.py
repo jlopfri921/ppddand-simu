@@ -169,3 +169,84 @@ def preview(iid:int,cid:int,reference_index:int,user=Depends(manager)):
     except (OSError,ValueError,subprocess.SubprocessError):
         raise HTTPException(422,"No se ha podido renderizar la página")
     return Response(content=payload,media_type="image/png",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; sandbox"})
+
+def private_media_index(iid,cid,user):
+    import os
+    import re
+    from pathlib import Path
+    with psycopg.connect(row_factory=dict_row) as conn:
+        owned(conn,iid,user)
+        row=conn.execute("""SELECT c.evidence,i.source_sha256 FROM released_candidates c
+            JOIN released_imports i ON i.id=c.import_id WHERE c.id=%s AND i.id=%s""",(cid,iid)).fetchone()
+    if not row:raise HTTPException(404,"Candidato no disponible")
+    configured=os.environ.get("RELEASED_PRIVATE_ROOT")
+    if not configured:raise HTTPException(503,"Almacén privado no configurado")
+    root=Path(configured)/str(user["id"])
+    source=row["source_sha256"]
+    if root.is_symlink() or not re.fullmatch(HASH,source):raise HTTPException(404,"Almacén no disponible")
+    def load(prefix):
+        p=root/(prefix+"-"+source+".json")
+        if not p.exists():return {}
+        if p.is_symlink() or not p.is_file() or p.stat().st_size>16*1024*1024:raise ValueError()
+        data=json.loads(p.read_text(encoding="utf-8"))
+        if data.get("schema_version")!=1 or data.get("source_sha256")!=source or data.get("publication_allowed") is not False:raise ValueError()
+        return data
+    try:
+        refs=row["evidence"]["references"]
+        pages={(r["archive"],r["path"],r["sha256"],r["page"]) for r in refs}
+        archives={r["archive"] for r in refs}
+        images=[]
+        for doc in load("images").get("documents",[]):
+            if doc.get("status")!="needs_review":continue
+            for page in doc["pages"]:
+                if (doc["archive"],doc["path"],doc["document_sha256"],page["page"]) not in pages:continue
+                for item in page["images"]:
+                    images.append({"object_id":item["object_id"],"path":doc["path"],"page":page["page"],"width":item["width"],"height":item["height"],"association":"page_candidate"})
+        audio=[]
+        for item in load("audio").get("audio",[]):
+            if item.get("archive") in archives and item.get("status")=="needs_review":
+                audio.append({"object_id":item["object_id"],"path":item["path"],"duration_seconds":item["duration_seconds"],"detected_format":item["detected_format"],"association":"archive_candidate"})
+        return root,{"images":images,"audio":audio,"publication_allowed":False}
+    except (OSError,ValueError,TypeError,KeyError):
+        raise HTTPException(422,"Índice multimedia privado no válido")
+
+@router.get("/{iid}/candidates/{cid}/media")
+def private_media(iid:int,cid:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    return private_media_index(iid,cid,user)[1]
+
+@router.get("/{iid}/candidates/{cid}/media/{kind}/{digest}")
+def private_media_preview(iid:int,cid:int,kind:Literal["images","audio"],digest:str,user=Depends(manager)):
+    import re
+    import hashlib
+    import subprocess
+    from io import BytesIO
+    root,index=private_media_index(iid,cid,user)
+    if not re.fullmatch(HASH,digest):raise HTTPException(404,"Recurso no disponible")
+    item=next((x for x in index[kind] if x["object_id"]==digest),None)
+    if not item:raise HTTPException(404,"Recurso no disponible")
+    folder=root/("derived_images" if kind=="images" else "objects")
+    path=folder/digest
+    try:
+        limit=32*1024**2 if kind=="images" else 128*1024**2
+        if folder.is_symlink() or path.is_symlink() or not path.is_file() or path.stat().st_size>limit:raise ValueError()
+        with path.open("rb") as stream:raw=stream.read(limit+1)
+        if len(raw)>limit or hashlib.sha256(raw).hexdigest()!=digest:raise ValueError()
+        if kind=="images":
+            from PIL import Image
+            with Image.open(BytesIO(raw)) as im:
+                if im.width*im.height>20000000:raise ValueError()
+                im.thumbnail((1600,1600))
+                buf=BytesIO()
+                im.convert("RGB").save(buf,format="PNG")
+                payload=buf.getvalue()
+            mime="image/png"
+        else:
+            fmt=item["detected_format"]
+            if fmt not in {"wav","ogg","mp3"}:raise ValueError()
+            payload=subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror","-protocol_whitelist","pipe","-f",fmt,"-i","pipe:0","-map","0:a:0","-vn","-sn","-dn","-t","300","-ac","1","-ar","24000","-map_metadata","-1","-c:a","libmp3lame","-b:a","96k","-f","mp3","pipe:1"],input=raw,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=25,check=True).stdout
+            if not payload:raise ValueError()
+            mime="audio/mpeg"
+    except (OSError,ValueError,subprocess.SubprocessError):
+        raise HTTPException(422,"Recurso multimedia no disponible o no verificado")
+    return Response(content=payload,media_type=mime,headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; sandbox"})
