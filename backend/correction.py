@@ -308,6 +308,21 @@ class ReferenceRevision(BaseModel):
     expected_revision:int=Field(ge=0)
     reference:StatisticalReference
 
+@router.get("/analysis/references/subjects")
+def reference_subjects(response:Response,user=Depends(analyst)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return {"subjects":conn.execute("SELECT id,name,code FROM subjects WHERE active ORDER BY name").fetchall()}
+
+@router.get("/analysis/references/{reference_key}/history")
+def reference_history(reference_key:str,response:Response,user=Depends(analyst)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        rows=conn.execute("""SELECT id,reference_key,revision,subject_id,content,created_at
+            FROM analysis_references WHERE reference_key=%s ORDER BY revision DESC LIMIT 200""",(reference_key,)).fetchall()
+        if not rows:raise HTTPException(404,"Referente no disponible")
+        return {"references":rows,"limit":200}
+
 @router.get("/analysis/references")
 def list_statistical_references(response:Response,subject_id:int|None=None,user=Depends(analyst)):
     response.headers["Cache-Control"]="no-store"
