@@ -449,26 +449,54 @@ class PackageStimulus(Stimulus):
 class PackageRubric(Rubric):
     model_config={"extra":"forbid"}
 
+class PackageImage(BaseModel):
+    model_config={"extra":"forbid"}
+    mime_type:Literal["image/png","image/jpeg"]
+    sha256:str=Field(pattern=r"^[0-9a-f]{64}$")
+    data_base64:str=Field(min_length=4,max_length=13981016)
+    title:str=Field(min_length=1,max_length=160)
+    description:str=Field(min_length=1,max_length=2000)
+    source_note:str=Field(min_length=1,max_length=500)
+    def verified_payload(self):
+        import base64,hashlib,binascii
+        from media import normalize
+        try:
+            raw=base64.b64decode(self.data_base64,validate=True)
+        except (ValueError,binascii.Error):
+            raise HTTPException(422,"Imagen base64 inválida")
+        if hashlib.sha256(raw).hexdigest()!=self.sha256:
+            raise HTTPException(422,"Hash de imagen no coincide")
+        mime,payload=normalize(raw)
+        if mime!=self.mime_type or not self.description.strip() or not self.title.strip() or not self.source_note.strip():
+            raise HTTPException(422,"Imagen o descripción incompatible")
+        return payload
+
 class LinkedPackageQuestion(BaseModel):
     model_config={"extra":"forbid"}
     question:dict
     stimulus_key:str|None=Field(default=None,max_length=64)
     rubric_key:str|None=Field(default=None,max_length=64)
+    image_key:str|None=Field(default=None,max_length=64)
+    option_image_keys:list[str|None]=Field(default_factory=list,max_length=8)
 
 class LinkedQuestionPackage(BaseModel):
     model_config={"extra":"forbid"}
-    schema_version:Literal[2]
+    schema_version:Literal[2,3]
     subject_code:str=Field(min_length=1,max_length=40)
     rights_confirmed:Literal[True]
+    images:dict[str,PackageImage]=Field(default_factory=dict,max_length=50)
     stimuli:dict[str,PackageStimulus]=Field(default_factory=dict,max_length=100)
     rubrics:dict[str,PackageRubric]=Field(default_factory=dict,max_length=100)
     questions:list[LinkedPackageQuestion]=Field(min_length=1,max_length=100)
     @model_validator(mode="after")
     def check_manifest(self):
         import re
-        if len(self.model_dump_json().encode("utf-8"))>1024*1024:
-            raise ValueError("Paquete superior a 1 MiB")
-        if any(not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}",k) for k in (*self.stimuli,*self.rubrics)):
+        if len(self.model_dump_json().encode("utf-8"))>(1024*1024 if self.schema_version==2 else 16*1024*1024):
+            raise ValueError("Paquete superior al límite del esquema")
+        refs={k for q in self.questions for k in [q.image_key,*q.option_image_keys] if k is not None}
+        if refs!=set(self.images) or (self.schema_version==2 and (refs or any(q.option_image_keys for q in self.questions))):
+            raise ValueError("Dependencias gráficas ausentes, sin utilizar o incompatibles con esquema")
+        if any(not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}",k) for k in (*self.stimuli,*self.rubrics,*self.images)):
             raise ValueError("Clave de dependencia no válida")
         if any(not s.title.strip() or not s.text.strip() for s in self.stimuli.values()):
             raise ValueError("Estímulo vacío")
@@ -480,7 +508,8 @@ class LinkedQuestionPackage(BaseModel):
                 raise ValueError("Campos de pregunta desconocidos")
             if any(data.get(k) is not None for k in ("image_id","stimulus_version_id","rubric_version_id")) or data.get("option_image_ids"):
                 raise ValueError("No se admiten identificadores locales ni imágenes en este formato")
-            Question.model_validate({**data,"stimulus_version_id":1 if item.stimulus_key else None,"rubric_version_id":1 if item.rubric_key else None})
+            image_ids={k:i+1 for i,k in enumerate(self.images)}
+            Question.model_validate({**data,"stimulus_version_id":1 if item.stimulus_key else None,"rubric_version_id":1 if item.rubric_key else None,"image_id":image_ids.get(item.image_key),"option_image_ids":[image_ids.get(k) for k in item.option_image_keys]})
         return self
 
 @router.post("/packages/export-linked")
@@ -531,10 +560,21 @@ def export_linked_package(body:PackageExport,response:Response,user=Depends(mana
 
 @router.post("/packages/import-linked",status_code=201)
 def import_linked_package(body:LinkedQuestionPackage,user=Depends(manager)):
+    import hashlib
+    payloads={key:image.verified_payload() for key,image in body.images.items()}
+    if sum(map(len,payloads.values()))>10*1024*1024:
+        raise HTTPException(422,"Imágenes normalizadas superiores a 10 MiB")
     with psycopg.connect() as conn:
         subject=conn.execute("SELECT id FROM subjects WHERE code=%s AND active",(body.subject_code,)).fetchone()
         if not subject:raise HTTPException(422,"Materia del paquete no disponible")
         sid=subject[0]
+        images={}
+        for key,image in body.images.items():
+            payload=payloads[key]
+            digest=hashlib.sha256(payload).hexdigest()
+            note=("Importado sin acreditar: "+image.source_note)[:500]
+            images[key]=conn.execute("""INSERT INTO bank_media(subject_id,owner_id,title,mime_type,sha256,payload,description,transcript,source_note)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(sid,user["id"],image.title,image.mime_type,digest,payload,image.description,"",note)).fetchone()[0]
         stimuli={}
         rubrics={}
         for key,stim in body.stimuli.items():
@@ -545,14 +585,14 @@ def import_linked_package(body:LinkedQuestionPackage,user=Depends(manager)):
             rubrics[key]=conn.execute("INSERT INTO rubric_versions(rubric_id,version,content) VALUES (%s,1,%s) RETURNING id",(ident,Jsonb({**rubric.model_dump(mode="json"),"provenance":"imported_unverified"}))).fetchone()[0]
         ids=[]
         for item in body.questions:
-            question=Question.model_validate({**item.question,"stimulus_version_id":stimuli.get(item.stimulus_key),"rubric_version_id":rubrics.get(item.rubric_key)})
+            question=Question.model_validate({**item.question,"stimulus_version_id":stimuli.get(item.stimulus_key),"rubric_version_id":rubrics.get(item.rubric_key),"image_id":images.get(item.image_key),"option_image_ids":[images.get(k) for k in item.option_image_keys]})
             data=snapshot(conn,question,sid)
             data["provenance"]="imported_unverified"
             qid=conn.execute("INSERT INTO bank_questions(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(sid,user["id"])).fetchone()[0]
             vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content,stimulus_version_id,review_status) VALUES (%s,1,%s,%s,'draft') RETURNING id",(qid,Jsonb(data),question.stimulus_version_id)).fetchone()[0]
             audit(conn,qid,user)
             ids.append({"id":qid,"version_id":vid})
-    return {"imported":len(ids),"questions":ids,"stimuli":len(stimuli),"rubrics":len(rubrics),"status":"draft"}
+    return {"imported":len(ids),"questions":ids,"stimuli":len(stimuli),"rubrics":len(rubrics),"images":len(images),"status":"draft"}
 
 @router.get("/inventory")
 def inventory(response:Response,user=Depends(manager)):
