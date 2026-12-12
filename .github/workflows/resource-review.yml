@@ -1,0 +1,44 @@
+name: Resource distribution review
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [feature/initial-architecture, main]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Review tracked and historical resource paths
+        run: |
+          python - <<'PY'
+          import json, pathlib, subprocess
+          def git(*args):
+              return subprocess.check_output(["git", *args])
+          private_dirs = {"released-private", "private-resources", "resource-imports", "backups", "data"}
+          extensions = {".zip", ".pdf", ".mp3", ".wav", ".ogg", ".m4a", ".flac", ".aac", ".7z", ".rar", ".dump", ".sqlite", ".sqlite3", ".db", ".tar", ".gz", ".bz2", ".xz"}
+          def flagged(path):
+              p = pathlib.PurePosixPath(path.lower())
+              return bool(private_dirs.intersection(p.parts[:-1])) or p.suffix in extensions
+          current = {p.decode("utf-8", "surrogateescape") for p in git("ls-files", "-z").split(b"\0") if p}
+          history = {p.decode("utf-8", "surrogateescape") for p in git("log", "--all", "--full-history", "--format=", "--name-only", "-z", "--no-renames").split(b"\0") if p}
+          report = {"tracked_count": len(current), "historical_path_count": len(history), "tracked_findings": sorted(p for p in current if flagged(p)), "historical_findings": sorted(p for p in history if flagged(p))}
+          pathlib.Path("resource-review.json").write_text(json.dumps(report, ensure_ascii=True, indent=2)+"\n")
+          print("Tracked paths:", len(current), "Historical paths:", len(history))
+          print("Tracked findings:", len(report["tracked_findings"]), "Historical findings:", len(report["historical_findings"]))
+          if report["tracked_findings"] or report["historical_findings"]:
+              raise SystemExit("Resource paths require review; inspect restricted evidence before distribution.")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resource-review-summary
+          path: resource-review.json
+          retention-days: 7
+          if-no-files-found: error
