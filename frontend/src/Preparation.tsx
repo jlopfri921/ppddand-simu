@@ -15,6 +15,7 @@ export function Preparation({cid,capacity,owner}:{cid:number;capacity:number;own
  useEffect(()=>{let active=true;load().catch(e=>{if(active)setMessage(e.message)});return()=>{active=false}},[cid,owner]);
  async function act(fn:()=>Promise<void>){setBusy(true);setMessage("");try{await fn();setMessage("Operación completada")}catch(e){setMessage(e instanceof Error?e.message:"Error")}finally{setBusy(false);setConfirm(false)}}
  async function generate(){const r=await request("/"+cid+"/credentials","POST",{count});if(!r.headers.get("content-type")?.includes("application/pdf"))throw Error("Respuesta PDF no válida");const blob=await r.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="SIM-"+cid+"-tarjetas.pdf";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);await load()}
+ async function downloadDistribution(){const r=await request("/"+cid+"/distribution-sheet");if(!r.headers.get("content-type")?.includes("application/pdf"))throw Error("Respuesta PDF no válida");const url=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=url;a.download="SIM-"+cid+"-reparto.pdf";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
  const delivered=rows.filter(p=>p.distributed).length;
  const adapted=rows.filter(p=>p.custom_duration_minutes!==null);
  const visible=rows.filter(p=>!adaptedOnly||p.custom_duration_minutes!==null);
@@ -22,7 +23,7 @@ export function Preparation({cid,capacity,owner}:{cid:number;capacity:number;own
  return <div><h4>Preparación · SIM-{cid}</h4><p role="status">{message}</p>{!loaded?<p>Consultando convocatoria…</p>:<>
  {owner&&<><fieldset disabled={busy}><legend>Profesorado aplicador asignado</legend>{teachers.length===0&&<p>No hay aplicadores activos.</p>}{teachers.map(t=><label key={t.id} className="role-option"><input type="checkbox" checked={assigned.includes(t.id)} onChange={e=>setAssigned(e.target.checked?[...assigned,t.id]:assigned.filter(x=>x!==t.id))}/>{t.idea_id}</label>)}<button type="button" disabled={busy} onClick={()=>void act(async()=>{await request("/"+cid+"/applicators","PUT",{teacher_ids:assigned});await load()})}>Guardar asignaciones</button></fieldset>
  <label>Número de tarjetas<input type="number" min={1} max={capacity} value={count} onChange={e=>setCount(Number(e.target.value))}/></label>
- <p>Guarde el PDF en privado. Las claves no se pueden consultar después. Regenerar invalida las anteriores.</p><button disabled={busy||delivered>0||adapted.length>0||count<1||count>capacity||!Number.isInteger(count)} onClick={()=>setConfirm(true)}>{rows.length?"Regenerar y descargar PDF":"Generar y descargar PDF"}</button>
+ <p>Genere las plazas, configure los tiempos y regenere el PDF definitivo antes del reparto, conservando el número de participantes. Destruya las tarjetas anteriores: las claves se invalidan al regenerar.</p><button disabled={busy||delivered>0||(adapted.length>0&&count!==rows.length)||count<1||count>capacity||!Number.isInteger(count)} onClick={()=>setConfirm(true)}>{rows.length?"Regenerar y descargar PDF":"Generar y descargar PDF"}</button>
  {confirm&&<><p>Confirme la generación de {count} tarjetas. Las anteriores dejarán de ser válidas.</p><button disabled={busy} onClick={()=>void act(generate)}>Confirmar</button> <button disabled={busy} onClick={()=>setConfirm(false)}>Cancelar</button></>}</>}
  <h4>Adaptaciones temporales: {adapted.length}/{rows.length}</h4>
  {rows.length>0&&<fieldset disabled={busy}><legend>Asignar tiempo antes del reparto</legend>
@@ -37,7 +38,7 @@ export function Preparation({cid,capacity,owner}:{cid:number;capacity:number;own
  <button type="button" disabled={!selectedPositions.length} onClick={()=>void act(()=>assignTime(true))}>Restablecer tiempo ordinario</button>
  <p>Compruebe los tiempos antes de repartir las tarjetas. Los cambios se guardan en el servidor.</p>
  </fieldset>}
- <h4>Reparto de tarjetas: {delivered}/{rows.length}</h4><p>No vincule los códigos con nombres reales.</p>
+ <h4>Reparto de tarjetas: {delivered}/{rows.length}</h4><button type="button" disabled={busy||!rows.length} onClick={()=>void act(downloadDistribution)}>Descargar listado privado del aplicador (PDF)</button><p>No vincule los códigos con nombres reales.</p>
  {rows.map(p=><label key={p.position} className="role-option"><input type="checkbox" disabled={busy} checked={p.distributed} onChange={e=>{const distributed=e.target.checked;void act(async()=>{await request("/"+cid+"/participants/"+p.position+"/distributed","PUT",{distributed});await load()})}}/>{p.username} · {p.assigned_minutes} min {p.custom_duration_minutes!==null?"(personalizado) ":""}· {p.distributed?"Repartida":"Pendiente"}</label>)}
  {!rows.length&&<p>No hay tarjetas generadas.</p>}<button disabled={busy} onClick={()=>void act(load)}>Actualizar</button>
  </>}</div>
