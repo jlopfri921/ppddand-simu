@@ -37,7 +37,7 @@ jobs:
           "$RUNNER_TEMP/deps/bin/pip" check
           "$RUNNER_TEMP/deps/bin/pip" inspect --local > inventory/python-inspect.json
           python -m venv "$RUNNER_TEMP/sbom"
-          "$RUNNER_TEMP/sbom/bin/pip" install cyclonedx-bom
+          "$RUNNER_TEMP/sbom/bin/pip" install cyclonedx-bom==9.0.2
           "$RUNNER_TEMP/sbom/bin/cyclonedx-py" environment "$RUNNER_TEMP/deps/bin/python" --output-reproducible -o inventory/python.cdx.json
       - name: Extract declared licenses and verify inventory coverage
         run: |
@@ -62,6 +62,8 @@ jobs:
           (p / "declared-licenses.json").write_text(json.dumps(records,ensure_ascii=False,indent=2)+"\n")
           missing = [r for r in records if not r["declared_licenses"]]
           print("Entries lacking declared license metadata:",len(missing))
+          for r in records:
+              print("LICENSE", r["inventory"], r["name"], r["version"], json.dumps(r["declared_licenses"], ensure_ascii=False))
           for r in missing:
               print(r["inventory"],r["name"],r["version"])
           PY
