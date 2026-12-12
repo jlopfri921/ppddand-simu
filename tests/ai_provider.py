@@ -51,3 +51,23 @@ item={"subject_id":1,"model":"test","kind":"single_choice","topic":"Contexto","e
 invalid(lambda:ai.BatchPlan.model_validate({"title":"Duplicado","items":[item,item]}))
 assert len(ai.BatchPlan.model_validate({"title":"Lote","items":[item,{**item,"topic":"Otro"}]}).items)==2
 print("AI provider contract checks passed")
+
+
+# Correction inference is independently gated and never commits a grade.
+with patch.dict(os.environ,{"SIMU_AI_CORRECTION_ENABLED":"false"}):
+    with patch.object(ai,"generate_json") as provider:
+        rejects(503,lambda:ai.propose_correction("test","Justifica","Texto ficticio",rubric,5))
+        provider.assert_not_called()
+with patch.dict(os.environ,{"SIMU_AI_CORRECTION_ENABLED":"true"}):
+    with patch.object(ai,"generate_json",return_value={"levels":[1],"justification":"Argumento pertinente"}) as provider:
+        draft=ai.propose_correction("test","Justifica","Texto ficticio",rubric,5)
+        assert draft["suggested_score"]==5 and draft["draft_only"] is True
+        assert draft["levels"]==[1] and draft["model"]=="test"
+        assert "Texto ficticio" in provider.call_args.args[2]
+    for output in ({"levels":[99],"justification":"Texto"},{"levels":[True],"justification":"Texto"},{"levels":["1"],"justification":"Texto"},{"levels":[1,1],"justification":"Texto"},{"levels":[1],"justification":" "},{"levels":[1],"justification":"Texto","score":100}):
+        with patch.object(ai,"generate_json",return_value=output):
+            rejects(422,lambda:ai.propose_correction("test","Justifica","Texto ficticio",rubric,5))
+    with patch.object(ai,"generate_json") as provider:
+        rejects(422,lambda:ai.propose_correction("test","Justifica"," ",rubric,5))
+        provider.assert_not_called()
+print("AI correction proposal contract checks passed")
