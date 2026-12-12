@@ -4,6 +4,7 @@ on:
   push:
     branches: [feature/initial-architecture]
     paths:
+      - .github/candidate-validation.json
       - .github/workflows/database-recovery.yml
       - 'backend/migrations/**'
       - tests/security_flow.py
