@@ -65,6 +65,22 @@ jobs:
         run: |
           npm install --prefix tests --no-save --package-lock=false playwright@1.58.2
           tests/node_modules/.bin/playwright install --with-deps chromium
+      - name: Start isolated student portal and check ingress
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: |
+          set -eu
+          docker compose -f compose.yml -f compose.student.yml up -d --build student_gateway
+          for i in $(seq 1 60); do
+            if docker compose -f compose.yml -f compose.student.yml cp student_gateway:/data/caddy/pki/authorities/local/root.crt /tmp/ppdd-student-ca.crt && curl -fsS --cacert /tmp/ppdd-student-ca.crt https://localhost:8444/api/health; then break; fi
+            sleep 2
+          done
+          curl -fsS --cacert /tmp/ppdd-student-ca.crt https://localhost:8444/ | grep -q 'Acceso a la prueba'
+          for path in /admin /gestion /api/admin/status /api/teacher/me /api/spaces /openapi.json /index.html; do
+            test "$(curl -sS --cacert /tmp/ppdd-student-ca.crt -o /dev/null -w '%{http_code}' "https://localhost:8444$path")" = 404
+          done
+          test "$(curl -sS --cacert /tmp/ppdd-student-ca.crt -o /dev/null -w '%{http_code}' https://localhost:8444/api/student/me)" = 401
+          curl -fsS --cacert /tmp/ppdd-student-ca.crt https://localhost:8444/api/public/identity
       - name: Verify grouped rubric builder in Chromium
         timeout-minutes: 5
         env:
@@ -147,6 +163,6 @@ jobs:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
       - name: Cleanup
         if: always()
-        run: docker compose -f compose.yml -f compose.https.yml down -v
+        run: docker compose -f compose.yml -f compose.https.yml -f compose.student.yml down -v --remove-orphans
         env:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
