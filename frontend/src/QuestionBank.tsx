@@ -46,7 +46,7 @@ export default function QuestionBank({transfer,onTransferred,onCancel}:{transfer
   if(![1,2,3].includes(data.schema_version))throw Error("Versión de esquema no admitida");
   if(data.schema_version<3&&file.size>1024*1024)throw Error("Paquete textual superior a 1 MiB");
   if(!window.confirm("Importar preguntas como borradores de procedencia no acreditada. ¿Continuar?"))return;
-  const result=await api(data.schema_version===1?"bank/questions/packages/import":"bank/questions/packages/import-linked",{...data,rights_confirmed:true});setRights(false);await load(0);setMessage("Preguntas importadas como borradores: "+result.imported);
+  const result=await api(data.schema_version===1?"bank/questions/packages/import":"bank/questions/packages/import-linked",{...data,rights_confirmed:true});setRights(false);await load(0);setMessage("Preguntas importadas como borradores: "+result.imported+". Versiones locales (orden de importación): "+result.questions.map((q:{version_id:number})=>q.version_id).join(", "));
  }
  const [imageList,setImageList]=useState<{id:number;title:string;description:string;mime_type:string}[]>([]),[imageOffset,setImageOffset]=useState(0);
  useEffect(()=>{setImageOffset(0);setImageList([])},[subject]);
