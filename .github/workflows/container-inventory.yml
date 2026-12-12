@@ -7,6 +7,7 @@ on:
       - deploy/Dockerfile.caddy
       - deploy/Dockerfile.postgres
       - backend/Dockerfile
+      - backend/.dockerignore
       - frontend/Dockerfile
       - frontend/.dockerignore
       - 'frontend/scripts/**'
@@ -16,6 +17,7 @@ on:
       - frontend/package-lock.json
       - compose.yml
       - compose.https.yml
+      - compose.released.yml
       - .github/workflows/container-inventory.yml
 permissions:
   contents: read
@@ -33,6 +35,38 @@ jobs:
           docker compose -f compose.yml -f compose.https.yml config --images > container-evidence/images.txt
           docker compose -f compose.yml -f compose.https.yml config --format json > "$RUNNER_TEMP/compose-inventory.json"
           docker compose -f compose.yml -f compose.https.yml build --pull db backend frontend gateway
+      - name: Check runtime application paths for private resource files
+        run: |
+          set -euo pipefail
+          for service in db gateway backend frontend; do
+            image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"][sys.argv[2]].get("image") or d["name"]+"-"+sys.argv[2])' "$RUNNER_TEMP/compose-inventory.json" "$service")
+            docker run --rm --user 0 --entrypoint sh "$image" -ec '
+              for d in /app /usr/share/nginx/html /srv /opt /data /backups /private-resources /resource-imports /released-private /var/lib/postgresql/data; do
+                if [ -d "$d" ]; then find "$d" -type f; fi
+              done
+            ' | sort -u > "$RUNNER_TEMP/$service-app-paths.txt"
+          done
+          python - <<'PY'
+          import json, pathlib, os
+          summary = []
+          private = {"released-private", "private-resources", "resource-imports", "backups"}
+          extensions = {".zip", ".pdf", ".mp3", ".wav", ".ogg", ".m4a", ".flac", ".aac", ".7z", ".rar", ".dump", ".sqlite", ".sqlite3", ".db", ".tar", ".gz", ".bz2", ".xz"}
+          for service in ("db", "gateway", "backend", "frontend"):
+              paths = pathlib.Path(os.environ["RUNNER_TEMP"], f"{service}-app-paths.txt").read_text().splitlines()
+              findings = []
+              for path in paths:
+                  p = pathlib.PurePosixPath(path.lower())
+                  if private.intersection(p.parts) or p.suffix in extensions or path.startswith("/var/lib/postgresql/data/"):
+                      findings.append(path)
+              if service in ("backend", "frontend"):
+                  assert paths, f"No application paths inspected for {service}"
+              record = {"service": service, "paths_checked": len(paths), "findings_count": len(findings)}
+              summary.append(record)
+              print("RESOURCE_IMAGE_REVIEW", json.dumps(record))
+          pathlib.Path("container-evidence/resource-image-review.json").write_text(json.dumps(summary, indent=2)+"\n")
+          if any(r["findings_count"] for r in summary):
+              raise SystemExit("Unexpected resource files in application paths; local inspection required")
+          PY
       - name: Record actual images and package inventories
         run: |
           set -eu
