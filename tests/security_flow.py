@@ -1516,6 +1516,29 @@ assert ci_sql(f"SELECT count(*) FROM grouped_correction_items WHERE convocation_
 assert ci_sql(f"SELECT count(*) FROM correction_items WHERE convocation_id={comp_cid}")=="0"
 print("Independent competency corrections, omissions, revision and global score safeguards passed",flush=True)
 
+# Optional curricular classification, validation and immutable exam snapshot.
+curricular={"profile":"Perfil sintético CI","specific_competencies":[" CE-CI-1 "],"assessment_criteria":["CR-CI-1"],"basic_knowledge":["SB-CI-1","SB-CI-2"],"mapping_basis":"documented","reference":"Documento sintético CI, p. 1"}
+curr_payload={**bankq,"subject_id":subject,"title":"Clasificación curricular CI","curriculum":curricular}
+for invalid in ({**curricular,"reference":""},{**curricular,"profile":""},{**curricular,"basic_knowledge":["SB"," sb "]},{**curricular,"specific_competencies":[" "]},{**curricular,"mapping_basis":"official_verified"},{**curricular,"assessment_criteria":["x"*301]}):
+    call(teacher,bankpath,"POST",{**curr_payload,"curriculum":invalid},422)
+curr_item=call(teacher,bankpath,"POST",curr_payload,201)
+curr_history=call(teacher,bankpath+f"/{curr_item['id']}/versions")["versions"]
+expected_curr={**curricular,"specific_competencies":["CE-CI-1"]}
+assert curr_history[0]["content"]["curriculum"]==expected_curr
+curr_model=call(teacher,composite_path,"POST",{"subject_id":subject,"code":"CI-CURRICULUM","title":"Metadatos curriculares CI","units":[{"title":"Unidad curricular","question_version_ids":[curr_item["version_id"]]}]},201)
+curr_model_path=f"/api/teacher/exam-models/versions/{curr_model['version_id']}"
+assert call(teacher,curr_model_path)["content"]["questions"][0]["curriculum"]==expected_curr
+curr_revised={**expected_curr,"basic_knowledge":["SB-CI-3"],"mapping_basis":"teacher_estimate"}
+call(teacher,bankpath+f"/{curr_item['id']}/versions","POST",{**curr_payload,"curriculum":curr_revised,"expected_version":1},201)
+curr_history=call(teacher,bankpath+f"/{curr_item['id']}/versions")["versions"]
+assert curr_history[0]["content"]["curriculum"]==curr_revised
+assert curr_history[1]["content"]["curriculum"]==expected_curr
+assert call(teacher,curr_model_path)["content"]["questions"][0]["curriculum"]==expected_curr
+curr_copy=call(teacher,bankpath,"POST",{**curr_payload,"title":"Copia curricular CI","curriculum":curr_revised},201)
+assert call(teacher,bankpath+f"/{curr_copy['id']}/versions")["versions"][0]["content"]["curriculum"]==curr_revised
+assert history[1]["content"].get("curriculum") is None
+print("Optional curriculum metadata, invalid mappings and immutable snapshots passed",flush=True)
+
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)
