@@ -119,3 +119,20 @@ Revisión documental 0781a79. El requisito original exige dos perfiles distintos
 | P09 | Dos perfiles y compatibilidad | Pendiente demostración |
 
 Siguiente: inspeccionar modelos/migraciones, composición y proyección pública del examen antes de diseñar el esquema. Conservar compatibilidad del identificador y política histórica; no inferir nuevas reglas oficiales ni permitir CSS/HTML/JS ejecutable. El segundo perfil podrá ser sintético de entrenamiento y deberá identificarse como tal, sin atribuirlo a una convocatoria oficial. La aceptación visual/procedimental necesita documentación y contraste humano. No se modifica código funcional ni se aprueba publicación en este inventario.
+
+### F2.15 — Referencia visual aportada por el responsable del proyecto (12/12/2026)
+Nueve capturas de un vídeo de Séneca Exámenes Online aportadas en conversación. Registrar únicamente patrones de interfaz; no incorporar las capturas al repositorio, nombres, identificadores, credenciales ni códigos visibles. No reproducir logotipos oficiales ni sugerir afiliación. Mantener permanentemente «Simulador de Pruebas de Diagnóstico», nombre del centro configurado e indicación no oficial.
+
+| ID | Elemento observado | Adaptación requerida |
+|---|---|---|
+| VIS01 | Acceso: tarjeta blanca centrada, fondo gris claro, cabecera azul grisácea, usuario, clave, mostrar clave, código de examen, Entrar | Credenciales ficticias exclusivas del simulador, mostrar clave opcional, identidad propia |
+| VIS02 | Pantalla previa con materia/parte y botón Comenzar | Inicio explícito; contrastar cuándo comienza realmente el plazo del servidor |
+| VIS03 | Barra superior con identificación, índice, revisar marcadas y finalizar | Identificador ficticio, controles accesibles con texto/etiquetas, identidad del centro |
+| VIS04 | Tres barras de estadísticas: contestadas, reserva, pendientes de revisar; sección plegable | Contadores derivados de respuestas persistidas; reserva solo si existe soporte real, nunca inventar preguntas de reserva |
+| VIS05 | Tarjeta de pregunta amplia, título azul, enunciado arriba, recurso a la izquierda y respuestas a la derecha | Variante de columnas con adaptación móvil, contraste y tamaño legible |
+| VIS06 | Anterior y siguiente en extremos; marcar revisión y limpiar respuesta en el centro | Mantener guardado confirmado y advertencias de pérdida; verificar semántica de limpieza |
+| VIS07 | Tiempo restante centrado en franja inferior plegable; control de audio lateral | Plazo del servidor; audio solo cuando corresponda, accesible por teclado |
+| VIS08 | Confirmación modal de finalización irreversible, cancelar/aceptar | Confirmación accesible y conservación del resumen previo |
+| VIS09 | Pantalla final con materia/parte, contestadas, reserva, tiempo y desconectar | Resumen fiable del servidor; no inferir si el tiempo mostrado es consumido o restante sin documentación adicional |
+
+Las capturas muestran una variante de escritorio de un tutorial; no acreditan normativa temporal, reglas de reserva, funcionamiento interno, accesibilidad ni curso de referencia exacto. No replicar recursos gráficos rotos ni defectos de codificación de texto visibles en el vídeo. La variante azul grisácea, las tarjetas blancas y el fondo gris son patrones de referencia, no una copia de identidad institucional. Contrastar VIS01–VIS09 con Student.tsx, ExamClock.tsx, Listening.tsx y style.css antes de activar la variante declarativa. Mantener las salvaguardas de F2.12–F2.14. 
