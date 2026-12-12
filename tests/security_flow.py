@@ -917,8 +917,12 @@ call(reviewer,qr,"POST",approval)
 assert call(reviewer,qr)["events"][0]["checklist"]==checks
 assert not any(q["version_id"]==qvid for q in call(reviewer,queue)["questions"])
 call(reviewer,qr,"POST",approval,409)
+# An option image is independently subject to publication review.
+option_pub=call(teacher,composite_path,"POST",{**complete,"code":"CI-OPTION-REVIEW","title":"Revisión gráfica CI","units":[{"title":"Alternativas","question_version_ids":[qvid]}]},201)
+option_pubpath=vp+str(option_pub["version_id"])+"/publication"
+assert "Recurso "+str(option_asset["id"])+" sin validación vigente" in call(teacher,option_pubpath)["blockers"]
 # Review the exact audio and image resources independently.
-for media_id in (asset["id"],image_asset["id"]):
+for media_id in (asset["id"],image_asset["id"],option_asset["id"]):
     mr=f"/api/teacher/bank/media/{media_id}/review"
     ms=call(reviewer,mr)
     mc={k:"pass" for k in ms["criteria"]}
@@ -933,7 +937,8 @@ pubbody={**complete,"code":"CI-PUBLISH","title":"Publicación CI","units":[{"tit
 pubmodel=call(teacher,composite_path,"POST",pubbody,201)
 pubvid=pubmodel["version_id"]
 pubpath=vp+str(pubvid)+"/publication"
-assert call(teacher,pubpath)["blockers"]==[]
+publication_checks=call(teacher,pubpath)["blockers"]
+assert publication_checks==[],publication_checks
 def pub(c,status,expected_event_id=None,expected=201):
     return call(c,pubpath,"POST",{"status":status,"note":"Decisión CI","expected_event_id":expected_event_id},expected)
 submitted=pub(teacher,"in_review")
