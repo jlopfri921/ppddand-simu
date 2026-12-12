@@ -53,6 +53,34 @@ jobs:
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
         with:
           version: v0.69.3
+      - name: Verify effective filesystem and executable identity
+        run: |
+          set -eu
+          docker run --rm --entrypoint sh ppdd-db-candidate:local -ec '
+            ls -l /usr/local/bin/gosu
+            readlink -f /usr/local/bin/gosu
+            sha256sum /usr/local/bin/gosu "$(command -v su-exec)"
+            test "$(readlink -f /usr/local/bin/gosu)" = "$(command -v su-exec)"
+            cmp /usr/local/bin/gosu "$(command -v su-exec)"
+          ' | tee evidence/effective-executable.txt
+          docker image inspect ppdd-db-candidate:local > evidence/image.json
+          cid=$(docker create ppdd-db-candidate:local)
+          trap 'docker rm -v "$cid" >/dev/null' EXIT
+          docker export "$cid" > "$RUNNER_TEMP/effective-rootfs.tar"
+          mkdir -p "$RUNNER_TEMP/effective-rootfs"
+          tar -xf "$RUNNER_TEMP/effective-rootfs.tar" -C "$RUNNER_TEMP/effective-rootfs"
+          ls -l "$RUNNER_TEMP/effective-rootfs/usr/local/bin/gosu"
+          trivy rootfs --scanners vuln --format json --exit-code 0 --timeout 5m --output evidence/rootfs-trivy.json "$RUNNER_TEMP/effective-rootfs"
+          python - <<'PY'
+          import json, collections
+          data=json.load(open("evidence/rootfs-trivy.json"))
+          assert data.get("Results")
+          findings=[v for r in data["Results"] for v in (r.get("Vulnerabilities") or [])]
+          print("Effective rootfs severity counts:",dict(collections.Counter(v["Severity"] for v in findings)))
+          for r in data["Results"]:
+              if r.get("Type")=="gobinary":
+                  print("Effective Go binary:",r.get("Target"))
+          PY
       - name: Scan candidate
         run: |
           trivy image --image-src docker --scanners vuln --format json --exit-code 0 --timeout 5m --output evidence/trivy.json ppdd-db-candidate:local
