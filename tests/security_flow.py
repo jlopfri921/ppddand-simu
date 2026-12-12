@@ -1004,6 +1004,30 @@ after=call(applicator,fixtures[1][1]+"/supervision")
 rest=next(r for r in after["rest_status"] if r["position"]==1)
 assert rest["second_started_at"] and rest["elapsed_seconds"]<900
 assert call(p2,"/api/student/exam")["answers"]=={}
+# VI13: an expired first-part attempt must not reopen after part two starts.
+# Use another censused pupil; manipulate time only in disposable CI PostgreSQL.
+recovery_pupil=client()
+next_pupil=client()
+call(recovery_pupil,"/api/student/login","POST",series_login(0,3))
+call(recovery_pupil,"/api/student/answers/"+question,"PUT",{"text":"Respuesta previa a incidencia CI"})
+first_id=fixtures[0][0]
+ci_sql(f"UPDATE participants SET started_at=clock_timestamp()-interval '180 seconds',last_seen=clock_timestamp()-interval '120 seconds',effective_deadline=clock_timestamp()-interval '1 second' WHERE convocation_id={first_id} AND position=3")
+ci_sql(f"UPDATE student_answers SET updated_at=clock_timestamp()-interval '120 seconds' WHERE convocation_id={first_id} AND position=3")
+for _ in range(20):
+    first_stats=call(applicator,fixtures[0][1]+"/supervision")
+    if first_stats["participants"][2]["finish_reason"]=="timeout":break
+    time.sleep(1)
+assert first_stats["participants"][2]["finish_reason"]=="timeout"
+assert first_stats["status"]=="open"
+call(next_pupil,"/api/student/login","POST",series_login(1,3))
+second_before=call(applicator,fixtures[1][1]+"/supervision")["participants"][2]
+call(applicator,fixtures[0][1]+"/participants/3/recover-expired","POST",{"reason":"computer","justification":"Recuperación incompatible con segunda parte iniciada CI","recovery_seconds":10},409)
+first_after=call(applicator,fixtures[0][1]+"/supervision")["participants"][2]
+assert first_after["finish_reason"]=="timeout" and first_after["answered"]==1 and first_after["paused_at"] is None
+second_after=call(applicator,fixtures[1][1]+"/supervision")["participants"][2]
+assert second_after["effective_deadline"]==second_before["effective_deadline"]
+assert call(next_pupil,"/api/student/exam")["answers"]=={}
+call(next_pupil,"/api/student/submit","POST",{})
 call(p2,"/api/student/submit","POST",{})
 call(applicator,fixtures[0][1]+"/close","POST",{})
 call(applicator,fixtures[1][1]+"/close","POST",{})
