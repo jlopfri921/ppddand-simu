@@ -14,8 +14,8 @@ PR #1 borrador, feature/initial-architecture. Secret review #74 y Resource distr
 ## Matriz de aceptación
 | ID | Actuación | Evidencia mínima | Estado |
 |---|---|---|---|
-| 01 | Preparación | SHA de partida y protocolo | Iniciada |
-| 02 | Instalación limpia | arranque, health, esquema, configuración y bloqueo inicial | Pendiente |
+| 01 | Preparación | SHA de partida y protocolo | Completada para base interna 005d410 |
+| 02 | Instalación limpia | arranque, health, esquema, configuración y bloqueo inicial | Superada en 005d410 (HTTP local) |
 | 03 | Gestión institucional | alta admin, centro, curso, grupos, perfiles y denegaciones | Pendiente |
 | 04 | Preparación de prueba | preguntas, rúbricas, competencia, publicación y plantilla elegida | Pendiente |
 | 05 | Alumnado | acceso, navegación, temporizador, guardado, entrega y aislamiento | Pendiente |
@@ -33,3 +33,7 @@ Cada prueba registra ID, SHA, entorno, pasos, resultado esperado/observado, evid
 ## Registro inicial
 [CI #1313](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025995503), [Secret review #74](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025995442), [Resource distribution review #29](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025995357).
 La evidencia histórica de F3_01H_ACCEPTANCE.md orienta las pruebas pero no sustituye la candidata única. No se ha ejecutado un simulacro nuevo por crear este documento.
+
+## F3.02.01–02 — Base interna y primera instalación
+
+Base de pruebas identificada: 005d4106941055ba36fa409034a2bf35a163e733. [Candidate clean installation #1](https://github.com/jlopfri921/ppddand-simu/actions/runs/49026239128), job 150799294153: 10/10 etapas positivas, incluidas preparación y limpieza. Instalación desde volumen vacío, health PostgreSQL, siete espacios, catálogo LEN/MAT/ENG/FRA, administrador no configurado, accesos sin autenticación rechazados, identificación PPDDAND-SIMU, revisión 0052, reinicio y persistencia de catálogo/esquema, eliminación de volúmenes desechables. Entorno Ubuntu CI con HTTP local, no instalación real de centro ni configuración administrativa positiva. Secret review #76 y Resource distribution review #33 superadas en el mismo SHA; CI #1317 aún sin conclusión al registrar. La preparación e instalación de esta base quedan aceptadas internamente; repetir en candidata definitiva y comprobar HTTPS y alta administrativa por separado. Sin publicación.
