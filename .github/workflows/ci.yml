@@ -100,6 +100,11 @@ jobs:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
         run: docker compose exec -T backend python - < tests/ai_persistence.py
 
+      - name: Verify private resource mount persistence
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: sh tests/test_released_mount.sh
+
       - name: Logs
         if: always()
         run: docker compose -f compose.yml -f compose.https.yml logs
