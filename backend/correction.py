@@ -473,6 +473,9 @@ def report_preview(body:ReportRequest,response:Response,user=Depends(report_read
             stats=aggregate_snapshot(snapshot)
             model=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]
             competencies=competency_snapshot(snapshot,model)
+            for indicator in competencies["indicators"]:
+                if not indicator["suppressed"] and indicator["mean_percent"] is not None and indicator["eligible"] is not None:
+                    indicator["evidence_token"]=evidence_token(indicator)
     return {"schema_version":1,"status":"draft","reference_kind":"simulator",
         "generated_at":datetime.now(timezone.utc).isoformat(),
         "recipient":body.recipient,"recipient_detail":body.recipient_detail,"purpose":body.purpose,
@@ -485,6 +488,7 @@ def report_preview(body:ReportRequest,response:Response,user=Depends(report_read
 class ImprovementActionInput(BaseModel):
     model_config={"extra":"forbid","str_strip_whitespace":True}
     evidence_index:int|None=Field(default=None,ge=0)
+    evidence_token:str|None=Field(default=None,pattern=r"^[a-f0-9]{64}$")
     need:str=Field(default="",max_length=500)
     action:str=Field(default="",max_length=500)
     responsible:str=Field(default="",max_length=500)
@@ -501,6 +505,10 @@ class ReportDraftInput(BaseModel):
 class ReportDraftRevision(ReportDraftInput):
     expected_revision:int=Field(gt=0)
 
+def evidence_token(indicator):
+    import hashlib
+    return hashlib.sha256(json.dumps(indicator,sort_keys=True,ensure_ascii=False,separators=(",",":")).encode("utf-8")).hexdigest()
+
 def report_draft_content(body,response,user):
     from fastapi.encoders import jsonable_encoder
     report=report_preview(body.request,response,user)
@@ -510,8 +518,13 @@ def report_draft_content(body,response,user):
         item=action.model_dump(mode="json")
         if action.evidence_index is not None:
             if action.evidence_index>=len(available):raise HTTPException(422,"Evidencia no disponible")
-            item["evidence"]=available[action.evidence_index]
-        else:item["evidence"]=None
+            selected=available[action.evidence_index]
+            if action.evidence_token!=selected.get("evidence_token"):
+                raise HTTPException(409,"La evidencia ha cambiado. Genere y revise un nuevo borrador antes de guardar.")
+            item["evidence"]=selected
+        else:
+            if action.evidence_token is not None:raise HTTPException(422,"Evidencia sin referencia")
+            item["evidence"]=None
         actions.append(item)
     return jsonable_encoder({"request":body.request,"report":report,"actions":actions})
 
