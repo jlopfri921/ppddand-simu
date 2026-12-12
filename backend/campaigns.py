@@ -105,6 +105,34 @@ def create_diagnostic_series(body:DiagnosticSeries,user=Depends(manager)):
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"diagnostic_series_created:{sid}:teacher:{user['id']}",))
     return {"id":sid,"parts":created}
 
+@router.get("/diagnostic-series")
+def diagnostic_series_list(response:Response,limit:int=Query(default=25,ge=1,le=100),offset:int=Query(default=0,ge=0),user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return {"series":conn.execute("""SELECT d.id,d.title,d.year_id,d.minimum_break_minutes,
+            (SELECT count(*) FROM evaluation_campaigns e WHERE e.series_id=d.id) AS part_count,
+            (SELECT count(*) FROM convocations c JOIN evaluation_campaigns e ON e.id=c.campaign_id WHERE e.series_id=d.id) AS convocation_count
+            FROM diagnostic_series d WHERE d.owner_id=%s ORDER BY d.id DESC LIMIT %s OFFSET %s""",(user["id"],limit,offset)).fetchall()}
+
+@router.get("/diagnostic-series/{series_id}")
+def diagnostic_series_detail(series_id:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        series=conn.execute("SELECT id,title,year_id,minimum_break_minutes FROM diagnostic_series WHERE id=%s AND owner_id=%s",(series_id,user["id"])).fetchone()
+        if not series:raise HTTPException(404,"Serie no disponible")
+        parts=conn.execute("""SELECT e.id AS campaign_id,e.day_number,e.part_number,e.duration_minutes,e.exam_version_id,s.code AS subject_code,s.name AS subject_name,m.title AS model_title
+            FROM evaluation_campaigns e JOIN subjects s ON s.id=e.subject_id JOIN exam_versions v ON v.id=e.exam_version_id JOIN exam_models m ON m.id=v.model_id
+            WHERE e.series_id=%s ORDER BY e.day_number,e.part_number""",(series_id,)).fetchall()
+        convocations=conn.execute("""SELECT c.id,c.campaign_id,c.group_id,g.name AS group_name,c.scheduled_at,c.status,
+            (SELECT count(*) FROM diagnostic_roster r WHERE r.series_id=e.series_id AND r.group_id=c.group_id) AS roster_count,
+            (SELECT count(*) FROM participants p WHERE p.convocation_id=c.id) AS participant_count,
+            (SELECT count(*) FROM participants p WHERE p.convocation_id=c.id AND p.submitted_at IS NOT NULL) AS submitted_count
+            FROM convocations c JOIN evaluation_campaigns e ON e.id=c.campaign_id JOIN training_groups g ON g.id=c.group_id
+            WHERE e.series_id=%s ORDER BY g.name,c.id""",(series_id,)).fetchall()
+        for part in parts:
+            part["convocations"]=[c for c in convocations if c["campaign_id"]==part["campaign_id"]]
+        return {"series":series,"parts":parts}
+
 @router.get("/{campaign_id}")
 def detail(campaign_id:int,response:Response,user=Depends(manager)):
     response.headers["Cache-Control"]="no-store"
