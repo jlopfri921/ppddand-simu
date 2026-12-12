@@ -439,6 +439,49 @@ def analysis_competencies(cid:int,response:Response,user=Depends(analyst)):
             model=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]
             return competency_snapshot(correction_snapshot(conn,cid,row),model)
 
+report_reader=require_roles("results","leadership")
+
+class ReportRequest(BaseModel):
+    model_config={"extra":"forbid","str_strip_whitespace":True}
+    convocation_id:int=Field(gt=0)
+    recipient:Literal["direction","etcp","faculty","department","other"]
+    recipient_detail:str|None=Field(default=None,min_length=1,max_length=150)
+    purpose:str=Field(min_length=1,max_length=500)
+    @model_validator(mode="after")
+    def check_recipient(self):
+        if self.recipient in ("department","other") and not self.recipient_detail:
+            raise ValueError("Identifique el destinatario")
+        return self
+
+@router.get("/reports/convocations")
+def report_catalog(response:Response,user=Depends(report_reader)):
+    return analysis_catalog(response,user)
+
+@router.post("/reports/preview")
+def report_preview(body:ReportRequest,response:Response,user=Depends(report_reader)):
+    from datetime import datetime,timezone
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        with conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            row=conn.execute("""SELECT c.id,c.status,c.exam_version_id,c.scheduled_at,s.name,g.name
+                FROM convocations c JOIN subjects s ON s.id=c.subject_id
+                JOIN training_groups g ON g.id=c.group_id
+                WHERE c.id=%s AND c.status='closed' AND c.exam_version_id IS NOT NULL""",(body.convocation_id,)).fetchone()
+            if not row:raise HTTPException(404,"Convocatoria cerrada no disponible")
+            snapshot=correction_snapshot(conn,row[0],row[:3])
+            stats=aggregate_snapshot(snapshot)
+            model=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]
+            competencies=competency_snapshot(snapshot,model)
+    return {"schema_version":1,"status":"draft","reference_kind":"simulator",
+        "generated_at":datetime.now(timezone.utc).isoformat(),
+        "recipient":body.recipient,"recipient_detail":body.recipient_detail,"purpose":body.purpose,
+        "scope":{"convocation_id":row[0],"exam_version_id":row[2],"scheduled_at":row[3],"subject":row[4],"group":row[5]},
+        "statistics":stats,"competencies":competencies,
+        "methodology":"Media de porcentajes individuales válidos, con ponderación por unidad cuando procede. Indicadores curriculares descriptivos, no escalas calibradas.",
+        "limitations":["Resultados de simulación, no oficiales.","Supresión de celdas pequeñas y complementarias.","No se acredita comparabilidad externa ni causalidad.","Borrador sujeto a revisión humana; no implica envío ni concede acceso al destinatario."],
+        "external_comparison_enabled":False}
+
 @router.get("/analysis/convocations/{cid}")
 def analysis_convocation(cid:int,response:Response,user=Depends(analyst)):
     response.headers["Cache-Control"]="no-store"
