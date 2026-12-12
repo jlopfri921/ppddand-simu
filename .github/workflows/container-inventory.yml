@@ -8,6 +8,10 @@ on:
       - deploy/Dockerfile.postgres
       - backend/Dockerfile
       - frontend/Dockerfile
+      - frontend/.dockerignore
+      - 'frontend/scripts/**'
+      - frontend/package.json
+      - frontend/tsconfig.json
       - backend/requirements.lock
       - frontend/package-lock.json
       - compose.yml
