@@ -4,6 +4,7 @@ on:
   push:
     branches: [feature/initial-architecture]
     paths:
+      - .github/candidate-validation.json
       - 'compose*.yml'
       - deploy/Dockerfile.postgres
       - deploy/Dockerfile.caddy
