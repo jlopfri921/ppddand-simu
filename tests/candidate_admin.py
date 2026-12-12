@@ -130,4 +130,23 @@ configured = next(x for x in call(manager, "/api/teacher/convocations")["convoca
 assert configured["visual_template"] == "classic"
 assert configured["exam_version_id"] == model["version_id"]
 print("Candidate exam preparation and template authorization passed")
+# Generate actual credentials in memory, never export or log them.
+request = urllib.request.Request(base + path + "/credentials",
+    data=json.dumps({"count":33}).encode(), method="POST",
+    headers={"Content-Type":"application/json"})
+with manager.open(request,timeout=15) as response:
+    assert response.headers.get_content_type()=="application/pdf"
+    pdf=response.read()
+    assert pdf.startswith(b"%PDF")
+assert len(call(manager,path+"/participants")["participants"])==33
+assert len(call(applicator,path+"/participants")["participants"])==33
+call(anon,path+"/participants",expected=401)
+call(manager,path+"/participants/1/distributed","PUT",{"distributed":True})
+call(manager,path+"/credentials","POST",{"count":33},409)
+call(applicator,path+"/open","POST",{})
+assert call(applicator,path+"/supervision")["status"]=="open"
+call(manager,path+"/visual-template","PUT",{"visual_template":"modern"},404)
+assert next(x for x in call(manager,"/api/teacher/convocations")["convocations"] if x["id"]==cid)["visual_template"]=="classic"
+print("Candidate credentials, participant preparation and opening passed")
+
 print("Candidate administrator bootstrap, recovery enrollment and teacher management passed")
