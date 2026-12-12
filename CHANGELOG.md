@@ -1,0 +1,30 @@
+# Historial de cambios
+
+## En desarrollo — preparación de 1.0.0
+
+Versión visible actual: 0.1.0-dev. Sin fecha de release, etiqueta ni publicación 1.0.0.
+
+### Funcionalidades incorporadas
+
+- Administración institucional independiente y permisos docentes granulares, activación y revocación de sesiones.
+- Banco de preguntas versionado, estímulos, rúbricas, recursos multimedia y revisión privada de recursos liberados autorizados.
+- Perfiles de evaluación, constructor de modelos, campañas y convocatorias; elección de plantilla clásica/moderna antes de apertura.
+- Motor de examen con tipologías variadas, temporización, escucha, respuestas persistentes, entrega y supervisión de incidencias.
+- Corrección automática, manual y agrupada, ponderaciones y escala interna; asistencia IA opcional con decisión humana.
+- Análisis agregado y curricular, referencias contextualizadas, supresión por privacidad, informes y planes de mejora, exportación PDF/DOCX.
+- Instalación Docker, HTTPS local, documentación por responsabilidades y procedimientos de recuperación.
+
+### Integridad y pruebas
+
+- Migración 0054: revisión de resultado obligatoria para propuestas IA aceptadas o modificadas, sin reescribir la migración anterior.
+- Actualización 0050 a 0054 y recuperación de copia previa verificadas en Database upgrade #8.
+- Candidata #35: instalación limpia, recorrido sintético, integridad SQL, persistencia, restauración y dos aulas de 30 alumnos sin errores.
+- CI #1410: regresión completa superada en e7e7b7283ff3f7a38f9552f92102c07609a8b246.
+
+### Pendientes antes de publicación
+
+- Aceptación de candidata única, prueba real de Ollama, recuperación administrativa completa y comprobaciones manuales visuales/accesibilidad.
+- Decisión explícita sobre licencia propia y cumplimiento de distribución de terceros.
+- Autorización institucional y revisión específica antes de cualquier tratamiento de datos reales.
+
+Véase [registro de aceptación](docs/F3_02_CANDIDATE_ACCEPTANCE.md). Estas notas describen trabajo incorporado en la rama de desarrollo y no constituyen una release.
