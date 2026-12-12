@@ -3,7 +3,19 @@ import re
 from fastapi.routing import APIRoute
 from app import app
 
-routes = [route for route in app.routes if isinstance(route, APIRoute)]
+# Recent FastAPI versions can keep included routers as nested route objects.
+# Use the effective route iterator exposed by the router when available;
+# otherwise inspect the registered tree and preserve inclusion prefixes.
+def effective_routes(router):
+    for route in router.routes:
+        if isinstance(route, APIRoute):
+            yield route
+        elif hasattr(route, "original_router"):
+            yield from effective_routes(route.original_router)
+        elif hasattr(route, "routes"):
+            yield from effective_routes(route)
+
+routes = list(effective_routes(app.router))
 assert routes, "No API routes registered"
 def shape(path):
     return re.sub(r"\{[^}]+\}", "{}", path)
@@ -18,7 +30,7 @@ for path, methods in schema["paths"].items():
     for method, operation in methods.items():
         if method.upper() not in {"GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS","TRACE"}:
             continue
-        assert (method.upper(), shape(path)) in keys
+        assert (method.upper(), shape(path)) in keys, ("Documented route missing from runtime inventory", method, path, sorted(keys))
         operations.append(operation["operationId"])
 assert len(operations) == len(set(operations)), "Duplicate OpenAPI operation IDs"
 expected = {(method.lower(), route.path_format) for route in routes if route.include_in_schema for method in route.methods}
