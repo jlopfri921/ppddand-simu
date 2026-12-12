@@ -2,7 +2,10 @@ services:
   frontend:
     ports: !reset []
   gateway:
-    image: caddy:2.11-alpine
+    image: ppddand-simu-gateway:local
+    build:
+      context: ./deploy
+      dockerfile: Dockerfile.caddy
     environment:
       PPDD_SITE: ${PPDD_SITE:-localhost}
     ports:
