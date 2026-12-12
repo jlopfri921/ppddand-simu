@@ -21,7 +21,25 @@ export default function Student(){
  async function load(){const s=await api("me");const x=await api("exam");setSession(s);setExam(x);setServerNow(x.server_now);setIndex(0)}
  useEffect(()=>{load().catch(()=>{})},[]);
  const remaining=useExamClock(session?.expires_at??null,serverNow);
- useEffect(()=>{if(!session||exam?.submitted)return;const t=setInterval(()=>{api("heartbeat","POST",{}).then(d=>setServerNow(d.server_now)).catch(e=>setMessage(e.message))},10000);return()=>clearInterval(t)},[session,exam?.submitted]);
+ useEffect(()=>{
+  if(!session||exam?.submitted)return;
+  let cancelled=false,inFlight=false;
+  async function sync(){
+    if(cancelled||inFlight)return;
+    inFlight=true;
+    try{
+      const d=await api("heartbeat","POST",{});
+      if(cancelled)return;
+      setSession(old=>old?{...old,expires_at:d.expires_at,duration_minutes:d.duration_minutes}:old);
+      setServerNow(d.server_now);
+    }catch(e){if(!cancelled)setMessage(e instanceof Error?e.message:String(e))}
+    finally{inFlight=false}
+  }
+  const t=setInterval(()=>void sync(),10000);
+  const onVisible=()=>{if(document.visibilityState==="visible")void sync()};
+  document.addEventListener("visibilitychange",onVisible);
+  return()=>{cancelled=true;clearInterval(t);document.removeEventListener("visibilitychange",onVisible)}
+ },[session?.position,session?.title,session?.part,exam?.submitted]);
  async function act(fn:()=>Promise<void>){setBusy(true);setMessage("");try{await fn()}catch(e){setMessage(e instanceof Error?e.message:"Error de conexión")}finally{setBusy(false)}}
  async function save(id:string,a:Answer){await api("answers/"+encodeURIComponent(id),"PUT",a);setExam(x=>x?{...x,answers:{...x.answers,[id]:a}}:x);setMessage("Respuesta guardada")}
  const [draftText,setDraftText]=useState("");
