@@ -1,5 +1,6 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
 const browser=await chromium.launch({headless:true});
 try {
  const page=await browser.newPage();
@@ -173,7 +174,7 @@ try {
   else if(path==="/api/teacher/me")data={id:2,idea_id:"ci_corrector",roles:["corrector"]};
   else if(path==="/api/teacher/spaces/corrector")data={message:"Corrector"};
   else if(path==="/api/teacher/correction/convocations")data={convocations:[{id:41,title:"Convocatoria sintética",group_name:"2 ESO",subject_name:"Francés"}]};
-  else if(path===resultPath)data={corrected:true,corrector_ids:[2],participants:[{position:1,submitted:true,finish_reason:"submitted",items:[],grouped_items:[{group_id:"u1-g1",title:"Bloque escrito",question_ids:["q1","q2"],status:score===null?"pending":"partial",score,max_score:6,manual:true,criterion_codes:levels? [{criterion_index:0,title:"Adecuación",level_index:1,label:"Completo",response_code:"C1"},{criterion_index:1,title:"Claridad",level_index:0,label:"Inicial",response_code:"C0"}]:[]}],score,max_score:6}]};
+  else if(path===resultPath)data={corrected:true,corrector_ids:[2],participants:[{position:1,submitted:true,finish_reason:"submitted",items:[],grouped_items:[{group_id:"u1-g1",title:"Bloque escrito",question_ids:["q1","q2"],status:score===null?"pending":"partial",score,max_score:6,manual:true,criterion_codes:levels? [{criterion_index:0,title:"Adecuación",level_index:1,label:"Completo",response_code:"C1"},{criterion_index:1,title:"Claridad",level_index:0,label:"Inicial",response_code:"=2+2"}]:[]}],score,max_score:6}]};
   else if(path===detailPath&&method==="GET")data={title:"Bloque escrito",status:score===null?"pending":"partial",responses:[{question_id:"q1",prompt:"Primera pregunta",stimulus_text:"Texto sintético",answer:"Respuesta de prueba"},{question_id:"q2",prompt:"Segunda pregunta",stimulus_text:"",answer:""}],rubric:{title:"Rúbrica sintética",criteria:[criterion("Adecuación"),criterion("Claridad")]},levels,revision,max_score:6,score};
   else if(path===detailPath&&method==="PUT"){
    const body=route.request().postDataJSON();
@@ -199,9 +200,23 @@ try {
  await save.click();
  await correction.getByText("Corrección conjunta guardada",{exact:true}).waitFor();
  await correction.getByText("[Adecuación: C1 (Completo)]",{exact:true}).waitFor();
- await correction.getByText("[Claridad: C0 (Inicial)]",{exact:true}).waitFor();
+ await correction.getByText("[Claridad: =2+2 (Inicial)]",{exact:true}).waitFor();
  await correction.getByText("Puntuación guardada: 3 / 6",{exact:true}).waitFor();
  assert.equal(writes,1);
+ const downloadPromise=correction.waitForEvent("download");
+ await correction.getByRole("button",{name:"Descargar códigos CSV",exact:true}).click();
+ const download=await downloadPromise;
+ assert.equal(download.suggestedFilename(),"SIM-41-codificacion.csv");
+ const csv=await readFile(await download.path(),"utf8");
+ assert.equal(csv.charCodeAt(0),0xFEFF);
+ const rows=csv.slice(1).split("\r\n");
+ assert.equal(rows.length,4);
+ assert.equal(rows[0].split(";").length,13);
+ assert.equal(rows[1],'"41";"1";"Bloque";"u1-g1";"";"partial";"3";"6";"";"";"";"";""');
+ assert.ok(rows[2].endsWith(';"Adecuación";"Completo";"C1"'));
+ assert.ok(rows[3].endsWith(';"Claridad";"Inicial";"\'=2+2"'));
+ assert.ok(!csv.includes("Respuesta de prueba")&&!csv.includes("ci_corrector"));
+ console.log("CSV download, columns, criterion codes and formula protection passed (mock API)");
  conflict=true;
  await save.click();
  await correction.getByText("Otra corrección ha modificado el grupo",{exact:true}).waitFor();
