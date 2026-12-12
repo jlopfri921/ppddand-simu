@@ -130,7 +130,7 @@ try {
  console.log("Historical question and rubric browser test passed (mock API)");
  await page.getByRole("button",{name:"Biblioteca de rúbricas",exact:true}).click();
  await page.getByRole("heading",{name:"Biblioteca de rúbricas",exact:true}).waitFor();
- await page.getByLabel("Materia",{exact:true}).selectOption("1");
+ await page.getByRole("combobox",{name:/^Materia/}).selectOption("1");
  await page.getByLabel("Título",{exact:true}).fill("Rúbrica codificada CI");
  const rubricCodes=page.getByLabel("Código cualitativo (opcional)",{exact:true});
  await rubricCodes.nth(0).fill("N0");
@@ -141,11 +141,11 @@ try {
  await page.getByRole("button",{name:"Banco de preguntas",exact:true}).click();
  await page.getByRole("button",{name:"Nueva pregunta",exact:true}).click();
  const identification=page.getByRole("group",{name:"Identificación",exact:true});
- await identification.getByLabel("Materia",{exact:true}).selectOption("1");
+ await identification.getByRole("combobox",{name:/^Materia/}).selectOption("1");
  await identification.getByLabel("Título",{exact:true}).fill("Pregunta codificada CI");
- await identification.getByLabel("Tipo",{exact:true}).selectOption("open_text");
+ await identification.getByRole("combobox",{name:/^Tipo/}).selectOption("open_text");
  await page.getByLabel("Enunciado",{exact:true}).fill("Respuesta sintética");
- await page.getByLabel("Rúbrica",{exact:false}).selectOption("10");
+ await page.getByRole("combobox",{name:/^Rúbrica/}).selectOption("10");
  const coding=page.getByRole("group",{name:"Codificación cualitativa por ítem (opcional)",exact:true});
  await coding.getByRole("checkbox",{name:"Configurar códigos de respuesta"}).check();
  await coding.getByLabel("Correcta",{exact:true}).fill("2");
