@@ -88,3 +88,6 @@ app.include_router(campaigns_router)
 
 from ai_provider import router as ai_router
 app.include_router(ai_router)
+
+from released import router as released_router
+app.include_router(released_router)
