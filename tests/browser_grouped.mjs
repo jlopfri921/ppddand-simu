@@ -6,9 +6,12 @@ try {
  const failures=[];
  page.on("pageerror",e=>failures.push(e.message));
  const subject={id:1,name:"Francés"};
- const rubric={version_id:10,subject_id:1,content:{title:"Rúbrica sintética",criteria:[{levels:[{points:"0"},{points:"3"}]}]}};
+ const rubric={id:5,version:2,version_id:10,subject_id:1,content:{title:"Rúbrica sintética",criteria:[{levels:[{points:"0"},{points:"3"}]}]}};
  const questions=[1,2].map(id=>({id,version_id:id,version:1,review_status:"validated",content:{title:"Pregunta escrita "+id,prompt:"Respuesta "+id,type:"open_text",points:"3",stimulus:""}}));
  let saved;
+ const oldRubric={id:9,version:1,content:{title:"Rúbrica histórica",criteria:[{levels:[{points:"0"},{points:"6"}]}]}};
+ const oldQuestions=[101,102].map((version_id,i)=>({id:i+1,version_id,subject_id:1,version:1,review_status:"validated",content:{title:"Pregunta histórica "+(i+1),prompt:"Texto histórico",type:"open_text",points:"5",stimulus:""}}));
+ let historicalReads=0,rubricReads=0;
  await page.route("**/api/**",async route=>{
   const path=new URL(route.request().url()).pathname;
   const method=route.request().method();
@@ -19,6 +22,13 @@ try {
   else if(path==="/api/teacher/spaces/manager")data={message:"Gestor"};
   else if(path==="/api/teacher/convocations/catalog")data={subjects:[subject],groups:[],years:[]};
   else if(path==="/api/teacher/rubrics")data={rubrics:[rubric]};
+  else if(path==="/api/teacher/rubrics/5/versions"){rubricReads++;data={versions:[{id:10,version:2,content:rubric.content},oldRubric]};}
+  else if(path==="/api/teacher/exam-drafts")data={drafts:[{id:77,subject_id:1,title:"Borrador histórico",revision:1,updated_at:"2026-01-01T00:00:00Z"}]};
+  else if(path==="/api/teacher/exam-drafts/77"){
+   if(method==="PUT"){data={id:77,revision:2};}
+   else data={id:77,subject_id:1,revision:1,payload:{subject_id:1,code:"CI-HISTORIC",title:"Modelo histórico",instructions:"",result_scale:100,units:[{title:"Unidad histórica",stimulus_version_id:null,question_version_ids:[101,102],grouped_rubrics:[{title:"Bloque histórico",rubric_version_id:9,question_version_ids:[101,102]}],weight:null,points_override:{}}],evaluation:{mode:"faithful",duration_minutes:60,warning_minutes:[10,5,1]}}};
+  }
+  else if(path==="/api/teacher/bank/questions/versions/101/detail"||path==="/api/teacher/bank/questions/versions/102/detail"){historicalReads++;data=oldQuestions.find(q=>q.version_id===Number(path.split("/").at(-2)));}
   else if(path==="/api/teacher/bank/questions")data={questions};
   else if(path==="/api/teacher/bank/stimuli")data={stimuli:[]};
   else if(path==="/api/teacher/bank/media")data={media:[]};
@@ -47,6 +57,20 @@ try {
  assert.equal(saved.units[0].grouped_rubrics[0].rubric_version_id,10);
  assert.deepEqual(failures,[]);
  console.log("Grouped builder browser test passed (mock API)");
+ await page.getByRole("button",{name:"Mis borradores"}).click();
+ page.once("dialog",dialog=>dialog.accept());
+ await page.locator("article").filter({has:page.getByText("Borrador histórico",{exact:true})}).getByRole("button",{name:"Abrir",exact:true}).click();
+ await page.getByRole("checkbox",{name:"Pregunta histórica 1",exact:true}).waitFor();
+ await page.getByRole("checkbox",{name:"Pregunta histórica 2",exact:true}).waitFor();
+ await page.getByText("1 unidades · 2 preguntas · 6.00 puntos máximos · 1 bloques conjuntos",{exact:true}).waitFor();
+ assert.equal(await page.getByRole("combobox",{name:/^Rúbrica/}).inputValue(),"9");
+ assert.ok(historicalReads>=2&&rubricReads>=1);
+ await page.getByRole("button",{name:"Guardar modelo completo"}).click();
+ await page.getByText("Modelo guardado: versión 99",{exact:false}).waitFor();
+ assert.deepEqual(saved.units[0].question_version_ids,[101,102]);
+ assert.equal(saved.units[0].grouped_rubrics[0].rubric_version_id,9);
+ assert.deepEqual(failures,[]);
+ console.log("Historical question and rubric browser test passed (mock API)");
  // A separate browser context models an assigned corrector, not a manager.
  const correction=await browser.newPage({viewport:{width:390,height:844}});
  correction.on("pageerror",e=>failures.push(e.message));
