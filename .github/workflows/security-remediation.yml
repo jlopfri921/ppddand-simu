@@ -33,7 +33,7 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/candidate"
           P="$RUNNER_TEMP/candidate/bin"
-          sed -E '/^fastapi==/d; /^Pillow[<>=]/Id' backend/requirements.txt > candidate-evidence/requirements.in
+          sed -E '/^fastapi==/d; /^starlette==/d; /^Pillow[<>=]/Id' backend/requirements.txt > candidate-evidence/requirements.in
           printf '\nfastapi\nstarlette>=1.3.1,<2\nPillow==13.0.0\n' >> candidate-evidence/requirements.in
           "$P/pip" install -r candidate-evidence/requirements.in
           "$P/pip" check
@@ -46,8 +46,8 @@ jobs:
       - name: Record candidate manifests
         if: always()
         run: |
-          for f in candidate-evidence/requirements.in candidate-evidence/requirements.lock candidate-evidence/package.json; do
-            if [ -f "$f" ]; then echo "BEGIN $f"; cat "$f"; echo "END $f"; fi
+          for f in candidate-evidence/requirements.in candidate-evidence/requirements.lock candidate-evidence/package.json candidate-evidence/package-lock.json; do
+            if [ -f "$f" ]; then sha256sum "$f"; echo "BEGIN $f"; cat "$f"; echo "END $f"; fi
           done
       - uses: actions/upload-artifact@v4
         if: always()
