@@ -1424,7 +1424,7 @@ print("Grouped rubric and explicit scoring integration passed",flush=True)
 
 # Short-answer policy integration: synthetic answers, no official material.
 short_policy={"accepted_answers":["école","collège"],"case_sensitive":False,"ignore_accents":False}
-short_spec={"subject_id":subject,"title":"Respuesta breve sintética CI","prompt":"Escriba una palabra.","type":"short_text","points":"4","short_text_policy":short_policy}
+short_spec={"subject_id":subject,"title":"Respuesta breve sintética CI","prompt":"Escriba una palabra.","type":"short_text","points":"4","short_text_policy":short_policy,"response_coding":{"correct":"2","incorrect":"X","omitted":"9"}}
 short_created=call(teacher,bankpath,"POST",short_spec,201)
 short_vid=short_created["version_id"]
 short_review=bankpath+f"/versions/{short_vid}/review"
@@ -1473,6 +1473,8 @@ call(corrector,short_path+"/correction/run","POST",{})
 short_results=call(corrector,short_path+"/correction")["participants"]
 assert [(p["items"][0]["status"],p["score"],p["normalized_score"]) for p in short_results]==[("correct",4,100),("incorrect",0,0),("omitted",0,0)]
 assert all(p["evaluation_complete"] and p["max_score"]==4 for p in short_results)
+assert [p["items"][0]["response_code"] for p in short_results]==["2","X","9"]
+assert all(not p["items"][0]["response_code_missing"] for p in short_results)
 assert ci_sql(f"SELECT count(*) FROM correction_items WHERE convocation_id={short_cid}")=="3"
 print("Short-answer publication, student privacy, persistence and scoring integration passed",flush=True)
 
