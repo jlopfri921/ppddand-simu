@@ -46,4 +46,55 @@ try {
  assert.equal(saved.units[0].grouped_rubrics[0].rubric_version_id,10);
  assert.deepEqual(failures,[]);
  console.log("Grouped builder browser test passed (mock API)");
+ // A separate browser context models an assigned corrector, not a manager.
+ const correction=await browser.newPage({viewport:{width:390,height:844}});
+ correction.on("pageerror",e=>failures.push(e.message));
+ let revision=0,levels=null,score=null,conflict=false,writes=0;
+ const detailPath="/api/teacher/convocations/41/grouped-correction/1/u1-g1";
+ const resultPath="/api/teacher/convocations/41/correction";
+ const criterion=(title)=>({title,levels:[{label:"Inicial",descriptor:"Insuficiente",points:"0"},{label:"Completo",descriptor:"Adecuado",points:"3"}]});
+ await correction.route("**/api/**",async route=>{
+  const path=new URL(route.request().url()).pathname;
+  const method=route.request().method();
+  let data;
+  if(path==="/api/health")data={database:"postgresql"};
+  else if(path==="/api/spaces")data={spaces:[{id:"corrector",name:"Corrector",description:"Docente"}]};
+  else if(path==="/api/teacher/me")data={id:2,idea_id:"ci_corrector",roles:["corrector"]};
+  else if(path==="/api/teacher/spaces/corrector")data={message:"Corrector"};
+  else if(path==="/api/teacher/correction/convocations")data={convocations:[{id:41,title:"Convocatoria sintética",group_name:"2 ESO",subject_name:"Francés"}]};
+  else if(path===resultPath)data={corrected:true,corrector_ids:[2],participants:[{position:1,submitted:true,finish_reason:"submitted",items:[],grouped_items:[{group_id:"u1-g1",title:"Bloque escrito",question_ids:["q1","q2"],status:score===null?"pending":"partial",score,max_score:6,manual:true}],score,max_score:6}]};
+  else if(path===detailPath&&method==="GET")data={title:"Bloque escrito",status:score===null?"pending":"partial",responses:[{question_id:"q1",prompt:"Primera pregunta",stimulus_text:"Texto sintético",answer:"Respuesta de prueba"},{question_id:"q2",prompt:"Segunda pregunta",stimulus_text:"",answer:""}],rubric:{title:"Rúbrica sintética",criteria:[criterion("Adecuación"),criterion("Claridad")]},levels,revision,max_score:6,score};
+  else if(path===detailPath&&method==="PUT"){
+   const body=route.request().postDataJSON();
+   if(conflict||body.expected_revision!==revision){await route.fulfill({status:409,json:{detail:"Otra corrección ha modificado el grupo"}});return;}
+   assert.deepEqual(body.levels,[1,0]);
+   levels=body.levels;score=3;revision++;writes++;data={score,max_score:6,revision,status:"partial"};
+  }else{await route.fulfill({status:404,json:{detail:"Ruta sintética no prevista"}});return;}
+  await route.fulfill({json:data});
+ });
+ await correction.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
+ await correction.getByRole("button",{name:"Acceso docente"}).click();
+ await correction.getByRole("button",{name:"Consultar espacio"}).click();
+ await correction.getByRole("button",{name:"Abrir corrección",exact:true}).click();
+ await correction.getByRole("button",{name:"Ver ítems"}).click();
+ await correction.getByRole("button",{name:"Corregir bloque conjunto"}).click();
+ await correction.getByText("Respuesta de prueba",{exact:true}).waitFor();
+ await correction.getByText("Sin respuesta",{exact:true}).waitFor();
+ const save=correction.getByRole("button",{name:"Guardar corrección conjunta"});
+ assert.equal(await save.isDisabled(),true);
+ await correction.getByRole("group",{name:"Adecuación",exact:true}).getByRole("radio",{name:/Completo/}).check();
+ assert.equal(await save.isDisabled(),true);
+ await correction.getByRole("group",{name:"Claridad",exact:true}).getByRole("radio",{name:/Inicial/}).check();
+ await save.click();
+ await correction.getByText("Corrección conjunta guardada",{exact:true}).waitFor();
+ await correction.getByText("Puntuación guardada: 3 / 6",{exact:true}).waitFor();
+ assert.equal(writes,1);
+ conflict=true;
+ await save.click();
+ await correction.getByText("Otra corrección ha modificado el grupo",{exact:true}).waitFor();
+ assert.equal(writes,1);
+ assert.deepEqual(failures,[]);
+ await correction.close();
+ console.log("Grouped correction browser test passed (mock API)");
+
 } finally {await browser.close();}
