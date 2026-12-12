@@ -1133,6 +1133,38 @@ assert approved["review_status"]=="validated"
 validated=call(teacher,versions_path)["versions"][0]
 assert validated["review_status"]=="validated" and validated["content"]["released_source"]==source
 assert call(teacher,review_path)["events"][0]["actor_id"]==other_account["id"]
+# End-to-end synthetic released question: model, independent publication, application and scoring.
+released_model=call(teacher,composite_path,"POST",{**complete,"code":"CI-RELEASED-MODEL","title":"Simulacro de recurso digitalizado CI","units":[{"title":"Actividad digitalizada","question_version_ids":[v2["id"]]}]},201)
+released_vid=released_model["version_id"]
+released_pub=vp+str(released_vid)+"/publication"
+assert call(teacher,released_pub)["blockers"]==[]
+submitted=call(teacher,released_pub,"POST",{"status":"in_review","note":"Simulacro sintético CI"},201)
+approved_model=call(other_manager,released_pub,"POST",{"status":"approved","note":"Contraste independiente CI","expected_event_id":submitted["id"]},201)
+call(teacher,released_pub,"POST",{"status":"published","note":"Publicación interna de prueba CI","expected_event_id":approved_model["id"]},201)
+rcid=call(teacher,"/api/teacher/convocations","POST",{**payload,"title":"Aplicación recurso liberado sintético CI"},201)["id"]
+rpath=f"/api/teacher/convocations/{rcid}"
+call(teacher,rpath+"/exam-version","PUT",{"exam_version_id":released_vid})
+call(teacher,rpath+"/applicators","PUT",{"teacher_ids":[app["id"]]})
+call(teacher,rpath+"/correctors","PUT",{"teacher_ids":[cor["id"]]})
+req=urllib.request.Request(base+rpath+"/credentials",data=b'{"count":3}',method="POST",headers={"Content-Type":"application/json"})
+with teacher.open(req,timeout=15) as result:
+    passwords=re.findall(r"Clave: ([A-Za-z0-9_-]+)",PdfReader(BytesIO(result.read())).pages[0].extract_text())
+call(applicator,rpath+"/open","POST",{})
+rpupil=client()
+call(rpupil,"/api/student/login","POST",{"convocation":f"SIM-{rcid}","username":f"SIM{rcid}-01","password":passwords[0]})
+rexam=call(rpupil,"/api/student/exam")
+assert len(rexam["questions"])==1
+rq=rexam["questions"][0]
+assert rq["prompt"]==bankq["prompt"] and rq["options"]==bankq["options"]
+assert not ({"correct_index","points","released_source","provenance","rubric"} & set(rq))
+call(rpupil,"/api/student/answers/"+rq["id"],"PUT",{"choice":0})
+call(rpupil,"/api/student/submit","POST",{})
+call(applicator,rpath+"/close","POST",{})
+call(corrector,rpath+"/correction/run","POST",{})
+rr=call(corrector,rpath+"/correction")["participants"][0]
+assert rr["score"]==rr["max_score"]==1
+print("Released synthetic question end-to-end simulation passed",flush=True)
+
 
 # Multimedia transfer must reject other owners, stale revisions and unconfirmed association.
 media_transfer=released_detail+"/media/images/"+("a"*64)+"/transfer"
