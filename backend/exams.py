@@ -3,8 +3,7 @@ from typing import Literal
 from psycopg.rows import dict_row
 from fastapi import APIRouter,Depends,HTTPException,Response
 from pydantic import BaseModel,Field,model_validator
-from teachers import require_roles
-from convocations import owned_draft
+from teachers import require_roles, owned_draft
 
 router=APIRouter(prefix="/api/teacher")
 manager=require_roles("manager")
