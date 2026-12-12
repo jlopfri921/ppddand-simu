@@ -101,6 +101,10 @@ jobs:
               findings = [v for result in data["Results"] for v in (result.get("Vulnerabilities") or [])]
               counts = collections.Counter(v["Severity"] for v in findings)
               print(service, "severity counts:", dict(counts))
+              for result in data["Results"]:
+                  for v in (result.get("Vulnerabilities") or []):
+                      if v["Severity"] in ("HIGH", "CRITICAL"):
+                          print("FINDING_TARGET", service, result.get("Target"), result.get("Type"), v["VulnerabilityID"], v["PkgName"])
               for v in findings:
                   if v["Severity"] in ("HIGH", "CRITICAL"):
                       print(service, v["VulnerabilityID"], v["PkgName"], v["InstalledVersion"], "fixed:", v.get("FixedVersion",""), v["Severity"])
