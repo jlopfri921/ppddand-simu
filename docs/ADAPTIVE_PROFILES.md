@@ -50,3 +50,21 @@ Condiciones de cierre: CI verde en la revisión consolidada, revisión de fallos
 La revisión dbaacb558807da40d4669141856c8e4b4cbb49e2 supera CI 646 y 647 (https://github.com/jlopfri921/ppddand-simu/actions/runs/48985688985). T01–T07 cuentan con evidencia automatizada positiva. Se cierra la validación automatizada del contrato temporal, no la aceptación del centro ni la certificación de fidelidad oficial. La CI documental 645 seguía en ejecución al consultar; la revisión posterior 647 ya estaba superada.
 
 Bloqueos de aceptación 1.0 que deben revisarse separadamente: contraste visual y procedimental oficial; perfiles declarativos versionados y aislamiento histórico; revisión individual de materiales liberados y autorización de reutilización; validación pedagógica de reglas de corrección y publicación; ensayo de despliegue, copia/restauración y aceptación con datos ficticios. El estado de implementación de cada bloqueo debe contrastarse con el código actual antes de declararlo pendiente o completado. No se autoriza publicación ni promoción a main mediante este registro.
+
+## F2.13 — Matriz de aceptación de la interfaz del alumnado
+Registro 12/12/2026, revisión funcional 2026fc010f15d2e53120f63d4fa47dc2d62bdd2f. La implementación de los ocho bloques está incorporada; cierre de aceptación pendiente de CI consolidada.
+
+| ID | Criterio | Evidencia | Estado observado |
+|---|---|---|---|
+| V01 | Identidad institucional antes y después de autenticación; aviso no oficial | Student.tsx, main.tsx; d696622 | CI 652 superada |
+| V02 | Acceso ficticio, instrucciones y duración asignada | Student.tsx; 612db17 | CI 653/654 superada |
+| V03 | Estímulo y actividad en columnas adaptables | Student.tsx, style.css; 4b15976 | CI 659/660 superada |
+| V04 | Estados accesibles y protección de navegación | Student.tsx, style.css; 06e4b11 | CI 663/664 superada |
+| V05 | Resumen previo, confirmación y pantalla final | Student.tsx, style.css; 8a07a7a | CI 667/668 superada |
+| V06 | Comprobación técnica opcional antes de acceso | Student.tsx, style.css; 96f571e | CI 671/672 superada |
+| V07 | Avisos de salida y estilos accesibles | Student.tsx, main.tsx, style.css; 1df8c77 | CI 673–677 en curso |
+| V08 | Recorrido Chromium, cuatro resoluciones y dos temas | tests/browser_grouped.mjs; 2026fc0 | CI 678/679 en curso |
+
+Las CI anteriores a V08 son evidencia de regresión general, no certificación específica de cada requisito visual. V08 usa API sintética, dos tipos de pregunta y comprobación de desbordamiento de documento; no sustituye pruebas de todos los tipos, dispositivos físicos, lector de pantalla ni auditoría WCAG. El tono de prueba requiere confirmación humana. Los avisos beforeunload dependen del navegador; no se garantiza recuperación de borradores sin guardar. El resumen de vencimiento usa el estado conocido por el navegador; falta contraste definitivo del servidor. La familiarización con preguntas independientes y sin convocatoria no queda cubierta por el panel técnico. La disposición de dos columnas y los colores son decisiones propias, no fidelidad oficial acreditada. No se declaran completos los perfiles visuales declarativos versionados por este rediseño.
+
+Cierre: comprobar CI 678/679 y corregir regresiones; conservar identidad inequívoca; registrar aceptación humana con datos ficticios. No promover a main ni publicar automáticamente. Siguiente revisión: F2.14, fidelidad metodológica y competencial, contrastando primero implementación existente y evidencias PED.
