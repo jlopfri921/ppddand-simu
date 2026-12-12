@@ -102,3 +102,20 @@ Limitaciones: cobertura y equilibrio son descriptivos, no baremos oficiales ni d
 ### F2.14.11 — Cierre técnico automatizado (12/12/2026)
 La revisión funcional e5f80eb2a146ba5e38a75b80318dbbcedd3bd96d supera CI 755 y 756 (https://github.com/jlopfri921/ppddand-simu/actions/runs/48992810180). La ejecución 756 acredita todos los pasos de integración, incluido Chromium, HTTPS, flujo positivo de seguridad, persistencia IA y recursos privados. Las regresiones de 743–754 se resolvieron en el entorno de pruebas mediante selectores accesibles y respuestas sintéticas completas de revisión y configuración/lotes IA. No se eliminan pruebas.
 C07: 729/730 y 755/756 superadas. C08: 733/734 y 755/756 superadas. C09: cierre técnico automatizado registrado; aceptación humana pendiente. Casos de código incorrecto y parcial sin código (cffca9a, 411a401) verificados; visualización multicriterio (0483943), editores (37891f6 y correcciones posteriores), exportación CSV (123ccb6, 09c3923), distribución de máximos (16cbefe, 8187945) incluidos en la revisión verde. Chromium usa API sintética; el CSV se descarga realmente y se comprueba su contenido y neutralización de fórmula, no su apertura en todas las aplicaciones ofimáticas. Los máximos se contrastan con preguntas individuales y rúbricas agrupadas actuales/históricas; no se acredita toda combinación posible de ponderaciones, overrides o competencias independientes en esa interfaz. No se retira la barrera de publicación competency_only. Se conservan las limitaciones pedagógicas y de derechos de la matriz anterior. CI 757–760 documental en curso al consultar. Se cierra F2.14 a nivel de desarrollo y regresión automatizada, no la aceptación del centro ni la 1.0.0. Siguiente: F2.15, contraste de perfiles declarativos y fidelidad con evidencias disponibles. No promover a main ni publicar.
+
+## F2.15.1 — Contraste inicial de perfiles declarativos
+Revisión documental 0781a79. El requisito original exige dos perfiles distintos con el mismo motor, configuración sin recompilar, aprobación independiente, importación/exportación segura y conservación histórica. La inspección de exams.py identifica EvaluationPolicy con identificador Literal and-eso-2025-2026, modos faithful/training, duración y avisos, catálogo GET /evaluation-profiles estático y restricciones de escucha colectiva. Esto es una política estructural parametrizada, no un registro declarativo versionado completo. timing.py no contiene referencias directas al identificador de perfil. El motor y las instantáneas de examen existentes deben reutilizarse.
+
+| ID | Capacidad | Estado inicial |
+|---|---|---|
+| P01 | Identificador y catálogo estructural | Parcial: referencia única estática |
+| P02 | Revisión y versión de esquema | No acreditada en política actual |
+| P03 | Presentación declarativa segura | No acreditada por el rediseño F2.13 |
+| P04 | Estructura y metodología | Parcial: políticas temporales y metadatos F2.14 |
+| P05 | Procedimientos por rol | Auditar implementación y fuentes |
+| P06 | Gestión y aprobación independiente | Auditar persistencia y rutas |
+| P07 | Instantánea histórica de perfil | Auditar vínculo examen/convocatoria y exposición pública |
+| P08 | Importación/exportación validada | No acreditada |
+| P09 | Dos perfiles y compatibilidad | Pendiente demostración |
+
+Siguiente: inspeccionar modelos/migraciones, composición y proyección pública del examen antes de diseñar el esquema. Conservar compatibilidad del identificador y política histórica; no inferir nuevas reglas oficiales ni permitir CSS/HTML/JS ejecutable. El segundo perfil podrá ser sintético de entrenamiento y deberá identificarse como tal, sin atribuirlo a una convocatoria oficial. La aceptación visual/procedimental necesita documentación y contraste humano. No se modifica código funcional ni se aprueba publicación en este inventario.
