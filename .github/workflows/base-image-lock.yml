@@ -35,6 +35,14 @@ jobs:
             docker buildx imagetools inspect "$ref" > "image-lock/$name.txt"
             digest=$(awk '$1=="Digest:" {print $2; exit}' "image-lock/$name.txt")
             printf '%s\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
+            case "$ref" in
+              *@sha256:*)
+                expected=${ref##*@}
+                test "$expected" = "$digest" || { echo "Pinned manifest mismatch: $ref" >&2; exit 1; }
+                printf 'Verified pinned manifest: %s\n' "$ref"
+                ;;
+              *) printf 'Unpinned manifest (review required): %s\n' "$ref" ;;
+            esac
             printf '%s\t%s\n' "$ref" "$digest" >> image-lock/digests.tsv
           done < image-lock/references.txt
           cat image-lock/digests.tsv
