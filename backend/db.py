@@ -6,6 +6,10 @@ class Base(DeclarativeBase):
     pass
 
 def database_url():
+    required = ("PGUSER", "PGPASSWORD", "PGHOST", "PGDATABASE")
+    missing = [key for key in required if not os.environ.get(key, "").strip()]
+    if missing:
+        raise RuntimeError("Missing database configuration: " + ", ".join(missing))
     return URL.create("postgresql+psycopg", username=os.environ["PGUSER"],
                       password=os.environ["PGPASSWORD"], host=os.environ["PGHOST"],
                       database=os.environ["PGDATABASE"])
