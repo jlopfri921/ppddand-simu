@@ -37,11 +37,16 @@ Estado registrado el 12 de diciembre de 2026. Perfil de referencia and-eso-2025-
 | ID | Criterio | Evidencia automatizada | Estado al registrar |
 |---|---|---|---|
 | T01 | Duraciones fieles 30/60, límites y avisos | tests/security_flow.py; 4ca3bec | CI 636/637 superada |
-| T02 | Selector temporal del constructor | frontend/src/CompositeBuilder.tsx; 9d2f78c | CI 630/631 superada; no prueba específica de selector en navegador |
+| T02 | Selector temporal del constructor | frontend/src/CompositeBuilder.tsx; tests/browser_grouped.mjs; dbaacb5 | CI 646/647 superada; API simulada |
 | T03 | Catálogo compatible | tests/security_flow.py; be4a449 | CI 634/635 superada |
 | T04 | Seis partes nuevas y seis históricas | tests/security_flow.py; 4ca3bec | CI 636/637 superada |
-| T05 | 1800 s ordinarios, 2700 s adaptados, vencimiento e independencia | tests/security_flow.py; 18e1fce | Pendiente CI 638/639 |
-| T06 | Recarga Chromium con plazo fijo | tests/browser_grouped.mjs; 6bf152b | Pendiente CI 640/641; API simulada |
-| T07 | Inactividad, pausa, reanudación y respuestas persistentes | tests/security_flow.py; c328bad | Pendiente CI 642/643; inactividad sintética |
+| T05 | 1800 s ordinarios, 2700 s adaptados, vencimiento e independencia | tests/security_flow.py; 18e1fce | CI 638/639 superada |
+| T06 | Recarga Chromium con plazo fijo | tests/browser_grouped.mjs; 6bf152b | CI 640/641 superada; API simulada |
+| T07 | Inactividad, pausa, reanudación y respuestas persistentes | tests/security_flow.py; c328bad | CI 642/643 superada; inactividad sintética |
 
 Condiciones de cierre: CI verde en la revisión consolidada, revisión de fallos y prueba de aceptación del centro con datos ficticios. El corte físico de red, la ejecución completa de las seis sesiones de 30 minutos sin acelerar el reloj, y el contraste de la duración con documentación oficial no quedan acreditados por estas pruebas. La prueba de 45 minutos es una adaptación sintética, no una prescripción oficial. No se modifica la política de publicación ni se habilita material original por esta fase.
+
+### Cierre técnico automatizado F2.12.6.6
+La revisión dbaacb558807da40d4669141856c8e4b4cbb49e2 supera CI 646 y 647 (https://github.com/jlopfri921/ppddand-simu/actions/runs/48985688985). T01–T07 cuentan con evidencia automatizada positiva. Se cierra la validación automatizada del contrato temporal, no la aceptación del centro ni la certificación de fidelidad oficial. La CI documental 645 seguía en ejecución al consultar; la revisión posterior 647 ya estaba superada.
+
+Bloqueos de aceptación 1.0 que deben revisarse separadamente: contraste visual y procedimental oficial; perfiles declarativos versionados y aislamiento histórico; revisión individual de materiales liberados y autorización de reutilización; validación pedagógica de reglas de corrección y publicación; ensayo de despliegue, copia/restauración y aceptación con datos ficticios. El estado de implementación de cada bloqueo debe contrastarse con el código actual antes de declararlo pendiente o completado. No se autoriza publicación ni promoción a main mediante este registro.
