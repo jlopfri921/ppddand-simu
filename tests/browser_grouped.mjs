@@ -560,6 +560,80 @@ try {
  assert.deepEqual(institutionalErrors,[]);
  await institutional.close();
  console.log("Institutional analysis and report browser workflow passed (mock API)");
+
+ // Staff administration and workspace grouping; API fixtures only.
+ const staffAdmin=await browser.newPage();
+ let accounts=[],createdStaff=null,updatedStaff=null;
+ await staffAdmin.route("**/api/**",async route=>{
+  const path=new URL(route.request().url()).pathname,method=route.request().method();
+  const reply=(json,status=200)=>route.fulfill({json,status});
+  if(path==="/api/spaces")return reply({spaces:[{id:"admin",name:"Administración",description:"CI"}]});
+  if(path==="/api/admin/status")return reply({configured:true});
+  if(path==="/api/admin/institution")return reply({institution:{name:"Centro CI",code:"",locality:"",province:"",contact_email:"",ordinary_capacity:30,administrative_capacity:33},years:[],subjects:[],groups:[]});
+  if(path==="/api/admin/teachers"&&method==="POST"){
+   createdStaff=route.request().postDataJSON();accounts=[{id:501,...createdStaff,enabled:true,activated:false}];
+   return reply({id:501,activation_code:"synthetic-activation-code",expires_at:"2027-01-01T10:00:00Z"},201);
+  }
+  if(path==="/api/admin/teachers/501/permissions"&&method==="PUT"){
+   updatedStaff=route.request().postDataJSON();accounts=[{...accounts[0],...updatedStaff}];return reply({ok:true});
+  }
+  if(path==="/api/admin/teachers")return reply({teachers:accounts});
+  return reply({});
+ });
+ await staffAdmin.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
+ await staffAdmin.getByRole("button",{name:"Abrir administración"}).click();
+ const createStaff=staffAdmin.locator("form").filter({has:staffAdmin.getByRole("heading",{name:"Alta docente",exact:true})});
+ await createStaff.getByLabel("Identificador IdEA").fill("ci_staff");
+ await createStaff.getByLabel("Correo corporativo").fill("staff@example.invalid");
+ await createStaff.getByLabel("Configuración predefinida").selectOption({label:"Profesorado aplicador"});
+ assert.equal(await createStaff.getByRole("checkbox",{name:"Aplicador",exact:true}).isChecked(),true);
+ assert.equal(await createStaff.getByRole("checkbox",{name:"Gestor",exact:true}).isChecked(),false);
+ await createStaff.getByRole("checkbox",{name:"Corrector",exact:true}).check();
+ assert.equal(createdStaff,null);
+ await createStaff.getByRole("button",{name:"Crear cuenta y código"}).click();
+ await staffAdmin.getByRole("heading",{name:"Código de activación privado"}).waitFor();
+ assert.deepEqual(createdStaff.roles,["applicator","corrector"]);
+ const editStaff=staffAdmin.locator("form").filter({has:staffAdmin.getByRole("heading",{name:"ci_staff",exact:true})});
+ await editStaff.getByLabel("Configuración predefinida").selectOption({label:"Equipo directivo (gestión, análisis e informes)"});
+ assert.equal(updatedStaff,null);
+ assert.equal(await editStaff.getByRole("checkbox",{name:"Aplicador",exact:true}).isChecked(),false);
+ await editStaff.getByRole("button",{name:"Guardar permisos"}).click();
+ await staffAdmin.getByRole("heading",{name:"ci_staff",exact:true}).waitFor();
+ assert.deepEqual(updatedStaff,{roles:["manager","leadership"],enabled:true});
+ await staffAdmin.close();
+ for(const roleSet of [["applicator"],["manager"],["manager","applicator"]]){
+  const staffPage=await browser.newPage();
+  let assignedRead=false;
+  await staffPage.route("**/api/**",async route=>{
+   const url=new URL(route.request().url()),path=url.pathname;
+   let data={};
+   if(path==="/api/spaces")data={spaces:[{id:"applicator",name:"Profesorado",description:"CI"}]};
+   if(path==="/api/teacher/me")data={id:501,idea_id:"ci_staff",roles:roleSet};
+   if(path.startsWith("/api/teacher/spaces/"))data={available:true};
+   if(path==="/api/teacher/convocations"){
+    assignedRead=url.searchParams.get("assigned_only")==="true";
+    data={convocations:[{id:601,title:"Prueba pendiente CI",group_name:"2 ESO",subject_name:"Lengua",status:"draft"},{id:602,title:"Prueba finalizada CI",group_name:"2 ESO",subject_name:"Lengua",status:"closed"}]};
+   }
+   await route.fulfill({json:data});
+  });
+  await staffPage.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
+  await staffPage.getByRole("button",{name:"Acceso docente"}).click();
+  await staffPage.getByText("Usuario: ci_staff",{exact:true}).waitFor();
+  assert.equal(await staffPage.getByRole("heading",{name:"Profesorado de gestión",exact:true}).count(),roleSet.includes("manager")?1:0);
+  assert.equal(await staffPage.getByRole("heading",{name:"Profesorado aplicador y corrector",exact:true}).count(),roleSet.includes("applicator")?1:0);
+  assert.equal(await staffPage.getByRole("heading",{name:"Corrector",exact:true}).count(),0);
+  if(roleSet.includes("applicator")){
+   await staffPage.locator("article").filter({has:staffPage.getByRole("heading",{name:"Aplicador",exact:true})}).getByRole("button",{name:"Consultar espacio"}).click();
+   await staffPage.getByRole("heading",{name:"Prueba pendiente CI"}).waitFor();
+   assert.equal(assignedRead,true);
+   assert.equal(await staffPage.getByRole("heading",{name:"Prueba finalizada CI"}).count(),0);
+   await staffPage.getByLabel("Estado de mis pruebas").selectOption("closed");
+   await staffPage.getByRole("heading",{name:"Prueba finalizada CI"}).waitFor();
+   assert.equal(await staffPage.getByRole("button",{name:"Abrir prueba",exact:true}).count(),0);
+  }
+  await staffPage.close();
+ }
+ console.log("Staff administration presets, granular permissions and workspace grouping passed (mock API)");
 } catch(error) {
  for(const context of browser.contexts())for(const p of context.pages()){
   console.error("Synthetic browser state:",(await p.locator("body").innerText().catch(()=>"Unavailable")).slice(0,12000));
