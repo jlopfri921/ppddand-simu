@@ -303,6 +303,64 @@ def analysis_comparison(response:Response,exam_version_id:int, user=Depends(anal
     return {"exam_version_id":exam_version_id,"convocations":entries,"truncated":len(candidates)>50,
         "reference_kind":"simulator","aggregation":"separate_convocations","pooled_result":None}
 
+def competency_snapshot(snapshot,model):
+    """Descriptive item indicators, not a calibrated competency scale."""
+    dimensions=("specific_competencies","assessment_criteria","basic_knowledge","cognitive_processes","skill")
+    grouped_members={qid for u in model.get("units",[]) for g in u.get("grouped_rubrics",[]) for qid in g["question_ids"]}
+    mappings={}
+    for q in model.get("questions",[]):
+        if q["id"] in grouped_members:continue
+        curriculum=q.get("curriculum") or {}
+        basis=curriculum.get("mapping_basis")
+        if basis not in ("teacher_estimate","documented"):continue
+        for dimension in dimensions:
+            values=curriculum.get(dimension) or []
+            if isinstance(values,str):values=[values]
+            for label in set(values):
+                if label.strip():
+                    key=(dimension,curriculum.get("profile") or "",basis,label)
+                    mappings.setdefault(key,set()).add(q["id"])
+    rows=snapshot["participants"]
+    output=[]
+    def indicator(dimension,profile,basis,label,ids,grouped=False):
+        ratios=[]
+        for participant in rows:
+            if not participant["submitted"]:continue
+            records=participant["competency_results"] if grouped else participant["items"]
+            key="group_id" if grouped else "question_id"
+            selected=[i for i in records if i[key] in ids]
+            if {i[key] for i in selected}!=ids or any(i["score"] is None for i in selected):continue
+            maximum=sum(Decimal(str(i["max_score"])) for i in selected)
+            if maximum>0:
+                ratios.append(100*sum(Decimal(str(i["score"])) for i in selected)/maximum)
+        n=len(ratios)
+        suppressed=len(rows)<MIN_AGGREGATE_SIZE or any(0<x<MIN_AGGREGATE_SIZE for x in (n,len(rows)-n))
+        output.append({"dimension":dimension,"profile":profile,"mapping_basis":basis,"label":label,
+            "item_count":len(ids),"eligible":None if suppressed else n,"suppressed":suppressed,
+            "mean_percent":None if suppressed or not n else float((sum(ratios)/n).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP))})
+    for (dimension,profile,basis,label),ids in sorted(mappings.items()):
+        indicator(dimension,profile,basis,label,ids)
+    for u in model.get("units",[]):
+        for g in u.get("grouped_rubrics",[]):
+            if g.get("competency_only") and g.get("rubric",{}).get("competency"):
+                indicator("independent_rubric","","rubric",g["rubric"]["competency"],{g["id"]},True)
+    # A withheld denominator must not be reconstructed from related indicators.
+    if aggregate_snapshot(snapshot)["suppressed"] or any(i["suppressed"] for i in output):
+        for i in output:i.update(suppressed=True,eligible=None,mean_percent=None)
+    return {"indicators":output,"minimum_cell_size":MIN_AGGREGATE_SIZE,"reference_kind":"simulator",
+        "method":"descriptive_item_percentages","grouped_items_excluded_from_curriculum":len(grouped_members)}
+
+@router.get("/analysis/convocations/{cid}/competencies")
+def analysis_competencies(cid:int,response:Response,user=Depends(analyst)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        with conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            row=conn.execute("SELECT id,status,exam_version_id FROM convocations WHERE id=%s AND status='closed' AND exam_version_id IS NOT NULL",(cid,)).fetchone()
+            if not row:raise HTTPException(404,"Convocatoria cerrada no disponible")
+            model=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]
+            return competency_snapshot(correction_snapshot(conn,cid,row),model)
+
 @router.get("/analysis/convocations/{cid}")
 def analysis_convocation(cid:int,response:Response,user=Depends(analyst)):
     response.headers["Cache-Control"]="no-store"
