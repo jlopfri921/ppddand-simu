@@ -1356,6 +1356,73 @@ assert all(p["evaluation_complete"] and p["max_score"]==4 for p in short_results
 assert ci_sql(f"SELECT count(*) FROM correction_items WHERE convocation_id={short_cid}")=="3"
 print("Short-answer publication, student privacy, persistence and scoring integration passed",flush=True)
 
+
+# Independent competency rubrics on identical written responses (synthetic technical exercise).
+comp_rubrics=[]
+for competency in ("CE2","CE3"):
+    comp_rubrics.append(call(teacher,"/api/teacher/rubrics","POST",{"subject_id":subject,"title":"Rúbrica sintética "+competency,"competency":competency,"criteria":[{"title":"Criterio sintético","levels":[{"label":"Inicial","descriptor":"No alcanza","points":"0"},{"label":"Intermedio","descriptor":"Alcanza parcialmente","points":"2"},{"label":"Completo","descriptor":"Alcanza","points":"4"}]}]},201)["version_id"])
+comp_groups=[{"title":"Evaluación "+ce,"question_version_ids":gvids,"rubric_version_id":rv,"competency_only":True} for ce,rv in zip(("CE2","CE3"),comp_rubrics)]
+comp_body={**complete,"code":"CI-COMPETENCY","title":"Evaluación competencial sintética CI","result_scale":100,"units":[{"title":"Bloque escrito","question_version_ids":gvids,"grouped_rubrics":comp_groups}]}
+for invalid in [
+    [comp_groups[0],{**comp_groups[1],"competency_only":False}],
+    [comp_groups[0],{**comp_groups[1],"rubric_version_id":comp_rubrics[0]}],
+    [{**comp_groups[0],"rubric_version_id":rb["version_id"]}],
+]:
+    call(teacher,composite_path,"POST",{**comp_body,"units":[{**comp_body["units"][0],"grouped_rubrics":invalid}]},422)
+comp_model=call(teacher,composite_path,"POST",comp_body,201)
+comp_vid=comp_model["version_id"]
+comp_content=call(teacher,vp+str(comp_vid))["content"]
+assert len(comp_content["questions"])==2
+comp_blocks=comp_content["units"][0]["grouped_rubrics"]
+assert len(comp_blocks)==2 and comp_blocks[0]["question_ids"]==comp_blocks[1]["question_ids"]
+assert [g["rubric"]["competency"] for g in comp_blocks]==["CE2","CE3"]
+assert all(g["competency_only"] for g in comp_blocks)
+assert any("pendiente de integración" in b for b in call(teacher,vp+str(comp_vid)+"/publication")["blockers"])
+comp_cid=call(teacher,"/api/teacher/convocations","POST",{**payload,"purpose":"technical","title":"Ensayo técnico competencial CI"},201)["id"]
+comp_path=f"/api/teacher/convocations/{comp_cid}"
+call(teacher,comp_path+"/exam-version","PUT",{"exam_version_id":comp_vid})
+call(teacher,comp_path+"/applicators","PUT",{"teacher_ids":[app["id"]]})
+call(teacher,comp_path+"/correctors","PUT",{"teacher_ids":[cor["id"]]})
+req=urllib.request.Request(base+comp_path+"/credentials",data=b'{"count":3}',method="POST",headers={"Content-Type":"application/json"})
+with teacher.open(req,timeout=15) as result:
+    comp_keys=re.findall(r"Clave: ([A-Za-z0-9_-]+)","\n".join(p.extract_text() for p in PdfReader(BytesIO(result.read())).pages))
+call(applicator,comp_path+"/open","POST",{})
+for pos in (1,2):
+    pupil=client()
+    call(pupil,"/api/student/login","POST",{"convocation":f"SIM-{comp_cid}","username":f"SIM{comp_cid}-{pos:02d}","password":comp_keys[pos-1]})
+    exam=call(pupil,"/api/student/exam")
+    assert len(exam["questions"])==2
+    assert all(k not in json.dumps(exam) for k in ('"rubric"','"competency_only"','"grouped_rubrics"'))
+    if pos==1:
+        call(pupil,"/api/student/answers/"+exam["questions"][0]["id"],"PUT",{"text":"Respuesta sintética"})
+    call(pupil,"/api/student/submit","POST",{})
+call(applicator,comp_path+"/close","POST",{})
+call(corrector,comp_path+"/correction/run","POST",{})
+call(corrector,comp_path+"/correction/run","POST",{})
+def comp_results():
+    return call(corrector,comp_path+"/correction")["participants"]
+before=comp_results()
+assert not before[0]["evaluation_complete"] and before[0]["global_score_blocked"]
+assert before[1]["evaluation_complete"] and all(g["status"]=="omitted" for g in before[1]["competency_results"])
+paths=[comp_path+"/grouped-correction/1/"+g["id"] for g in comp_blocks]
+first,second=[call(corrector,p) for p in paths]
+assert first["responses"]==second["responses"]
+assert first["rubric"]["competency"]=="CE2" and second["rubric"]["competency"]=="CE3"
+assert first["competency_only"] and second["competency_only"]
+call(corrector,paths[0],"PUT",{"levels":[2],"expected_revision":0})
+assert not comp_results()[0]["evaluation_complete"]
+assert call(corrector,paths[1])["revision"]==0 and call(corrector,paths[1])["score"] is None
+call(corrector,paths[1],"PUT",{"levels":[1],"expected_revision":0})
+after=comp_results()[0]
+assert after["evaluation_complete"] and after["global_score_blocked"]
+assert all(after[k] is None for k in ("score","max_score","normalized_score","weighted_score"))
+assert after["items"]==[]
+assert {g["competency"]:g["score"] for g in after["competency_results"]}=={"CE2":4,"CE3":2}
+call(corrector,paths[0],"PUT",{"levels":[0],"expected_revision":0},409)
+assert ci_sql(f"SELECT count(*) FROM grouped_correction_items WHERE convocation_id={comp_cid}")=="4"
+assert ci_sql(f"SELECT count(*) FROM correction_items WHERE convocation_id={comp_cid}")=="0"
+print("Independent competency corrections, omissions, revision and global score safeguards passed",flush=True)
+
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)
