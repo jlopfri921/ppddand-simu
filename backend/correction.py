@@ -133,11 +133,18 @@ def run(cid:int,user=Depends(reader)):
         if row[1]!="closed" or not row[2]:raise HTTPException(409,"Cierre la convocatoria antes de corregir")
         if conn.execute("SELECT 1 FROM correction_runs WHERE convocation_id=%s",(cid,)).fetchone():
             return {"corrected":True,"already_exists":True}
-        questions=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]["questions"]
+        content=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]
+        questions=content["questions"]
+        groups=[g for u in content.get("units",[]) for g in u.get("grouped_rubrics",[])]
+        grouped_ids={qid for g in groups for qid in g["question_ids"]}
         positions=conn.execute("SELECT position FROM participants WHERE convocation_id=%s AND submitted_at IS NOT NULL",(cid,)).fetchall()
         answers={(p,q):(a,t,cs) for p,q,a,t,cs in conn.execute("SELECT position,question_id,choice,answer_text,choices FROM student_answers WHERE convocation_id=%s",(cid,)).fetchall()}
         for (pos,) in positions:
+            for g in groups:
+                answered=any((answers.get((pos,qid),(None,None,None))[1] or "").strip() for qid in g["question_ids"])
+                conn.execute("INSERT INTO grouped_correction_items(convocation_id,position,group_id,status,score,max_score) VALUES (%s,%s,%s,%s,%s,%s)",(cid,pos,g["id"],"pending" if answered else "omitted",None if answered else Decimal(0),Decimal(str(g["points"]))))
             for q in questions:
+                if q["id"] in grouped_ids:continue
                 status,score,maximum=score_item(q,*answers.get((pos,q["id"]),(None,None,None)))
                 conn.execute("INSERT INTO correction_items(convocation_id,position,question_id,status,score,max_score) VALUES (%s,%s,%s,%s,%s,%s)",(cid,pos,q["id"],status,score,maximum))
         conn.execute("INSERT INTO correction_runs(convocation_id,teacher_id) VALUES (%s,%s)",(cid,user["id"]))
@@ -223,3 +230,41 @@ def manual_save(cid:int,pos:int,qid:str,body:ManualInput,user=Depends(reader)):
         conn.execute("UPDATE correction_items SET status=%s,score=%s,manual_levels=%s,corrected_by=%s,corrected_at=now(),revision=revision+1 WHERE convocation_id=%s AND position=%s AND question_id=%s",(status,score,Jsonb(body.levels),user["id"],cid,pos,qid))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"manual_correction:{cid}:{pos}:{qid}:teacher:{user['id']}",))
     return {"score":float(score),"max_score":float(maximum),"revision":item[2]+1}
+
+
+def grouped_question(conn,cid,pos,gid,user):
+    row=access(conn,cid,user)
+    if row[1]!="closed" or not row[2]:raise HTTPException(409,"Convocatoria no cerrada")
+    content=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]
+    unit=next((u for u in content.get("units",[]) if any(g["id"]==gid for g in u.get("grouped_rubrics",[]))),None)
+    if unit is None:raise HTTPException(404,"Grupo de corrección no disponible")
+    group=next(g for g in unit["grouped_rubrics"] if g["id"]==gid)
+    item=conn.execute("SELECT status,manual_levels,revision,max_score,score FROM grouped_correction_items WHERE convocation_id=%s AND position=%s AND group_id=%s FOR UPDATE",(cid,pos,gid)).fetchone()
+    if not item:raise HTTPException(404,"Corrección conjunta no disponible")
+    texts=dict(conn.execute("SELECT question_id,answer_text FROM student_answers WHERE convocation_id=%s AND position=%s AND question_id=ANY(%s)",(cid,pos,group["question_ids"])).fetchall())
+    questions={q["id"]:q for q in content["questions"]}
+    responses=[{"question_id":qid,"prompt":questions[qid]["prompt"],"stimulus_text":questions[qid].get("stimulus_text") or unit.get("stimulus",{}).get("text",""),"answer":texts.get(qid) or ""} for qid in group["question_ids"]]
+    return group,item,responses
+
+@router.get("/convocations/{cid}/grouped-correction/{pos}/{gid}")
+def grouped_detail(cid:int,pos:int,gid:str,response:Response,user=Depends(reader)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        group,item,responses=grouped_question(conn,cid,pos,gid,user)
+    return {"group_id":gid,"title":group["title"],"responses":responses,"rubric":group["rubric"],"status":item[0],"levels":item[1],"revision":item[2],"max_score":float(item[3]),"score":float(item[4]) if item[4] is not None else None}
+
+@router.put("/convocations/{cid}/grouped-correction/{pos}/{gid}")
+def grouped_save(cid:int,pos:int,gid:str,body:ManualInput,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        group,item,responses=grouped_question(conn,cid,pos,gid,user)
+        if item[0]=="omitted":raise HTTPException(409,"Bloque completamente omitido")
+        if item[2]!=body.expected_revision:raise HTTPException(409,"Otra corrección ha modificado el grupo")
+        rubric=Rubric.model_validate(group["rubric"])
+        if len(body.levels)!=len(rubric.criteria) or any(not 0<=n<len(c.levels) for n,c in zip(body.levels,rubric.criteria)):raise HTTPException(422,"Niveles no válidos")
+        maximum=sum(c.levels[-1].points for c in rubric.criteria)
+        if maximum!=item[3]:raise HTTPException(409,"Puntuación máxima incoherente")
+        score=sum(c.levels[n].points for n,c in zip(body.levels,rubric.criteria))
+        status="correct" if score==maximum else "incorrect" if score==0 else "partial"
+        conn.execute("UPDATE grouped_correction_items SET status=%s,score=%s,manual_levels=%s,corrected_by=%s,corrected_at=now(),revision=revision+1 WHERE convocation_id=%s AND position=%s AND group_id=%s",(status,score,Jsonb(body.levels),user["id"],cid,pos,gid))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"grouped_correction:{cid}:{pos}:{gid}:teacher:{user['id']}",))
+    return {"score":float(score),"max_score":float(maximum),"revision":item[2]+1,"status":status}
