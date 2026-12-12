@@ -197,14 +197,17 @@ hidden["content"]["actions"][0]["evidence"]=hidden_indicator
 hidden_text=word_text(report_docx(hidden))
 assert "987654" not in hidden_text and "Datos suprimidos por privacidad." in hidden_text
 for endpoint,extension,mime in ((export_report_docx,"docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document"),(export_report_pdf,"pdf","application/pdf")):
-    with patch("correction.report_draft_detail",return_value=draft) as lookup:
+    with patch("correction.report_draft_detail",return_value=draft) as lookup, patch("correction.psycopg.connect") as audit_db:
         response=endpoint(7,Response(),3,{"id":42})
         assert lookup.call_args.args[2]=={"id":42}
+        audit_execute=audit_db.return_value.__enter__.return_value.execute
+        audit_execute.assert_called_once_with("INSERT INTO security_audit(event) VALUES (%s)",(f"report_draft_exported:{extension}:7:revision:3:teacher:42",))
         assert response.media_type==mime and response.headers["cache-control"]=="no-store"
         assert response.headers["content-disposition"]=='attachment; filename="informe-7-r3-borrador.'+extension+'"'
         try:endpoint(7,Response(),2,{"id":42})
         except HTTPException as error:assert error.status_code==409
         else:raise AssertionError("Stale revision accepted")
+        assert audit_execute.call_count==1
     with patch("correction.report_draft_detail",side_effect=HTTPException(404,"Borrador no disponible")):
         try:endpoint(7,Response(),3,{"id":99})
         except HTTPException as error:assert error.status_code==404
