@@ -278,7 +278,10 @@ profile=call(teacher,"/api/teacher/evaluation-profiles")["profiles"][0]
 assert profile["duration_minutes"]==60
 assert profile["allowed_duration_minutes"]==[30,60]
 assert profile["part_duration_minutes"]==30 and profile["complete_duration_minutes"]==60
-call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"evaluation":{"mode":"faithful","duration_minutes":75}},422)
+for invalid_duration in (5,29,31,45,59,61,75,240):
+    call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"evaluation":{"mode":"faithful","duration_minutes":invalid_duration}},422)
+for invalid_warnings in ([30],[31],[5,5],[0]):
+    call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"evaluation":{"mode":"faithful","duration_minutes":30,"warning_minutes":invalid_warnings}},422)
 call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"listening":{**policy,"mode":"individual"}},422)
 training=call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,"code":"CI-TRAINING","evaluation":{"mode":"training","duration_minutes":45},"listening":{**policy,"mode":"individual"}},201)
 assert call(teacher,f"/api/teacher/exam-models/versions/{training['version_id']}")["content"]["evaluation"]["duration_minutes"]==45
@@ -1004,6 +1007,8 @@ assert ci_sql(f"SELECT count(*) FROM convocations c JOIN evaluation_campaigns e 
 series=call(teacher,series_path,"POST",series_body,201)
 sid=series["id"]
 assert len(series["parts"])==6
+assert all(p["duration_minutes"]==60 for p in call(teacher,series_path+"/"+str(sid))["parts"])
+assert ci_sql(f"SELECT count(*) FROM convocations c JOIN evaluation_campaigns e ON e.id=c.campaign_id WHERE e.series_id={sid} AND c.duration_minutes=60")=="6"
 spath=series_path+"/"+str(sid)
 assert any(x["id"]==sid for x in call(teacher,series_path)["series"])
 call(reviewer,spath,expected=404)
