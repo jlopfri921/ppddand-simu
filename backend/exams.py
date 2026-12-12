@@ -72,7 +72,7 @@ class EvaluationPolicy(BaseModel):
 
 @router.get("/evaluation-profiles")
 def profiles(user=Depends(manager)):
-    return {"profiles":[{"id":"and-eso-2025-2026","title":"Andalucía · 2.º ESO · 2025/2026","duration_minutes":60,"listening_mode":"collective","source":"Referencia histórica; no certificación oficial del simulador"}],"modes":["faithful","training"]}
+    return {"profiles":[{"id":"and-eso-2025-2026","title":"Andalucía · 2.º ESO · 2025/2026","duration_minutes":60,"allowed_duration_minutes":[30,60],"part_duration_minutes":30,"complete_duration_minutes":60,"listening_mode":"collective","source":"Referencia histórica; no certificación oficial del simulador"}],"modes":["faithful","training"]}
 
 class DataTable(BaseModel):
     caption:str=Field(min_length=1,max_length=200)
