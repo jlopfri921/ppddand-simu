@@ -128,6 +128,14 @@ call(teacher,f"/api/teacher/convocations/{cid}/exam-version","PUT",{"exam_versio
 call(teacher,f"/api/teacher/convocations/{cid}/exam-version","PUT",{"exam_version_id":model["version_id"]})
 assert call(teacher,"/api/teacher/convocations")["convocations"][0]["exam_version_id"]==model["version_id"]
 assert len(call(teacher,f"/api/teacher/exam-models/versions/{model['version_id']}")["content"]["questions"])==2
+template_path=f"/api/teacher/convocations/{cid}/visual-template"
+assert call(teacher,"/api/teacher/convocations")["convocations"][0]["visual_template"]=="modern"
+call(anonymous,template_path,"PUT",{"visual_template":"classic"},401)
+call(teacher,template_path,"PUT",{"visual_template":"invalid"},422)
+call(teacher,template_path,"PUT",{"visual_template":"classic"})
+configured=next(x for x in call(teacher,"/api/teacher/convocations")["convocations"] if x["id"]==cid)
+assert configured["visual_template"]=="classic" and configured["exam_version_id"]==model["version_id"]
+
 # Generate cards through the authenticated HTTPS client without logging secrets.
 req=urllib.request.Request(base+f"/api/teacher/convocations/{cid}/credentials",data=b'{"count":33}',method="POST",headers={"Content-Type":"application/json"})
 with teacher.open(req,timeout=15) as result:
@@ -156,11 +164,16 @@ call(applicator,"/api/teacher/login","POST",{"idea_id":"ci_applicator","password
 call(applicator,f"/api/teacher/convocations/{cid}/participants",expected=404)
 call(teacher,f"/api/teacher/convocations/{cid}/applicators","PUT",{"teacher_ids":[app["id"]]})
 assert len(call(applicator,f"/api/teacher/convocations/{cid}/participants")["participants"])==33
+call(applicator,template_path,"PUT",{"visual_template":"modern"},403)
 call(applicator,f"/api/teacher/convocations/{cid}/open","POST",{})
+call(teacher,template_path,"PUT",{"visual_template":"modern"},404)
+
 call(anonymous,"/api/student/login","POST",{"convocation":f"SIM-{cid}","username":f"SIM{cid}-01","password":"invalid-credential-123"},401)
 call(anonymous,"/api/student/me",expected=401)
 student=client()
 call(student,"/api/student/login","POST",student_login)
+assert call(student,"/api/student/me")["visual_template"]=="classic"
+call(student,template_path,"PUT",{"visual_template":"modern"},401)
 exam=call(student,"/api/student/exam")
 assert len(exam["questions"])==2 and all(set(q)=={"id","type","prompt","options"} for q in exam["questions"])
 qid=exam["questions"][0]["id"]
@@ -242,6 +255,8 @@ call(third,"/api/student/login","POST",{"convocation":f"SIM-{cid}","username":f"
 call(applicator,timing_path+"/participants/3/attendance","PUT",{"absent":True})
 call(applicator,timing_path+"/close","POST",{})
 assert call(applicator,timing_path+"/supervision")["status"]=="closed"
+call(teacher,template_path,"PUT",{"visual_template":"modern"},404)
+assert next(x for x in call(teacher,"/api/teacher/convocations")["convocations"] if x["id"]==cid)["visual_template"]=="classic"
 corrector=client()
 cor_pw=secrets.token_urlsafe(24)
 cor=call(admin,"/api/admin/teachers","POST",{"idea_id":"ci_corrector","email":"cor@example.invalid","roles":["corrector"]},201)
