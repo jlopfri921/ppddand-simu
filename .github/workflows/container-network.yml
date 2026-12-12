@@ -1,0 +1,58 @@
+name: Container network policy
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - 'compose*.yml'
+      - .github/workflows/container-network.yml
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      POSTGRES_PASSWORD: ci-only
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate normalized Compose topology
+        run: |
+          set -eu
+          unset BIND_HOST
+          mkdir -p evidence
+          for mode in http https ai https-ai; do
+            case "$mode" in
+              http) docker compose config --format json ;;
+              https) docker compose -f compose.yml -f compose.https.yml config --format json ;;
+              ai) docker compose -f compose.yml -f compose.ai.yml config --format json ;;
+              https-ai) docker compose -f compose.yml -f compose.https.yml -f compose.ai.yml config --format json ;;
+            esac > "$RUNNER_TEMP/$mode.json"
+          done
+          python - <<'PY' | tee evidence/network-policy.txt
+          import os,json,pathlib
+          for mode in ("http","https","ai","https-ai"):
+              d=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/f"{mode}.json").read_text())
+              services=d["services"]
+              expected="gateway" if "https" in mode else "frontend"
+              assert set(services)==({"db","backend","frontend","gateway"} if expected=="gateway" else {"db","backend","frontend"})
+              for name,s in services.items():
+                  assert not s.get("privileged"), (mode,name,"privileged")
+                  assert s.get("network_mode") != "host", (mode,name,"host network")
+                  assert s.get("pid") != "host", (mode,name,"host PID")
+                  ports=s.get("ports",[])
+                  if name==expected:
+                      assert len(ports)==1 and ports[0].get("host_ip")=="127.0.0.1", (mode,name,ports)
+                      assert int(ports[0]["target"])==(443 if expected=="gateway" else 80)
+                  else:
+                      assert not ports, (mode,name,"unexpected published ports")
+              if "ai" in mode:
+                  assert str(services["backend"]["environment"]["SIMU_AI_ENABLED"]).lower()=="false"
+              print(mode+": default port and privilege configuration verified")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: container-network-policy
+          path: evidence/
+          retention-days: 30
