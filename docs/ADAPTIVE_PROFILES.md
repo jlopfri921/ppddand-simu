@@ -79,3 +79,22 @@ Carencias por contrastar con el resto del código: metadatos estructurados de sa
 ## F2.14.5 — Auditoría de unidades y situaciones competenciales
 Inspección de backend/exams.py (UnitInput, CompositeModel, compose_units) y frontend/src/CompositeBuilder.tsx en revisión fa4811d. Ya existen unidades ordenadas (máximo 20), hasta 100 preguntas por modelo, estímulo común versionado, recursos visuales y audio, ponderaciones, rúbricas agrupadas, traslado de preguntas y recuperación de borradores/versiones. No se requiere un segundo motor de unidades. La pertenencia a una unidad no acredita por sí sola una situación competencial válida.
 Propuesta de siguiente implementación: resumen docente derivado exclusivamente de las versiones seleccionadas, con recuento de preguntas con/sin clasificación, competencias, saberes, destrezas, procesos y dificultad con fundamento conocido/desconocido. Mostrar perfiles mezclados y metadatos ausentes sin bloquear modelos históricos ni inventar distribuciones oficiales. No sumar recuentos de categorías múltiples como si fueran número de preguntas; no confundir cobertura con puntuación. Mantener el bloqueo de publicación de rúbricas competency_only. La implementación funcional queda condicionada al resultado de CI 703/704 y resolución de regresiones. No se modifica la aplicación en este registro.
+
+## F2.14.9 — Matriz de aceptación técnica competencial
+Registro 12/12/2026. Revisión candidata ba0e814. Estado observado, no aprobación pedagógica ni autorización de publicación.
+
+| ID | Requisito | Evidencia y revisión | Estado observado |
+|---|---|---|---|
+| C01 | Auditoría del modelo y guías | PED_EVIDENCE_REGISTER.md; b40e847 | Auditada documentalmente |
+| C02 | Competencias, criterios, saberes y procedencia | bank.py, exams.py, QuestionBank.tsx, security_flow.py; fa4811d | CI 703/704 superada |
+| C03 | Procesos cognitivos y destrezas | mismos archivos; db0f5fe, fa4811d | CI 703/704 superada |
+| C04 | Dificultad y fundamento, aislamiento histórico | security_flow.py; fa4811d | CI 703/704 superada |
+| C05 | Cobertura por unidad y examen, datos históricos y perfiles mixtos | CompositeBuilder.tsx, browser_grouped.mjs; c9a7366 | CI 709/710 superada; API sintética |
+| C06 | Código cualitativo separado de puntos y privacidad | bank.py, exams.py, correction.py, QuestionBank.tsx, Correction.tsx, security_flow.py; c6df321 | CI 719/720 superada |
+| C07 | Códigos por criterio, corrección individual y agrupada | rubrics.py, Rubrics.tsx, correction.py, Correction.tsx; 0f7ccbd; pruebas b4bb0d4 | CI 727/728 general superada; 729/730 específica pendiente |
+| C08 | Equilibrio descriptivo de tipologías, duración, unidades y rúbricas | CompositeBuilder.tsx, browser_grouped.mjs; ba0e814 | CI 731–734 pendiente |
+| C09 | Aceptación y cierre | presente matriz | Pendiente CI consolidada y revisión humana |
+
+Criterios de cierre técnico: confirmar 729/730 y 733/734, resolver regresiones, comprobar revisión final de la rama y registrar resultados con sus enlaces. Criterios de aceptación humana: revisar una prueba sintética completa por cada competencia/parte aplicable, verificar referencias curriculares, coherencia entre estímulo y preguntas, reglas de crédito parcial, correspondencias de códigos, rúbricas, omisiones, tiempos y accesibilidad; registrar discrepancias y aprobación identificable por el centro. No usar datos personales reales. No afirmar equivalencia oficial ni retirar barreras de publicación sin evidencia y autorización.
+
+Limitaciones: cobertura y equilibrio son descriptivos, no baremos oficiales ni distribución de puntuaciones por competencia; el tiempo medio no descuenta estímulos/escucha. La CI no sustituye el contraste de cada ítem liberado, los permisos de reutilización, la revisión de códigos ambiguos, ni la validación del centro. Los códigos de respuesta faltantes se indican sin inventarlos; las rúbricas multicriterio no infieren niveles por omisión. Pendientes específicos: casos explícitos de código ausente e incorrecto, pruebas de navegador de los editores de códigos y visualización multicriterio, exportación descargable de códigos, contraste de puntuación por unidad, y política de publicación para competency_only. No elevar estas limitaciones a funcionalidades verificadas. No se modifica la aplicación ni se promueve a main en esta matriz.
