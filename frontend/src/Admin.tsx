@@ -1,9 +1,9 @@
 import {useEffect,useState} from "react";
 import AdminTeachers from "./AdminTeachers";
-type Institution={name:string;code:string;locality:string;province:string;contact_email:string;ordinary_capacity:number;administrative_capacity:number;capacity_reason:string|null;exceptional_authorized:boolean};
+type Institution={name:string;code:string;locality:string;province:string;contact_email:string;ordinary_capacity:number;administrative_capacity:number};
 type Year={id:number;start_year:number;active:boolean};
 type Subject={id:number;code:string;name:string;language:string|null;active:boolean};
-type Group={id:number;year_id:number;name:string;capacity:number};
+type Group={id:number;year_id:number;name:string;capacity:number;capacity_reason:string|null;exceptional_authorized:boolean};
 type Config={institution:Institution;years:Year[];subjects:Subject[];groups:Group[]};
 async function api(path:string,method="GET",body?:unknown){
  const r=await fetch("/api/admin"+path,{method,headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
