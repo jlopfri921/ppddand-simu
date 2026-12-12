@@ -443,6 +443,50 @@ assert "participants" not in stats
 catalog=call(analyst,"/api/teacher/analysis/convocations")["convocations"]
 assert {aid,pcid} <= {x["id"] for x in catalog}
 print("Candidate aggregate analysis passed")
+# Curriculum metadata is descriptive and versioned, never an official scale.
+curriculum={"profile":"Perfil sintetico candidata","specific_competencies":["CE-CAND-1"],"assessment_criteria":["CR-CAND-1"],"basic_knowledge":["SB-CAND-1","SB-CAND-2"],"cognitive_processes":["Inferencia"],"skill":"Comprension","mapping_basis":"documented","reference":"Documento ficticio candidata, p. 1"}
+question_body={"subject_id":subject,"title":"Indicadores candidata","prompt":"Que actividad organiza la biblioteca?","stimulus":"La biblioteca organiza una lectura.","type":"single_choice","options":["Lectura","Carrera"],"correct_index":0,"points":"1","curriculum":curriculum}
+call(manager,bankpath,"POST",{**question_body,"curriculum":{**curriculum,"mapping_basis":"official_verified"}},422)
+cq=call(manager,bankpath,"POST",question_body,201)
+cv=cq["version_id"]
+cm=call(manager,cp,"POST",{"subject_id":subject,"code":"CAND-CURRICULUM","title":"Indicadores curriculares candidata","units":[{"title":"Comprension","question_version_ids":[cv]}]},201)
+model_path=f"/api/teacher/exam-models/versions/{cm['version_id']}"
+assert call(manager,model_path)["content"]["questions"][0]["curriculum"]==curriculum
+call(manager,bankpath+f"/{cq['id']}/versions","POST",{**question_body,"curriculum":{**curriculum,"specific_competencies":["CE-CAND-2"]},"expected_version":1},201)
+assert call(manager,model_path)["content"]["questions"][0]["curriculum"]==curriculum
+kid=call(manager,"/api/teacher/convocations","POST",{**payload,"title":"Analisis curricular candidata"},201)["id"]
+kpath=f"/api/teacher/convocations/{kid}"
+call(manager,kpath+"/exam-version","PUT",{"exam_version_id":cm["version_id"]})
+call(manager,kpath+"/applicators","PUT",{"teacher_ids":[applicator_id]})
+call(manager,kpath+"/correctors","PUT",{"teacher_ids":[cor["id"]]})
+req=urllib.request.Request(base+kpath+"/credentials",data=b'{"count":8}',method="POST",headers={"Content-Type":"application/json"})
+with manager.open(req,timeout=15) as result:
+    passwords=re.findall(r"Clave: ([A-Za-z0-9_-]+)","\n".join(p.extract_text() for p in PdfReader(BytesIO(result.read())).pages))
+assert len(passwords)==8
+call(applicator,kpath+"/open","POST",{})
+for pos in range(1,9):
+    pupil=client()
+    call(pupil,"/api/student/login","POST",{"convocation":f"SIM-{kid}","username":f"SIM{kid}-{pos:02d}","password":passwords[pos-1]})
+    question=call(pupil,"/api/student/exam")["questions"][0]
+    assert "curriculum" not in question
+    call(pupil,"/api/student/answers/"+question["id"],"PUT",{"choice":0 if pos<=4 else 1})
+    call(pupil,"/api/student/submit","POST",{})
+call(applicator,kpath+"/close","POST",{})
+call(corrector,kpath+"/correction/run","POST",{})
+kurl=f"/api/teacher/analysis/convocations/{kid}/competencies"
+call(anon,kurl,expected=401)
+call(corrector,kurl,expected=403)
+indicators=call(analyst,kurl)
+assert indicators["reference_kind"]=="simulator" and indicators["method"]=="descriptive_item_percentages"
+expected={"specific_competencies":{"CE-CAND-1"},"assessment_criteria":{"CR-CAND-1"},"basic_knowledge":{"SB-CAND-1","SB-CAND-2"},"cognitive_processes":{"Inferencia"},"skill":{"Comprension"}}
+assert len(indicators["indicators"])==6
+for dimension,labels in expected.items():
+    rows=[i for i in indicators["indicators"] if i["dimension"]==dimension]
+    assert {i["label"] for i in rows}==labels
+    assert all(not i["suppressed"] and i["eligible"]==8 and i["mean_percent"]==50 and i["item_count"]==1 and i["mapping_basis"]=="documented" for i in rows)
+assert "participants" not in indicators
+print("Candidate competency analysis passed")
+
 
 
 
