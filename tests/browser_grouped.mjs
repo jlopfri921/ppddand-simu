@@ -335,6 +335,61 @@ try {
  assert.deepEqual(failures,[]);
  await correction.close();
  console.log("Grouped correction browser test passed (mock API)");
+ // Individual AI assistant: explicit privacy confirmation and separate review.
+ const aiPage=await browser.newPage({viewport:{width:390,height:844}});
+ aiPage.on("pageerror",e=>failures.push(e.message));
+ const basePath="/api/teacher/convocations/42/correction";
+ const itemPath=basePath+"/1/q1";
+ const proposalPath=itemPath+"/ai-proposals";
+ let aiRevision=0,aiLevels=null,aiScore=null,aiPosts=0,aiReviews=0;
+ const proposals=[];
+ const criteria=[{title:"Adecuación",levels:[{label:"Inicial",descriptor:"Insuficiente",points:"0"},{label:"Completo",descriptor:"Adecuado",points:"3"}]},{title:"Claridad",levels:[{label:"Inicial",descriptor:"Insuficiente",points:"0"},{label:"Completo",descriptor:"Claro",points:"2"}]}];
+ await aiPage.route("**/api/**",async route=>{
+  const path=new URL(route.request().url()).pathname,method=route.request().method();
+  let data;
+  if(path==="/api/health")data={database:"postgresql"};
+  else if(path==="/api/spaces")data={spaces:[{id:"corrector",name:"Corrector",description:"Docente"}]};
+  else if(path==="/api/teacher/me")data={id:2,idea_id:"ci_corrector",roles:["corrector"]};
+  else if(path==="/api/teacher/spaces/corrector")data={message:"Corrector"};
+  else if(path==="/api/teacher/correction/convocations")data={convocations:[{id:42,title:"Convocatoria IA sintética",group_name:"2 ESO",subject_name:"Lengua"}]};
+  else if(path===basePath)data={corrected:true,corrector_ids:[2],participants:[{position:1,submitted:true,finish_reason:"voluntary",items:[{question_id:"q1",status:aiScore===null?"pending":"partial",score:aiScore,max_score:5,manual:true}],score:aiScore,max_score:5}]};
+  else if(path===itemPath)data={max_score:5,prompt:"Explica dos ventajas",answer:"Respuesta original sintética",rubric:{title:"Rúbrica IA",criteria},levels:aiLevels,revision:aiRevision};
+  else if(path===proposalPath+"/configuration")data={enabled:true,models:["ci-fake"],draft_only:true};
+  else if(path===proposalPath&&method==="POST"){
+   const b=route.request().postDataJSON();assert.deepEqual(b,{model:"ci-fake",reviewed_answer:"Texto revisado sintético",privacy_reviewed:true,expected_revision:aiRevision});
+   aiPosts++;data={id:aiPosts,source_revision:aiRevision,model:b.model,levels:[1,0],justification:"Propuesta sintética",suggested_score:3,max_score:5,state:"pending"};proposals.unshift(data);
+  }else if(path===proposalPath)data={proposals};
+  else if(path===proposalPath+"/1/review"&&method==="PUT"){
+   assert.deepEqual(route.request().postDataJSON(),{decision:"accepted",expected_revision:0});
+   aiReviews++;aiRevision++;aiLevels=[1,0];aiScore=3;proposals[0].state="accepted";data={id:1,state:"accepted",score:3,revision:1};
+  }else data={};
+  await route.fulfill({json:data});
+ });
+ await aiPage.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
+ await aiPage.getByRole("button",{name:"Acceso docente"}).click();
+ await aiPage.locator("article").filter({has:aiPage.getByRole("heading",{name:"Corrector",exact:true})}).getByRole("button",{name:"Consultar espacio",exact:true}).click();
+ await aiPage.getByRole("button",{name:"Abrir corrección",exact:true}).click();
+ await aiPage.getByRole("button",{name:"Ver ítems"}).click();
+ await aiPage.getByRole("button",{name:"Corregir con rúbrica"}).click();
+ const generate=aiPage.getByRole("button",{name:"Generar propuesta de IA"});
+ await generate.waitFor();
+ assert.equal(await generate.isDisabled(),true);
+ const reviewed=aiPage.getByLabel("Texto revisado y desidentificado");
+ assert.equal(await reviewed.inputValue(),"");
+ await reviewed.fill("Texto revisado sintético");
+ assert.equal(await generate.isDisabled(),true);
+ await aiPage.getByRole("checkbox",{name:/He comprobado/}).check();
+ await generate.click();
+ await aiPage.getByText("Propuesta generada; no se ha cambiado la puntuación.",{exact:true}).waitFor();
+ assert.equal(aiPosts,1);assert.equal(aiScore,null);assert.equal(aiReviews,0);
+ await aiPage.getByRole("button",{name:"Aceptar propuesta",exact:true}).click();
+ await aiPage.getByText("Decisión registrada.",{exact:true}).waitFor();
+ assert.equal(aiReviews,1);assert.equal(aiScore,3);
+ await aiPage.getByText("Propuesta 1 · accepted",{exact:true}).waitFor();
+ assert.equal(await aiPage.getByRole("button",{name:"Aceptar propuesta",exact:true}).count(),0);
+ await aiPage.close();
+ console.log("Individual AI correction privacy and review browser test passed (mock API)");
+
 
  // Real Chromium reload with a fixed server deadline and a synthetic API.
  for(const template of ["modern","classic"]){
