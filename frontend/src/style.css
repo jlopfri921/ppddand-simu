@@ -92,3 +92,11 @@ header,footer{flex-wrap:wrap;gap:.75rem;overflow-wrap:anywhere}
  .admin button{white-space:normal;overflow-wrap:anywhere;margin-block:.2rem}
  .admin fieldset{margin-inline:0;padding:.75rem}
 }
+
+/* Shared keyboard focus and skip navigation; no change to exam timing. */
+.skip-link{position:absolute;left:1rem;top:1rem;z-index:1000;transform:translateY(-200%);padding:.75rem 1rem;background:var(--panel);color:inherit;border:2px solid currentColor;border-radius:6px}
+.skip-link:focus{transform:none}
+:where(button,a,input,select,textarea,summary,[tabindex]):focus-visible{outline:3px solid #28734c;outline-offset:3px}
+:root[data-theme=dark] :where(button,a,input,select,textarea,summary,[tabindex]):focus-visible{outline-color:#a0dbb6}
+main:focus-visible{outline:3px solid currentColor;outline-offset:-3px}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:0s!important;transition-duration:0s!important}}
