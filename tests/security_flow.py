@@ -1618,6 +1618,44 @@ assert old_difficulty["difficulty_reference"]=="Guía sintética CI, p. 2"
 print("Difficulty provenance and historical isolation passed",flush=True)
 print("Optional curriculum metadata, invalid mappings and immutable snapshots passed",flush=True)
 
+
+# Declarative profile lifecycle: strict schema, independent review and immutable revisions.
+profile_path="/api/teacher/profile-management"
+profile_body={"key":"ci-training-profile","title":"Entrenamiento sintético CI","reference_kind":"synthetic_training","structure":{"modes":["training"],"durations":[30,45],"default_duration":30,"listening_modes":["individual"]},"presentation":{"template":"modern"}}
+call(anonymous,profile_path,expected=401)
+call(applicator,profile_path,expected=403)
+for invalid in ({"presentation":{"template":"modern","css":"body{}"}},{"schema_version":2},{"structure":{**profile_body["structure"],"durations":[30,30]}},{"structure":{**profile_body["structure"],"modes":["faithful"]}},{"reference_kind":"historical_reference"}):
+    call(teacher,profile_path,"POST",{**profile_body,**invalid},422)
+created_profile=call(teacher,profile_path,"POST",profile_body,201)
+pid=created_profile["id"]
+vid=created_profile["version_id"]
+assert created_profile["status"]=="draft"
+call(teacher,profile_path,"POST",profile_body,409)
+vp=profile_path+f"/versions/{vid}"
+revision_path=profile_path+f"/{pid}/versions"
+revision_body={"expected_revision":1,"profile":{**profile_body,"title":"Entrenamiento revisado CI"}}
+call(other_manager,revision_path,"POST",revision_body,404)
+def profile_transition(actor,expected,target,code=200):
+    return call(actor,vp+"/status","POST",{"expected_status":expected,"status":target,"note":"Contraste sintético CI"},code)
+profile_transition(teacher,"draft","approved",409)
+profile_transition(other_manager,"draft","in_review",403)
+profile_transition(teacher,"draft","in_review")
+profile_transition(teacher,"in_review","approved",403)
+profile_transition(other_manager,"in_review","draft")
+profile_transition(teacher,"draft","in_review")
+profile_transition(other_manager,"in_review","approved")
+profile_transition(other_manager,"in_review","approved",409)
+new_profile=call(teacher,revision_path,"POST",revision_body,201)
+call(teacher,revision_path,"POST",revision_body,409)
+history=call(teacher,revision_path)["versions"]
+assert [x["revision"] for x in history]==[2,1]
+assert [x["status"] for x in history]==["draft","approved"]
+assert history[1]["content"]["title"]==profile_body["title"]
+assert history[0]["version_id"]==new_profile["version_id"]
+profile_transition(teacher,"approved","archived")
+assert [x["status"] for x in call(teacher,vp+"/events")["events"]]==["draft","in_review","draft","in_review","approved","archived"]
+print("Declarative profile lifecycle and independent approval passed",flush=True)
+
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)
