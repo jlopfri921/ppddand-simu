@@ -75,6 +75,27 @@ class CurriculumMetadata(BaseModel):
             raise ValueError("La clasificación documentada requiere perfil y referencia")
         return self
 
+class ResponseCoding(BaseModel):
+    """Local or documented item-specific codes, independent of score."""
+    correct:str=Field(min_length=1,max_length=32)
+    incorrect:str=Field(min_length=1,max_length=32)
+    omitted:str=Field(min_length=1,max_length=32)
+    partial:str|None=Field(default=None,min_length=1,max_length=32)
+    reference:str=Field(default="",max_length=1000)
+    @model_validator(mode="after")
+    def check_codes(self):
+        codes=[]
+        for key in ("correct","incorrect","omitted","partial"):
+            value=getattr(self,key)
+            if value is not None:
+                value=value.strip()
+                if not value:raise ValueError("Código de respuesta vacío")
+                setattr(self,key,value)
+                codes.append(value)
+        if len(set(codes))!=len(codes):raise ValueError("Códigos de respuesta duplicados")
+        self.reference=self.reference.strip()
+        return self
+
 class Question(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     prompt:str=Field(min_length=1,max_length=4000)
@@ -100,6 +121,7 @@ class Question(BaseModel):
     points:Decimal=Field(default=Decimal("1"),gt=0,le=100,decimal_places=2)
     rubric_version_id:int|None=Field(default=None,gt=0)
     curriculum:CurriculumMetadata|None=None
+    response_coding:ResponseCoding|None=None
     competency:str=Field(default="",max_length=160)
     criterion:str=Field(default="",max_length=300)
     content_area:str=Field(default="",max_length=160)
