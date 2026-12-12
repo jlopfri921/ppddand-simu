@@ -766,6 +766,57 @@ def manual_save(cid:int,pos:int,qid:str,body:ManualInput,user=Depends(reader)):
     return {"score":float(score),"max_score":float(maximum),"revision":item[2]+1}
 
 
+# AI proposals are restricted to assigned correctors, even for mixed-role accounts.
+from pydantic import StrictInt, ConfigDict
+from typing import Literal
+
+class AiProposalInput(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    model:str=Field(min_length=1,max_length=160)
+    reviewed_answer:str=Field(min_length=1,max_length=8000)
+    privacy_reviewed:Literal[True]
+    expected_revision:int=Field(ge=0)
+
+def ai_assigned_question(conn,cid,pos,qid,user):
+    actor=conn.execute("SELECT id FROM teachers WHERE id=%s AND enabled AND 'corrector'=ANY(roles) FOR UPDATE",(user["id"],)).fetchone()
+    if not actor:raise HTTPException(403,"Permiso de corrección revocado")
+    q,item,answer=manual_question(conn,cid,pos,qid,user)
+    if not conn.execute("SELECT 1 FROM convocation_correctors WHERE convocation_id=%s AND teacher_id=%s",(cid,user["id"])).fetchone():
+        raise HTTPException(404,"Convocatoria no disponible")
+    return q,item,answer
+
+@router.post("/convocations/{cid}/correction/{pos}/{qid}/ai-proposals",status_code=201)
+def create_ai_proposal(cid:int,pos:int,qid:str,body:AiProposalInput,response:Response,user=Depends(corrector)):
+    from ai_provider import propose_correction
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        q,item,_=ai_assigned_question(conn,cid,pos,qid,user)
+        if item[2]!=body.expected_revision:raise HTTPException(409,"Otra corrección ha modificado la respuesta")
+    # Never send the stored original answer automatically. The reviewer supplies
+    # a separately inspected text; no database lock is held during inference.
+    draft=propose_correction(body.model,q["prompt"],body.reviewed_answer,q["rubric"],q["points"])
+    with psycopg.connect() as conn:
+        _,current,_=ai_assigned_question(conn,cid,pos,qid,user)
+        if current[2]!=body.expected_revision:raise HTTPException(409,"La corrección cambió durante la generación")
+        pid=conn.execute("""INSERT INTO ai_correction_proposals
+            (convocation_id,position,question_id,teacher_id,source_revision,model,levels,justification,suggested_score,max_score)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (cid,pos,qid,user["id"],current[2],body.model,Jsonb(draft["levels"]),draft["justification"],draft["suggested_score"],draft["max_score"])).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"ai_proposal_created:{pid}:teacher:{user['id']}",))
+    return {**draft,"id":pid,"source_revision":body.expected_revision,"state":"pending"}
+
+@router.get("/convocations/{cid}/correction/{pos}/{qid}/ai-proposals")
+def list_ai_proposals(cid:int,pos:int,qid:str,response:Response,user=Depends(corrector)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        ai_assigned_question(conn,cid,pos,qid,user)
+        with conn.cursor(row_factory=dict_row) as cur:
+            rows=cur.execute("""SELECT id,teacher_id,source_revision,model,levels,justification,suggested_score,max_score,
+                state,reviewed_by,reviewed_at,reviewed_levels,result_revision,created_at
+                FROM ai_correction_proposals WHERE convocation_id=%s AND position=%s AND question_id=%s
+                ORDER BY id DESC LIMIT 100""",(cid,pos,qid)).fetchall()
+    return {"proposals":rows}
+
 def grouped_question(conn,cid,pos,gid,user):
     row=access(conn,cid,user)
     if row[1]!="closed" or not row[2]:raise HTTPException(409,"Convocatoria no cerrada")
