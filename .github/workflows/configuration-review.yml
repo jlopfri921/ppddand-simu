@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check secret and private-file defaults
         run: |
-          set -eu
+          set -euo pipefail
           test ! -f .env
           for path in .env .env.production backups/test.dump data/private.json tls.key tls.pem; do
             git check-ignore -q "$path"
@@ -33,7 +33,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: synthetic-ci-only
         run: |
-          set -eu
+          set -euo pipefail
           mkdir -p evidence
           docker compose --env-file /dev/null config --format json > "$RUNNER_TEMP/base.json"
           docker compose --env-file /dev/null -f compose.yml -f compose.https.yml -f compose.ai.yml config --format json > "$RUNNER_TEMP/optional.json"
