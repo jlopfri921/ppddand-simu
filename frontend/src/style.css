@@ -103,3 +103,31 @@ main:focus-visible{outline:3px solid currentColor;outline-offset:-3px}
 
 /* Management workspace: clearer hierarchy without changing student templates. */
 .manager-intro{margin:1rem 0;padding:1.4rem 1.6rem;border:1px solid var(--line);border-radius:16px;background:var(--panel);border-inline-start:5px solid #28734c}.manager-intro h2{font-size:1.65rem;margin:0 0 .4rem}.manager-intro p{margin:0;line-height:1.5}.manager-nav{display:flex;flex-wrap:wrap;gap:.55rem;padding:1rem;margin:1rem 0 1.6rem;background:var(--panel);border:1px solid var(--line);border-radius:14px}.manager-nav button{min-height:44px;font-weight:550}.manager-nav .manager-primary{background:#246746;color:#fff;border-color:#246746}.manager-nav button:hover{border-color:currentColor}.admin form h3:first-child{margin-top:0}.admin form button[type=submit]{font-weight:650}.admin form:has(button[type=submit]) button[type=submit]:not(:disabled){background:#246746;color:#fff;border-color:#246746}@media(max-width:600px){.manager-nav button{flex:1 1 10rem}.manager-intro{padding:1rem}}
+
+/* Institutional administration: independent sidebar and workspace. */
+main:has(.admin-shell){max-width:1450px;padding-top:1.5rem}
+.admin-shell{display:grid;grid-template-columns:245px minmax(0,1fr);gap:1.5rem;margin:1.25rem 0;align-items:start}
+.admin-sidebar{background:#203d32;color:#f2f8f4;border-radius:14px;padding:.9rem;position:sticky;top:1rem}
+.admin-sidebar-heading{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.3rem .25rem .8rem}
+.admin-sidebar-heading button{background:#304e40;color:#fff;border-color:#587467;min-width:40px;padding:.45rem}
+.admin-sidebar nav{display:grid;gap:.25rem}
+.admin-nav-group{font-size:.7rem;letter-spacing:.1em;color:#bed3c6;margin:.85rem .5rem .3rem}
+.admin-sidebar nav button{display:flex;width:100%;align-items:center;text-align:left;gap:.7rem;border:1px solid transparent;background:transparent;color:inherit;min-height:44px;padding:.55rem .65rem;font-size:.92rem}
+.admin-sidebar nav button:hover,.admin-sidebar nav button[aria-current=page]{background:#365c49;border-color:#6a8b78}
+.admin-sidebar nav button span:first-child{width:1.2rem;flex:none;text-align:center;font-size:1.1rem}
+.admin-sidebar :focus-visible{outline-color:#c4f4d1}
+.admin-shell-collapsed{grid-template-columns:75px minmax(0,1fr)}
+.admin-shell-collapsed :is(.admin-nav-label,.admin-nav-group,.admin-sidebar-heading strong){display:none}
+.admin-shell-collapsed .admin-sidebar nav button{justify-content:center}
+.admin-content{min-width:0}.admin-breadcrumb{font-size:.85rem;opacity:.8;margin:.35rem 0 1rem}
+.admin-content>h2{font-size:1.8rem;margin:.5rem 0}
+.admin-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.9rem;margin:1.25rem 0}
+.admin-metrics button{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:.65rem;min-height:112px;padding:1.1rem;border-radius:14px;text-align:left}
+.admin-metrics button small{font-weight:500;opacity:.85}
+.admin-metrics button strong{font-size:clamp(1.05rem,2vw,1.5rem);overflow-wrap:anywhere}
+.admin-metrics button:hover{border-color:currentColor}
+.admin-quick-actions{display:flex;flex-wrap:wrap;gap:.6rem}
+.admin-content>form{margin-top:0}
+.admin-content form button:not([type]),.admin-content form button[type=submit]{font-weight:600}
+@media(max-width:850px){.admin-shell,.admin-shell-collapsed{grid-template-columns:minmax(0,1fr);gap:1rem}.admin-sidebar{position:static}.admin-sidebar nav{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-shell-collapsed .admin-sidebar nav{display:none}.admin-shell-collapsed .admin-sidebar-heading strong{display:block}.admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.admin-sidebar nav,.admin-metrics{grid-template-columns:minmax(0,1fr)}.admin-metrics button{min-height:80px}}
