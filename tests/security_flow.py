@@ -1301,6 +1301,61 @@ assert call(corrector,detail_path)["levels"]==[1,1]
 assert ci_sql(f"SELECT count(*) FROM grouped_correction_items WHERE convocation_id={gcid}")== "2"
 assert ci_sql(f"SELECT count(*) FROM correction_items WHERE convocation_id={gcid}")== "2"
 print("Grouped rubric and explicit scoring integration passed",flush=True)
+
+# Short-answer policy integration: synthetic answers, no official material.
+short_policy={"accepted_answers":["école","collège"],"case_sensitive":False,"ignore_accents":False}
+short_spec={"subject_id":subject,"title":"Respuesta breve sintética CI","prompt":"Escriba una palabra.","type":"short_text","points":"4","short_text_policy":short_policy}
+short_created=call(teacher,bankpath,"POST",short_spec,201)
+short_vid=short_created["version_id"]
+short_review=bankpath+f"/versions/{short_vid}/review"
+call(teacher,short_review,"POST",{"expected_status":"draft","next_status":"in_review"})
+short_checks={k:"pass" for k in call(other_manager,short_review)["criteria"]}
+short_checks["rubric"]="na"
+call(teacher,bankpath+f"/versions/{short_vid}/reviewer","PUT",{"reviewer_id":other_account["id"]})
+call(other_manager,short_review,"POST",{"expected_status":"in_review","next_status":"validated","note":"Validación independiente de respuesta breve sintética CI","checklist":short_checks})
+short_model=call(teacher,composite_path,"POST",{**complete,"code":"CI-SHORT-TEXT","title":"Respuesta breve CI","result_scale":100,"units":[{"title":"Comprensión","question_version_ids":[short_vid]}]},201)
+short_exam_vid=short_model["version_id"]
+assert call(teacher,vp+str(short_exam_vid))["content"]["questions"][0]["short_text_policy"]==short_policy
+short_pub=vp+str(short_exam_vid)+"/publication"
+assert call(teacher,short_pub)["blockers"]==[]
+short_submitted=call(teacher,short_pub,"POST",{"status":"in_review","note":"Modelo sintético CI"},201)
+short_approved=call(other_manager,short_pub,"POST",{"status":"approved","note":"Contraste independiente CI","expected_event_id":short_submitted["id"]},201)
+call(teacher,short_pub,"POST",{"status":"published","note":"Publicación interna CI","expected_event_id":short_approved["id"]},201)
+short_cid=call(teacher,"/api/teacher/convocations","POST",{**payload,"purpose":"simulation","title":"Respuesta breve sintética CI"},201)["id"]
+short_path=f"/api/teacher/convocations/{short_cid}"
+call(teacher,short_path+"/exam-version","PUT",{"exam_version_id":short_exam_vid})
+call(teacher,short_path+"/applicators","PUT",{"teacher_ids":[app["id"]]})
+call(teacher,short_path+"/correctors","PUT",{"teacher_ids":[cor["id"]]})
+req=urllib.request.Request(base+short_path+"/credentials",data=b'{"count":3}',method="POST",headers={"Content-Type":"application/json"})
+with teacher.open(req,timeout=15) as result:
+    short_keys=re.findall(r"Clave: ([A-Za-z0-9_-]+)","\n".join(p.extract_text() for p in PdfReader(BytesIO(result.read())).pages))
+call(applicator,short_path+"/open","POST",{})
+for pos,answer in enumerate(("ÉCOLE","ecole",None),1):
+    pupil=client()
+    login={"convocation":f"SIM-{short_cid}","username":f"SIM{short_cid}-{pos:02d}","password":short_keys[pos-1]}
+    call(pupil,"/api/student/login","POST",login)
+    exam=call(pupil,"/api/student/exam")
+    q=exam["questions"][0]
+    assert q["type"]=="short_text"
+    assert not ({"short_text_policy","accepted_answers","rubric","points","correct_index","case_sensitive","ignore_accents"} & set(q))
+    assert "collège" not in json.dumps(exam,ensure_ascii=False)
+    if answer is not None:
+        call(pupil,"/api/student/answers/"+q["id"],"PUT",{"choice":0},422)
+        call(pupil,"/api/student/answers/"+q["id"],"PUT",{"text":answer,"review":True})
+        call(pupil,"/api/student/logout","POST",{})
+        call(pupil,"/api/student/login","POST",login)
+        saved=call(pupil,"/api/student/exam")["answers"][q["id"]]
+        assert saved["text"]==answer and saved["review"]
+    call(pupil,"/api/student/submit","POST",{})
+call(applicator,short_path+"/close","POST",{})
+call(corrector,short_path+"/correction/run","POST",{})
+call(corrector,short_path+"/correction/run","POST",{})
+short_results=call(corrector,short_path+"/correction")["participants"]
+assert [(p["items"][0]["status"],p["score"],p["normalized_score"]) for p in short_results]==[("correct",4,100),("incorrect",0,0),("omitted",0,0)]
+assert all(p["evaluation_complete"] and p["max_score"]==4 for p in short_results)
+assert ci_sql(f"SELECT count(*) FROM correction_items WHERE convocation_id={short_cid}")=="3"
+print("Short-answer publication, student privacy, persistence and scoring integration passed",flush=True)
+
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)
