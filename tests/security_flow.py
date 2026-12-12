@@ -638,9 +638,13 @@ call(teacher,wpath+"/correctors","PUT",{"teacher_ids":[]})
 call(corrector,detail_path,expected=404)
 # Composite assessment: verify version snapshots, custom points, weighting and normalization.
 open_bank=call(teacher,bankpath,"POST",{"subject_id":subject,"title":"Respuesta ponderada CI","prompt":"Explica dos ventajas de la lectura.","type":"open_text","rubric_version_id":rb["version_id"]},201)
-closed_vid=bq["version_id"]
+closed_coding={"correct":"1","incorrect":"0","omitted":"9","reference":"Guía sintética CI"}
+closed_coded=call(teacher,bankpath,"POST",{**bankq,"subject_id":subject,"title":"Codificación cerrada CI","response_coding":closed_coding},201)
+closed_vid=closed_coded["version_id"]
+for invalid in ({**closed_coding,"correct":"0"},{**closed_coding,"omitted":" "},{**closed_coding,"partial":"9"}):
+    call(teacher,bankpath,"POST",{**bankq,"subject_id":subject,"response_coding":invalid},422)
 # Add a teacher-only reference through the normal revision API.
-open_revision=call(teacher,bankpath+f"/{open_bank['id']}/versions","POST",{"title":"Respuesta ponderada CI","prompt":"Explica dos ventajas de la lectura.","type":"open_text","rubric_version_id":rb["version_id"],"expected_version":1,"revised_reference_answer":"CI_PRIVATE_REFERENCE_7391"},201)
+open_revision=call(teacher,bankpath+f"/{open_bank['id']}/versions","POST",{"title":"Respuesta ponderada CI","prompt":"Explica dos ventajas de la lectura.","type":"open_text","rubric_version_id":rb["version_id"],"expected_version":1,"revised_reference_answer":"CI_PRIVATE_REFERENCE_7391","response_coding":{"correct":"2","incorrect":"0","omitted":"9","partial":"1"}},201)
 open_vid=open_revision["version_id"]
 composite_path="/api/teacher/exam-models/composite"
 units=[{"title":"Comprensión","question_version_ids":[closed_vid],"weight":"25","points_override":{str(closed_vid):"2"}},{"title":"Expresión","question_version_ids":[open_vid],"weight":"75","points_override":{str(open_vid):"10"}}]
@@ -655,6 +659,9 @@ composite=call(teacher,composite_path,"POST",composite_body,201)
 assert composite["unit_count"]==2 and composite["question_count"]==2
 comp_snapshot=call(teacher,f"/api/teacher/exam-models/versions/{composite['version_id']}")["content"]
 assert [q["points"] for q in comp_snapshot["questions"]]==[2,10]
+assert comp_snapshot["questions"][0]["response_coding"]["correct"]=="1"
+assert comp_snapshot["questions"][1]["response_coding"]["correct"]=="2"
+call(teacher,bankpath+f"/{closed_coded['id']}/versions","POST",{**bankq,"expected_version":1,"response_coding":{**closed_coding,"correct":"NEW"}},201)
 assert comp_snapshot["questions"][1]["reference_answer"]=="CI_PRIVATE_REFERENCE_7391"
 assert [q["original_points"] for q in comp_snapshot["questions"]]==[1,5]
 assert [u["weight"] for u in comp_snapshot["units"]]==[25,75]
@@ -674,6 +681,7 @@ for pos in (1,2):
     px=call(pupil,"/api/student/exam")
     assert len(px["units"])==2 and len(px["questions"])==2
     assert "CI_PRIVATE_REFERENCE_7391" not in json.dumps(px)
+    assert all("response_coding" not in q for q in px["questions"])
     assert all("reference_answer" not in q and "previous_reference_answer" not in q and "ai_generation" not in q for q in px["questions"])
     call(pupil,"/api/teacher/ai/configuration",expected=401)
     call(pupil,bankpath+f"/{open_bank['id']}/versions",expected=401)
@@ -690,16 +698,22 @@ assert pr["weighted"] and pr["result_scale"]==500
 assert pr["participants"][0]["score"] is None and pr["participants"][0]["normalized_score"] is None
 assert pr["participants"][1]["score"]==0 and pr["participants"][1]["normalized_score"]==0
 assert pr["participants"][2]["normalized_score"] is None
+assert {i["question_id"]:i["response_code"] for i in pr["participants"][0]["items"]}=={"q1":"1","q2":None}
+assert all(i["response_code"]=="9" for i in pr["participants"][1]["items"])
+assert not any(i["response_code_missing"] for p in pr["participants"] for i in p["items"])
 pdetail=ppath+"/correction/1/q2"
 assert call(corrector,pdetail)["max_score"]==10
 assert call(corrector,pdetail,"PUT",{"levels":[1,1],"expected_revision":0})["score"]==7
 pr=call(corrector,ppath+"/correction")["participants"][0]
 assert pr["score"]==9 and pr["max_score"]==12
+assert {i["question_id"]:i["response_code"] for i in pr["items"]}=={"q1":"1","q2":"1"}
 assert pr["weighted_score"]==77.5 and pr["normalized_score"]==387.5
 assert [u["weighted_points"] for u in pr["unit_results"]]==[25,52.5]
 call(corrector,pdetail,"PUT",{"levels":[2,1],"expected_revision":1})
 pr=call(corrector,ppath+"/correction")["participants"][0]
 assert pr["score"]==12 and pr["weighted_score"]==100 and pr["normalized_score"]==500
+assert {i["question_id"]:i["response_code"] for i in pr["items"]}=={"q1":"1","q2":"2"}
+print("Item-specific response codes, manual revision and historical isolation passed",flush=True)
 # Option images: independent synthetic asset, mixed text/image choices and shape checks.
 option_png=subprocess.check_output(["docker","compose","exec","-T","backend","python","-c","from PIL import Image; import sys; Image.new('RGB',(16,16),'blue').save(sys.stdout.buffer,format='PNG')"],timeout=30)
 option_asset=call(teacher,media_path,"POST",{**media_body,"title":"Alternativa azul CI","description":"Cuadrado azul","transcript":"","data_base64":base64.b64encode(option_png).decode()},201)
