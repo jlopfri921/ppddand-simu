@@ -231,6 +231,56 @@ assert {i["status"] for i in result["participants"][1]["items"]}=={"incorrect","
 assert all(p["score"] is None for p in result["participants"][2:])
 assert call(corrector,path+"/correction/run","POST",{})["already_exists"]
 print("Candidate automatic correction passed")
+# Independent written examination, immutable rubric snapshot and partial scoring.
+rubric={"title":"Rubrica candidata","criteria":[{"title":"Adecuacion","levels":[{"label":"Inicial","descriptor":"Insuficiente","points":"0"},{"label":"Parcial","descriptor":"Desarrollo parcial","points":"1.5"},{"label":"Completo","descriptor":"Desarrollo completo","points":"3"}]},{"title":"Claridad","levels":[{"label":"Inicial","descriptor":"No se entiende","points":"0"},{"label":"Completo","descriptor":"Se entiende","points":"2"}]}]}
+rb=call(manager,"/api/teacher/rubrics","POST",{**rubric,"subject_id":subject},201)
+written_model=call(manager,"/api/teacher/exam-models/open","POST",{"subject_id":subject,"code":"CAND-WRITTEN","title":"Actividad escrita candidata","stimulus":"Una biblioteca organiza actividades.","prompt":"Explica dos ventajas de la lectura.","rubric_version_id":rb["version_id"],"question_type":"open_text"},201)
+call(manager,f"/api/teacher/rubrics/{rb['id']}/versions","POST",{**rubric,"title":"Revision posterior","expected_version":1},201)
+snapshot=call(manager,f"/api/teacher/exam-models/versions/{written_model['version_id']}")["content"]["questions"][0]
+assert snapshot["rubric"]["title"]=="Rubrica candidata" and snapshot["points"]==5
+wid=call(manager,"/api/teacher/convocations","POST",{**payload,"title":"Simulacro escrito candidata"},201)["id"]
+wpath=f"/api/teacher/convocations/{wid}"
+call(manager,wpath+"/exam-version","PUT",{"exam_version_id":written_model["version_id"]})
+call(manager,wpath+"/applicators","PUT",{"teacher_ids":[applicator_id]})
+call(manager,wpath+"/correctors","PUT",{"teacher_ids":[cor["id"]]})
+req=urllib.request.Request(base+wpath+"/credentials",data=b'{"count":3}',method="POST",headers={"Content-Type":"application/json"})
+with manager.open(req,timeout=15) as response:
+    keys=re.findall(r"Clave: ([A-Za-z0-9_-]+)",PdfReader(BytesIO(response.read())).pages[0].extract_text())
+assert len(keys)==3
+call(applicator,wpath+"/open","POST",{})
+call(corrector,wpath+"/correction/run","POST",{},409)
+answer="Leer permite aprender palabras y conocer otras formas de vida."
+for pos, value in ((1,answer),(2,"   ")):
+    pupil=client()
+    call(pupil,"/api/student/login","POST",{"convocation":f"SIM-{wid}","username":f"SIM{wid}-{pos:02d}","password":keys[pos-1]})
+    question=call(pupil,"/api/student/exam")["questions"][0]
+    assert set(question)=={"id","type","prompt","options"} and question["type"]=="open_text"
+    wqid=question["id"]
+    call(pupil,"/api/student/answers/"+wqid,"PUT",{"text":value})
+    call(pupil,"/api/student/submit","POST",{})
+call(applicator,wpath+"/close","POST",{})
+call(corrector,wpath+"/correction/run","POST",{})
+rows=call(corrector,wpath+"/correction")["participants"]
+assert rows[0]["items"][0]["status"]=="pending" and rows[0]["score"] is None
+assert rows[1]["items"][0]["status"]=="omitted" and rows[1]["score"]==0
+assert not rows[2]["submitted"] and rows[2]["score"] is None
+detail_path=wpath+"/correction/1/"+wqid
+call(anon,detail_path,expected=401)
+call(applicator,detail_path,expected=403)
+detail=call(corrector,detail_path)
+assert detail["answer"]==answer and detail["rubric"]["title"]=="Rubrica candidata"
+assert detail["revision"]==0 and detail["levels"] is None
+call(corrector,detail_path,"PUT",{"levels":[99,1],"expected_revision":0},422)
+partial=call(corrector,detail_path,"PUT",{"levels":[1,1],"expected_revision":0})
+assert partial["score"]==3.5 and partial["max_score"]==5 and partial["revision"]==1
+call(corrector,detail_path,"PUT",{"levels":[2,1],"expected_revision":0},409)
+assert call(corrector,wpath+"/correction/run","POST",{})["already_exists"]
+assert call(corrector,detail_path)["revision"]==1
+call(corrector,wpath+"/correction/2/"+wqid,expected=404)
+call(corrector,detail_path,"PUT",{"levels":[2,1],"expected_revision":1})
+assert call(corrector,wpath+"/correction")["participants"][0]["score"]==5
+print("Candidate manual correction passed")
+
 
 
 
