@@ -5,7 +5,7 @@ type Subject={id:number;name:string};
 type Question={id:number;version_id:number;version:number;review_status:string;content:{title:string;prompt:string;type:string;points:string;stimulus:string}};
 type Stimulus={id:number;version_id:number;version:number;content:{title:string;text:string}};
 type Group={title:string;question_version_ids:number[];rubric_version_id:number};
-type RubricOption={version_id:number;subject_id:number;content:{title:string;criteria:{levels:{points:string}[]}[]}};
+type RubricOption={id?:number;version?:number;version_id:number;subject_id:number;content:{title:string;criteria:{levels:{points:string}[]}[]}};
 type Unit={grouped_rubrics?:Group[];listening?:{mode:"collective"|"individual";repetitions:number;reading_seconds:number;pause_seconds:number;media_ids:number[]};resources?:VisualResources;key:number;title:string;stimulus_version_id:number|null;question_version_ids:number[]};
 async function api(path:string,body?:unknown,method=body===undefined?"GET":"POST"){
  const r=await fetch("/api/teacher/"+path,{method,headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
@@ -18,7 +18,7 @@ export default function CompositeBuilder(){
  const [questions,setQuestions]=useState<Question[]>([]),[stimuli,setStimuli]=useState<Stimulus[]>([]),[known,setKnown]=useState<Record<number,Question>>({}),[search,setSearch]=useState(""),[offset,setOffset]=useState(0),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
  const [resultScale,setResultScale]=useState(100);
  const [rubrics,setRubrics]=useState<RubricOption[]>([]);
- useEffect(()=>{let alive=true;api("rubrics").then(d=>{if(alive)setRubrics(d.rubrics)}).catch(e=>{if(alive)setMessage(e.message)});return()=>{alive=false}},[]);
+ useEffect(()=>{let alive=true;api("rubrics").then(d=>{if(alive)setRubrics(old=>Array.from(new Map([...old,...d.rubrics].map((r:RubricOption)=>[r.version_id,r])).values()))}).catch(e=>{if(alive)setMessage(e.message)});return()=>{alive=false}},[]);
  const [weighted,setWeighted]=useState(false),[weights,setWeights]=useState<Record<number,string>>({});
  const [overrides,setOverrides]=useState<Record<number,string>>({});
  const [stimulusOffset,setStimulusOffset]=useState(0),[stimulusKnown,setStimulusKnown]=useState<Record<number,Stimulus>>({});
@@ -29,6 +29,17 @@ export default function CompositeBuilder(){
  const weightsValid=!weighted||(weightSum===100&&units.every(u=>Number(weights[u.key])>0));
  const selected=units.flatMap(u=>u.question_version_ids),groups=units.flatMap(u=>u.grouped_rubrics??[]),members=new Set(groups.flatMap(g=>g.question_version_ids)),total=selected.filter(id=>!members.has(id)).reduce((sum,id)=>sum+Number(overrides[id]||known[id]?.content.points||0),0),unit=units.find(u=>u.key===active);
  const groupValid=units.every(u=>{const ids=(u.grouped_rubrics??[]).flatMap(g=>g.question_version_ids);return new Set(ids).size===ids.length&&(u.grouped_rubrics??[]).every(g=>g.title.trim()&&g.rubric_version_id>0&&g.question_version_ids.length>=2&&g.question_version_ids.every(id=>u.question_version_ids.includes(id)&&!overrides[id]&&(!known[id]||["open_text","short_text"].includes(known[id].content.type))))});
+ const missingRubrics=Array.from(new Set(groups.map(g=>g.rubric_version_id).filter(id=>id>0&&!rubrics.some(r=>r.version_id===id)))).sort((a,b)=>a-b).join(",");
+ useEffect(()=>{
+  if(!subject||!missingRubrics)return;
+  let alive=true;
+  const ids=new Set(missingRubrics.split(",").map(Number));
+  const families=rubrics.filter(r=>r.subject_id===subject&&r.id&&r.version&&r.version>1);
+  Promise.all(families.map(async r=>{const d=await api("rubrics/"+r.id+"/versions");return d.versions.filter((v:{id:number})=>ids.has(v.id)).map((v:{id:number;version:number;content:RubricOption["content"]})=>({id:r.id,version:v.version,version_id:v.id,subject_id:r.subject_id,content:v.content}))})).then(found=>{
+   if(alive&&found.flat().length)setRubrics(old=>Array.from(new Map([...old,...found.flat()].map(r=>[r.version_id,r])).values()));
+  }).catch(e=>{if(alive)setMessage(e.message)});
+  return()=>{alive=false};
+ },[subject,missingRubrics,rubrics]);
  const groupTotal=groups.reduce((sum,g)=>{const r=rubrics.find(r=>r.version_id===g.rubric_version_id);return sum+(r?.content.criteria.reduce((v,c)=>v+Number(c.levels[c.levels.length-1].points),0)??0)},0);
  const totalKnown=selected.filter(id=>!members.has(id)).every(id=>known[id]||overrides[id])&&groups.every(g=>rubrics.some(r=>r.version_id===g.rubric_version_id));
  function update(key:number,patch:Partial<Unit>){setUnits(old=>old.map(u=>u.key===key?{...u,...patch}:u))}
