@@ -398,6 +398,7 @@ try {
  const deadline=Date.now()+1800000;
  let examReads=0;
  let studentAnswers={},studentSubmitted=false,studentAuthenticated=false,studentWrites=0;
+ let failNextSave=false;
  await student.route("**/api/**",async route=>{
   const path=new URL(route.request().url()).pathname;
   let data;
@@ -408,7 +409,7 @@ try {
   else if(path==="/api/student/login"){studentAuthenticated=true;data={};}
   else if(path==="/api/student/me")data={visual_template:template,center_name:"Centro sintético",purpose:"technical",individual_start:true,title:"Prueba temporal",part:"Parte 1",expires_at:new Date(deadline).toISOString(),position:1,duration_minutes:30};
   else if(path==="/api/student/exam"){examReads++;data={presentation:{layout:template==="classic"?"stacked":"columns",density:template==="classic"?"compact":"comfortable",palette:template==="classic"?"high_contrast":"blue"},stimulus:{text:"Texto sintético"},questions:[{id:"q1",type:"open_text",prompt:"Pregunta",options:[]},{id:"q2",type:"single_choice",prompt:"Segunda pregunta",options:["A","B"]}],answers:studentAnswers,submitted:studentSubmitted,server_now:new Date().toISOString()};}
-  else if(path.startsWith("/api/student/answers/")&&route.request().method()==="PUT"){studentAnswers[path.split("/").at(-1)]=route.request().postDataJSON();studentWrites++;data={};}
+  else if(path.startsWith("/api/student/answers/")&&route.request().method()==="PUT"){if(failNextSave){failNextSave=false;await route.fulfill({status:503,json:{detail:"Conexion temporalmente no disponible"}});return;}studentAnswers[path.split("/").at(-1)]=route.request().postDataJSON();studentWrites++;data={};}
   else if(path==="/api/student/submit"){studentSubmitted=true;data={submitted:true};}
   else if(path==="/api/student/heartbeat")data={expires_at:new Date(deadline).toISOString(),duration_minutes:30,server_now:new Date().toISOString()};
   else data={};
@@ -464,6 +465,14 @@ try {
  await student.getByRole("button",{name:"Volver al inicio"}).click();
  assert.ok(exitWarning);
  assert.equal(await student.getByLabel("Respuesta escrita").inputValue(),"Respuesta sintética");
+ // A rejected write must preserve the draft and keep navigation blocked.
+ failNextSave=true;
+ await student.getByRole("button",{name:"Guardar respuesta escrita"}).click();
+ await student.getByText("Conexion temporalmente no disponible",{exact:true}).waitFor();
+ assert.equal(await student.getByLabel("Respuesta escrita").inputValue(),"Respuesta sintética");
+ assert.equal(studentWrites,0);
+ assert.equal(await student.getByRole("button",{name:"Siguiente",exact:true}).isDisabled(),true);
+ assert.equal(await student.getByRole("button",{name:"Entregar prueba",exact:true}).isDisabled(),true);
  await student.getByRole("button",{name:"Guardar respuesta escrita"}).click();
  await student.getByRole("button",{name:"Pregunta 1, respondida",exact:true}).waitFor({state:"visible"});
  await student.getByRole("button",{name:"Marcar para revisión"}).click();
