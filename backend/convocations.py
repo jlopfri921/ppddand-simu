@@ -10,7 +10,7 @@ import psycopg
 from psycopg.rows import dict_row
 from fastapi import APIRouter,Depends,HTTPException,Response
 from pydantic import BaseModel,Field,field_validator
-from teachers import require_roles
+from teachers import require_roles, owned_draft
 
 router=APIRouter(prefix="/api/teacher/convocations")
 manager=require_roles("manager")
@@ -102,10 +102,6 @@ class Generate(BaseModel):
 class Distributed(BaseModel):
     distributed:bool
 
-def owned_draft(conn,cid,user):
-    row=conn.execute("SELECT c.id,g.capacity FROM convocations c JOIN training_groups g ON g.id=c.group_id WHERE c.id=%s AND c.created_by=%s AND c.status='draft' FOR UPDATE OF c",(cid,user["id"])).fetchone()
-    if not row: raise HTTPException(404,"Borrador no disponible")
-    return row
 
 def accessible(conn,cid,user):
     row=conn.execute("SELECT id FROM convocations c WHERE id=%s AND status='draft' AND ((%s AND created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) FOR UPDATE",(cid,"manager" in user["roles"],user["id"],"applicator" in user["roles"],user["id"])).fetchone()
