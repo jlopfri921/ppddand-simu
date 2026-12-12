@@ -48,11 +48,11 @@ def catalog(response:Response,user=Depends(reader)):
         return {"groups":conn.execute("SELECT g.id,g.name,g.capacity,y.start_year FROM training_groups g JOIN academic_years y ON y.id=g.year_id WHERE y.active ORDER BY g.name").fetchall(),"subjects":conn.execute("SELECT id,code,name FROM subjects WHERE active ORDER BY id").fetchall()}
 
 @router.get("")
-def list_convocations(response:Response,user=Depends(reader)):
+def list_convocations(response:Response,assigned_only:bool=False,user=Depends(reader)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
         # Managers see their own drafts; applicators see assigned convocations.
-        return {"convocations":conn.execute("SELECT c.*,g.name AS group_name,s.name AS subject_name FROM convocations c JOIN training_groups g ON g.id=c.group_id JOIN subjects s ON s.id=c.subject_id WHERE (%s AND c.created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s)) ORDER BY c.scheduled_at DESC,c.id DESC",("manager" in user["roles"],user["id"],"applicator" in user["roles"],user["id"])).fetchall()}
+        return {"convocations":conn.execute("SELECT c.*,g.name AS group_name,s.name AS subject_name FROM convocations c JOIN training_groups g ON g.id=c.group_id JOIN subjects s ON s.id=c.subject_id WHERE (%s AND c.created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s)) ORDER BY c.scheduled_at DESC,c.id DESC",("manager" in user["roles"] and not assigned_only,user["id"],"applicator" in user["roles"],user["id"])).fetchall()}
 
 @router.post("",status_code=201)
 def create(body:ConvocationInput,user=Depends(manager)):
