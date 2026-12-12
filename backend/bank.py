@@ -57,15 +57,18 @@ class CurriculumMetadata(BaseModel):
     specific_competencies:list[str]=Field(default_factory=list,max_length=20)
     assessment_criteria:list[str]=Field(default_factory=list,max_length=20)
     basic_knowledge:list[str]=Field(default_factory=list,max_length=30)
+    cognitive_processes:list[str]=Field(default_factory=list,max_length=12)
+    skill:str=Field(default="",max_length=160)
     mapping_basis:Literal["unspecified","teacher_estimate","documented"]="unspecified"
     reference:str=Field(default="",max_length=1000)
     @model_validator(mode="after")
     def check_mapping(self):
-        for key in ("specific_competencies","assessment_criteria","basic_knowledge"):
+        for key in ("specific_competencies","assessment_criteria","basic_knowledge","cognitive_processes"):
             values=[unicodedata.normalize("NFC",v.strip()) for v in getattr(self,key)]
             if any(not v or len(v)>300 for v in values) or len({v.casefold() for v in values})!=len(values):
                 raise ValueError("Referencias curriculares vacías, duplicadas o demasiado largas")
             setattr(self,key,values)
+        self.skill=self.skill.strip()
         self.profile=self.profile.strip()
         self.reference=self.reference.strip()
         if self.mapping_basis=="documented" and (not self.reference or not self.profile):
