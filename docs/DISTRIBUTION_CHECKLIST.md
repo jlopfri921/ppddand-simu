@@ -29,3 +29,9 @@ Estado: abierta. No autoriza publicación ni constituye una certificación jurí
 - [Derechos de recursos](RESOURCE_RIGHTS.md)
 
 Las comprobaciones de versiones previas son antecedentes, no sustituyen evidencias de la candidata final.
+
+## Evidencia de integridad — F3.01e.07d
+
+[Dependency inventory #6](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025054216), commit d0378928d9fbe08519ee86145fec6fc190176908: 50 registros instalados, 49 con avisos localizados, 55 archivos verificados mediante SHA-256, cero registros sin metadatos declarados y cero dependencias npm de producción sin evidencia de aviso. Pendiente @esbuild/linux-x64 0.25.12 (compilación): recuperar texto original y confirmar alcance de distribución. El índice y SHA256SUMS son evidencia provisional, no un paquete definitivo de licencias.
+
+[Resource distribution review #11](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025102501) y [Secret review #65](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025102434) superadas para e76b16a75016dd7daca8f7211efec8f8b75d7417. CI general #1295 todavía sin conclusión confirmada. Mantener abiertas las obligaciones de fuentes correspondientes, avisos de las imágenes finales, licencia propia y aceptación de publicación. No son evidencias de una candidata única final.
