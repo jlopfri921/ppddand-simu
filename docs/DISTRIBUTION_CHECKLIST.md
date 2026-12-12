@@ -35,3 +35,16 @@ Las comprobaciones de versiones previas son antecedentes, no sustituyen evidenci
 [Dependency inventory #6](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025054216), commit d0378928d9fbe08519ee86145fec6fc190176908: 50 registros instalados, 49 con avisos localizados, 55 archivos verificados mediante SHA-256, cero registros sin metadatos declarados y cero dependencias npm de producción sin evidencia de aviso. Pendiente @esbuild/linux-x64 0.25.12 (compilación): recuperar texto original y confirmar alcance de distribución. El índice y SHA256SUMS son evidencia provisional, no un paquete definitivo de licencias.
 
 [Resource distribution review #11](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025102501) y [Secret review #65](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025102434) superadas para e76b16a75016dd7daca8f7211efec8f8b75d7417. CI general #1295 todavía sin conclusión confirmada. Mantener abiertas las obligaciones de fuentes correspondientes, avisos de las imágenes finales, licencia propia y aceptación de publicación. No son evidencias de una candidata única final.
+
+## Propuesta de alcance de la primera versión — F3.01e.07e
+
+Priorizar la instalación local mediante código y recetas Docker Compose, sin publicación de imágenes precompiladas ni incorporación de recursos oficiales al paquete. Esta propuesta requiere aceptación del titular y no concede licencia propia. La instalación local construye imágenes y descarga dependencias de terceros; comprobar qué componentes se entregan efectivamente en cada modalidad, incluidas las recetas y los archivos incorporados. No confundir aceptación funcional interna con autorización de redistribución.
+
+| Puerta | Criterio | Situación |
+|---|---|---|
+| A: aceptación técnica interna | CI integral de candidata, instalación, recuperación, pruebas funcionales y recursos privados | Abierta |
+| B: publicación de código y recetas | A + licencia propia autorizada, avisos de contenidos realmente incluidos, revisión de derechos y autorización de publicación | Bloqueada hasta aceptación |
+| C: publicación de imágenes | B + inventario de binarios exactos, avisos completos, fuentes correspondientes exigibles, verificación de capas y mecanismos LGPL aplicables | Diferida; no autorizada |
+| D: distribución de recursos oficiales | Permisos específicos de cada recurso, atribuciones y revisión independiente | Excluida por defecto |
+
+Se puede avanzar en F3.01h y pruebas internas de A sin declarar cerrado F3.01e ni aprobar B, C o D. Mantener el porcentaje histórico de F3.01e hasta completar sus criterios o aprobar explícitamente una redefinición de alcance. Secret review #66 y Resource distribution review #13 superadas para 9c7616337384836c3710d77668eaa91821e572d6; CI #1297 aún en ejecución al registrar este apartado.
