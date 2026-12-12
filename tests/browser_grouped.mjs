@@ -238,6 +238,7 @@ try {
  console.log("Grouped correction browser test passed (mock API)");
 
  // Real Chromium reload with a fixed server deadline and a synthetic API.
+ for(const template of ["modern","classic"]){
  const student=await browser.newPage();
  student.on("pageerror",e=>failures.push(e.message));
  const deadline=Date.now()+1800000;
@@ -251,7 +252,7 @@ try {
   else if(path==="/api/public/identity")data={center_name:"Centro sintético",official_assessment:false,version:"0.1.0-dev"};
   else if(path==="/api/student/me"&&!studentAuthenticated){await route.fulfill({status:401,json:{detail:"Sin sesión"}});return;}
   else if(path==="/api/student/login"){studentAuthenticated=true;data={};}
-  else if(path==="/api/student/me")data={center_name:"Centro sintético",purpose:"technical",individual_start:true,title:"Prueba temporal",part:"Parte 1",expires_at:new Date(deadline).toISOString(),position:1,duration_minutes:30};
+  else if(path==="/api/student/me")data={visual_template:template,center_name:"Centro sintético",purpose:"technical",individual_start:true,title:"Prueba temporal",part:"Parte 1",expires_at:new Date(deadline).toISOString(),position:1,duration_minutes:30};
   else if(path==="/api/student/exam"){examReads++;data={stimulus:{text:"Texto sintético"},questions:[{id:"q1",type:"open_text",prompt:"Pregunta",options:[]},{id:"q2",type:"single_choice",prompt:"Segunda pregunta",options:["A","B"]}],answers:studentAnswers,submitted:studentSubmitted,server_now:new Date().toISOString()};}
   else if(path.startsWith("/api/student/answers/")&&route.request().method()==="PUT"){studentAnswers[path.split("/").at(-1)]=route.request().postDataJSON();studentWrites++;data={};}
   else if(path==="/api/student/submit"){studentSubmitted=true;data={submitted:true};}
@@ -285,6 +286,8 @@ try {
  let timer=student.getByRole("timer");
  await timer.waitFor();
  await student.waitForFunction(()=>document.querySelector('[role="timer"]')?.textContent!=="00:00");
+ assert.equal(await student.locator(".student-space").getAttribute("data-template"),template);
+ assert.equal(await student.locator(".classic-clock").count(),template==="classic"?1:0);
  const initial=toSeconds(await timer.innerText());
  assert.ok(initial<=1800&&initial>=1790);
  await student.waitForFunction(first=>{const t=document.querySelector('[role="timer"]')?.textContent||"00:00";const [m,s]=t.split(":").map(Number);return m*60+s<=first-3;},initial);
@@ -309,6 +312,18 @@ try {
  await student.getByRole("button",{name:"Marcar para revisión"}).click();
  await student.getByRole("button",{name:"Pregunta 1, respondida, marcada para revisión",exact:true}).waitFor();
  assert.equal(studentWrites,2);
+ if(template==="classic"){
+  const stats=student.locator(".classic-statistics");
+  await stats.getByText("Contestadas: 1/2",{exact:true}).waitFor();
+  await stats.getByText("Pendientes de revisar: 1/2",{exact:true}).waitFor();
+  await stats.locator("summary").click();
+  assert.equal(await stats.getByRole("button",{name:"Revisar marcadas"}).isVisible(),false);
+  await stats.locator("summary").click();
+  await student.locator(".classic-clock summary").click();
+  assert.equal(await timer.isVisible(),false);
+  await student.locator(".classic-clock summary").click();
+  await timer.waitFor();
+ }
  for(const [width,height] of [[1920,1080],[1366,768],[768,1024],[390,844]]){
   await student.setViewportSize({width,height});
   for(const theme of ["dark","light"]){
@@ -324,8 +339,12 @@ try {
  // The controlled radio is updated only after the asynchronous answer write.
  await student.waitForFunction(()=>document.querySelectorAll('input[type="radio"][name="q2"]')[1]?.checked===true);
  assert.equal(studentAnswers.q2.choice,1);
+ if(template==="classic"){
+  await student.getByRole("button",{name:"Revisar marcadas"}).click();
+  await student.getByRole("heading",{name:"Pregunta 1 de 2",exact:true}).waitFor();
+  await student.getByRole("button",{name:"Finalizar",exact:true}).click();
+ }else await student.getByRole("button",{name:"Entregar prueba",exact:true}).click();
  await student.getByRole("button",{name:"Pregunta 2, respondida",exact:true}).waitFor();
- await student.getByRole("button",{name:"Entregar prueba",exact:true}).click();
  const confirm=student.getByRole("article",{name:"Confirmación de entrega"});
  assert.deepEqual(await confirm.locator("dd").allTextContents(),["2","0","1"]);
  await student.getByRole("button",{name:"Continuar prueba"}).click();
@@ -337,7 +356,8 @@ try {
  assert.deepEqual(await student.locator(".student-finish dd").allTextContents(),["2","0","1"]);
  assert.deepEqual(failures,[]);
  await student.close();
- console.log("Student clock reload browser test passed (fixed synthetic server deadline)");
+ console.log("Student template "+template+" browser test passed (fixed synthetic server deadline)");
+ }
 
 } catch(error) {
  for(const context of browser.contexts())for(const p of context.pages()){
