@@ -1093,6 +1093,46 @@ call(teacher,released_detail+"/preview/1",expected=404)
 call(teacher,released_detail+"/preview/0",expected=503)
 call(teacher,released_detail+"/media",expected=503)
 print("Private preview access and unconfigured storage checks passed",flush=True)
+# Transfer authorization, optimistic revision, provenance and independent review.
+transfer_path=released_detail+"/transfer"
+transfer_body={"expected_revision":3,"justification":"Digitalización sintética con autorización CI","question":{**bankq,"subject_id":subject}}
+call(anonymous,transfer_path,"POST",transfer_body,401)
+call(applicator,transfer_path,"POST",transfer_body,403)
+call(other_manager,transfer_path,"POST",transfer_body,404)
+call(teacher,transfer_path,"POST",transfer_body,409)
+call(teacher,released_detail+"/review","PUT",{**decision,"expected_revision":3,"rights_status":"permitted","note":"Autorización ficticia exclusiva para la prueba CI"})
+call(teacher,transfer_path,"POST",transfer_body,409)
+transfer_body["expected_revision"]=4
+call(teacher,transfer_path,"POST",{**transfer_body,"question":{**transfer_body["question"],"correct_index":99}},422)
+transferred=call(teacher,transfer_path,"POST",transfer_body,201)
+assert transferred["review_status"]=="draft" and transferred["publication_allowed"] is False
+call(teacher,transfer_path,"POST",transfer_body,409)
+qid=transferred["question_id"]
+versions_path=bankpath+f"/{qid}/versions"
+v1=call(teacher,versions_path)["versions"][0]
+assert v1["review_status"]=="draft"
+assert v1["content"]["provenance"]=="released_resource_digitized"
+assert v1["content"]["official_assessment"] is False
+source=v1["content"]["released_source"]
+assert source["candidate_revision"]==4 and source["references"]==[released_ref]
+call(teacher,versions_path,"POST",{**bankq,"title":"Revisión de recurso CI","expected_version":1},201)
+v2=call(teacher,versions_path)["versions"][0]
+assert v2["review_status"]=="draft" and v2["content"]["provenance"]=="released_resource_revised"
+assert v2["content"]["released_source"]==source and v2["content"]["revision_of"]==v1["id"]
+assert v2["content"]["official_assessment"] is False
+review_path=bankpath+f"/versions/{v2['id']}/review"
+call(teacher,review_path,"POST",{"expected_status":"draft","next_status":"in_review"})
+call(teacher,review_path,"POST",{"expected_status":"in_review","next_status":"validated"},403)
+# Multimedia transfer must reject other owners, stale revisions and unconfirmed association.
+media_transfer=released_detail+"/media/images/"+("a"*64)+"/transfer"
+media_request={"expected_revision":4,"subject_id":subject,"title":"Imagen ficticia","description":"Descripción sintética CI","justification":"Autorización de prueba sintética CI","association_confirmed":True,"rights_confirmed":True}
+call(anonymous,media_transfer,"POST",media_request,401)
+call(other_manager,media_transfer,"POST",media_request,404)
+call(teacher,media_transfer,"POST",{**media_request,"association_confirmed":False},422)
+call(teacher,media_transfer,"POST",{**media_request,"rights_confirmed":False},422)
+call(teacher,media_transfer,"POST",{**media_request,"expected_revision":3},409)
+call(teacher,media_transfer,"POST",media_request,503)
+print("Released transfer, provenance and authorization checks passed",flush=True)
 print("Released resource review authorization and audit passed",flush=True)
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
