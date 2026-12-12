@@ -51,22 +51,22 @@ jobs:
             ' > "container-evidence/$service-license-paths.txt"
             echo "$service: $(wc -l < "container-evidence/$service-packages.txt") package inventory lines"
           done
-      - name: Trace vulnerable backend package dependencies
+      - name: Trace backend runtime dependencies
         run: |
           image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"]["backend"].get("image") or d["name"]+"-backend")' "$RUNNER_TEMP/compose-inventory.json")
           docker run --rm --entrypoint sh "$image" -ec '
-            for package in libmbedcrypto16 libxml2; do
-              echo "=== $package ==="
-              dpkg-query -W "$package"
-              apt-cache rdepends --installed "$package"
-              dpkg-query -W -f="\${Package}\t\${Depends}\t\${Pre-Depends}\n"
-            done
-            echo "=== FFmpeg and Poppler shared libraries ==="
+            if command -v dpkg-query >/dev/null; then
+              for package in libmbedcrypto16 libxml2; do
+                dpkg-query -W "$package" || true
+                apt-cache rdepends --installed "$package" || true
+              done
+            else
+              apk info -v
+            fi
             ldd "$(command -v ffmpeg)"
             ldd "$(command -v pdftoppm)"
           ' > container-evidence/backend-dependency-trace.txt
-          grep -A 8 '^=== lib' container-evidence/backend-dependency-trace.txt
-          grep -E 'lib(rist|mbedcrypto|xml2|avformat|poppler)' container-evidence/backend-dependency-trace.txt | tail -n 35
+          cat container-evidence/backend-dependency-trace.txt
       - name: Trace database critical components
         run: |
           image=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["services"]["db"]["image"])' "$RUNNER_TEMP/compose-inventory.json")
