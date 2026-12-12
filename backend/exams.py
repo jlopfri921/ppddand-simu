@@ -273,7 +273,7 @@ def compose_units(conn,body):
             if common is not None and own and own!=common:raise HTTPException(422,"Estímulo de pregunta distinto del estímulo común")
             question={k:data[k] for k in ("type","prompt","options","points")}
             question.update({"id":f"q{len(questions)+1}","unit_id":uid,"bank_question_version_id":vid,"stimulus_text":"" if common is not None else own})
-            for k in ("correct_index","correct_indices","scoring","selection_score_rules","left_items","gaps","case_sensitive","numeric_value","numeric_tolerance","image_id","image_alt","option_images","zones","table_headers","table_rows","rubric","rubric_version_id","competency","criterion","content_area","difficulty","reference_answer","reference_requires_review","provenance","ai_generation"):
+            for k in ("correct_index","correct_indices","scoring","selection_score_rules","short_text_policy","left_items","gaps","case_sensitive","numeric_value","numeric_tolerance","image_id","image_alt","option_images","zones","table_headers","table_rows","rubric","rubric_version_id","competency","criterion","content_area","difficulty","reference_answer","reference_requires_review","provenance","ai_generation"):
                 if k in data:question[k]=data[k]
             original=Decimal(str(question["points"]))
             if vid in u.points_override and original<=0:raise HTTPException(422,"La rúbrica debe tener puntuación máxima positiva")
@@ -289,7 +289,7 @@ def compose_units(conn,body):
             competency_keys=set()
             for gindex,g in enumerate(u.grouped_rubrics,1):
                 members=[by_version[v] for v in g.question_version_ids]
-                if any(q["type"] not in ("open_text","short_text") for q in members):
+                if any(q["type"] not in ("open_text","short_text") or q.get("short_text_policy") is not None for q in members):
                     raise HTTPException(422,"Las rúbricas agrupadas requieren respuestas escritas")
                 rv=conn.execute("SELECT v.content FROM rubric_versions v JOIN rubrics r ON r.id=v.rubric_id WHERE v.id=%s AND r.subject_id=%s",(g.rubric_version_id,body.subject_id)).fetchone()
                 if not rv:raise HTTPException(422,"Rúbrica agrupada incompatible con materia")
@@ -439,7 +439,7 @@ def publication_blockers(conn,content):
             try:
                 if not gid or gid in seen_groups or not 2<=len(members)<=20 or len(set(members))!=len(members):
                     raise ValueError("Identidad o miembros del grupo inválidos")
-                if any(qid in seen_members or qid not in local or local[qid].get("type") not in ("open_text","short_text") for qid in members):
+                if any(qid in seen_members or qid not in local or local[qid].get("type") not in ("open_text","short_text") or local[qid].get("short_text_policy") is not None for qid in members):
                     raise ValueError("Miembros incompatibles")
                 rubric=Rubric.model_validate(group["rubric"])
                 source=conn.execute("SELECT content FROM rubric_versions WHERE id=%s",(group["rubric_version_id"],)).fetchone()
@@ -454,6 +454,14 @@ def publication_blockers(conn,content):
                 blockers.append("Bloque de corrección conjunta "+str(gid or "?")+" incompatible")
     mids=set()
     for q in questions:
+        if q.get("short_text_policy") is not None:
+            from bank import ShortTextPolicy
+            try:
+                if q.get("type")!="short_text" or q.get("rubric") is not None or q.get("rubric_version_id") is not None:
+                    raise ValueError("Política incompatible")
+                ShortTextPolicy.model_validate(q["short_text_policy"])
+            except (ValueError,TypeError):
+                blockers.append("Pregunta "+str(q.get("id","?"))+" con política de respuesta breve incompatible")
         vid=q.get("bank_question_version_id")
         row=conn.execute("SELECT review_status FROM bank_question_versions WHERE id=%s",(vid,)).fetchone() if vid else None
         if not row or row[0]!="validated":blockers.append("Pregunta "+str(q.get("id","?"))+" sin validación vigente")
