@@ -491,6 +491,59 @@ for count in (30,33,35):
         call(pupil,"/api/student/submit","POST",{})
     call(applicator,lpath+"/close","POST",{})
 
+# Concurrent classrooms: separate credentials and answers, with bounded client workers.
+# This is a short burst test, not a sustained examination benchmark.
+for classroom_count in (2,4,6,10):
+    fixtures=[]
+    for classroom in range(classroom_count):
+        g=call(admin,"/api/admin/institution/groups","POST",{"year_id":year,"name":f"2 ESO MULTI {classroom_count}-{classroom+1}","capacity":30},201)["id"]
+        multi_id=call(teacher,"/api/teacher/convocations","POST",{**payload,"group_id":g,"title":f"Carga multicurso CI {classroom_count}-{classroom+1}"},201)["id"]
+        multi_path=f"/api/teacher/convocations/{multi_id}"
+        call(teacher,multi_path+"/exam-version","PUT",{"exam_version_id":written_model["version_id"]})
+        call(teacher,multi_path+"/applicators","PUT",{"teacher_ids":[app["id"]]})
+        req=urllib.request.Request(base+multi_path+"/credentials",data=b'{"count":30}',method="POST",headers={"Content-Type":"application/json"})
+        with teacher.open(req,timeout=60) as result:
+            multi_keys=re.findall(r"Clave: ([A-Za-z0-9_-]+)","\n".join(page.extract_text() for page in PdfReader(BytesIO(result.read())).pages))
+        assert len(multi_keys)==30 and len(set(multi_keys))==30
+        fixtures.append((multi_id,multi_path,multi_keys))
+    for _,path,_ in fixtures:
+        call(applicator,path+"/open","POST",{})
+    # Interleave classrooms so each burst actually spans different convocations.
+    tasks=[(mid,pos,keys[pos-1]) for pos in range(1,31) for mid,_,keys in fixtures]
+    def multi_pupil(task):
+        mid,pos,key=task
+        pupil=client()
+        start=perf_counter()
+        call(pupil,"/api/student/login","POST",{"convocation":f"SIM-{mid}","username":f"SIM{mid}-{pos:02d}","password":key})
+        login_elapsed=perf_counter()-start
+        return (mid,pos,pupil,login_elapsed)
+    start=perf_counter()
+    # Bound simultaneous requests to avoid exceeding default PostgreSQL connections.
+    workers=min(60,len(tasks))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        active=list(pool.map(multi_pupil,tasks))
+        def multi_save(entry):
+            mid,pos,pupil,_=entry
+            value=f"CI multicurso {mid}-{pos}"
+            start_save=perf_counter()
+            call(pupil,"/api/student/answers/"+qid2,"PUT",{"text":value})
+            elapsed=perf_counter()-start_save
+            call(pupil,"/api/student/heartbeat","POST",{})
+            assert call(pupil,"/api/student/exam")["answers"][qid2]["text"]==value
+            return elapsed
+        saves=list(pool.map(multi_save,active))
+    elapsed=perf_counter()-start
+    for _,path,_ in fixtures:
+        snapshot=call(applicator,path+"/supervision")
+        assert len(snapshot["participants"])==30
+        assert all(p["started"] and p["answered"]==1 and not p["submitted"] for p in snapshot["participants"])
+    print(f"MULTI LOAD CI classrooms={classroom_count} n={len(active)} workers={workers} elapsed={elapsed:.3f}s login median={median(e[3] for e in active):.3f}s max={max(e[3] for e in active):.3f}s save median={median(saves):.3f}s max={max(saves):.3f}s",flush=True)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        list(pool.map(lambda entry:call(entry[2],"/api/student/submit","POST",{}),active))
+    for _,path,_ in fixtures:
+        assert all(p["submitted"] for p in call(applicator,path+"/supervision")["participants"])
+        call(applicator,path+"/close","POST",{})
+
 call(written,"/api/student/submit","POST",{})
 call(written,"/api/student/images/"+str(image_asset["id"])+"/content",expected=404)
 call(written,"/api/student/answers/"+qid2,"PUT",{"text":"Cambio posterior"},409)
