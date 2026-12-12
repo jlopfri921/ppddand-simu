@@ -106,6 +106,18 @@ jobs:
             ldd "$(command -v pdftoppm)"
           ' > container-evidence/backend-dependency-trace.txt
           cat container-evidence/backend-dependency-trace.txt
+      - name: Record actual copyleft component build and linkage evidence
+        run: |
+          set -eu
+          image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"]["backend"].get("image") or d["name"]+"-backend")' "$RUNNER_TEMP/compose-inventory.json")
+          docker run --rm --entrypoint sh "$image" -ec '
+            ffmpeg -version
+            ffmpeg -buildconf
+            ffmpeg -L
+            pdftoppm -v 2>&1
+            python -c "import psycopg, psycopg.pq; print(psycopg.__version__, psycopg.pq.__impl__, psycopg.pq.version())"
+            find /usr/local/lib/python3.12/site-packages -path "*psycopg*" -name "*.so*" -type f -print
+          ' > container-evidence/backend-copyleft-build.txt
       - name: Trace database critical components
         run: |
           image=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["services"]["db"]["image"])' "$RUNNER_TEMP/compose-inventory.json")
