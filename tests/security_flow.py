@@ -1002,6 +1002,51 @@ for p in series_parts:
 short_series=call(teacher,series_path,"POST",{**series_body,"title":"Serie temporal CI 30 minutos","parts":short_parts},201)
 short_detail=call(teacher,series_path+"/"+str(short_series["id"]))
 assert len(short_detail["parts"])==6
+# Prepare independent 30-minute sessions with the existing series workflow.
+short_sid=short_series["id"]
+assert call(teacher,series_path+"/"+str(short_sid)+f"/groups/{group}/roster","PUT",{"count":2})["created"]
+short_fixtures=[]
+for part in short_series["parts"][:2]:
+    mid=part["convocation_ids"][0]
+    path=f"/api/teacher/convocations/{mid}"
+    call(teacher,path+"/applicators","PUT",{"teacher_ids":[app["id"]]})
+    request=urllib.request.Request(base+path+"/credentials",data=b'{"count":2}',method="POST",headers={"Content-Type":"application/json"})
+    with teacher.open(request,timeout=30) as result:
+        keys=re.findall(r"Clave: ([A-Za-z0-9_-]+)","\n".join(page.extract_text() for page in PdfReader(BytesIO(result.read())).pages))
+    assert len(keys)==2
+    short_fixtures.append((mid,path,keys))
+call(teacher,short_fixtures[0][1]+"/timing","PUT",{"positions":[2],"custom_minutes":45})
+for _,path,_ in short_fixtures:
+    call(applicator,path+"/open","POST",{})
+def short_login(index,pos):
+    mid,_,keys=short_fixtures[index]
+    return {"convocation":f"SIM-{mid}","username":f"SIM{mid}-{pos:02d}","password":keys[pos-1]}
+ordinary30,adapted30,next30=client(),client(),client()
+call(ordinary30,"/api/student/login","POST",short_login(0,1))
+call(adapted30,"/api/student/login","POST",short_login(0,2))
+call(next30,"/api/student/login","POST",short_login(1,1),409)
+first30,path30,_=short_fixtures[0]
+stats30=call(applicator,path30+"/supervision")["participants"]
+for p,seconds in zip(stats30,(1800,2700)):
+    assert p["assigned_seconds"]==seconds
+    assert abs((iso_time(p["effective_deadline"])-iso_time(p["started_at"])).total_seconds()-seconds)<1
+call(ordinary30,"/api/student/me")
+call(ordinary30,"/api/student/exam")
+assert call(applicator,path30+"/supervision")["participants"][0]["effective_deadline"]==stats30[0]["effective_deadline"]
+ci_sql(f"UPDATE participants SET effective_deadline=clock_timestamp()-interval '1 second' WHERE convocation_id={first30} AND position=1")
+for _ in range(20):
+    after30=call(applicator,path30+"/supervision")["participants"]
+    if after30[0]["finish_reason"]=="timeout":break
+    time.sleep(1)
+assert after30[0]["finish_reason"]=="timeout"
+assert after30[1]["effective_deadline"]==stats30[1]["effective_deadline"]
+call(next30,"/api/student/login","POST",short_login(1,1))
+assert call(next30,"/api/student/exam")["answers"]=={}
+assert call(applicator,short_fixtures[1][1]+"/supervision")["participants"][0]["assigned_seconds"]==1800
+call(next30,"/api/student/submit","POST",{})
+call(adapted30,"/api/student/submit","POST",{})
+for _,path,_ in short_fixtures:
+    call(applicator,path+"/close","POST",{})
 assert all(p["duration_minutes"]==30 for p in short_detail["parts"])
 assert ci_sql(f"SELECT count(*) FROM convocations c JOIN evaluation_campaigns e ON e.id=c.campaign_id WHERE e.series_id={short_series['id']} AND c.duration_minutes=30")=="6"
 series=call(teacher,series_path,"POST",series_body,201)
