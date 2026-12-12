@@ -634,8 +634,9 @@ def report_pdf(draft):
     return buffer.getvalue()
 
 @router.get("/reports/drafts/{did}/pdf")
-def export_report_pdf(did:int,response:Response,user=Depends(report_reader)):
+def export_report_pdf(did:int,response:Response,expected_revision:int,user=Depends(report_reader)):
     draft=report_draft_detail(did,response,user)
+    if draft["revision"]!=expected_revision:raise HTTPException(409,"Revisión desactualizada. Actualice la lista de borradores.")
     return Response(content=report_pdf(draft),media_type="application/pdf",headers={
         "Cache-Control":"no-store","X-Content-Type-Options":"nosniff",
         "Content-Disposition":f'attachment; filename="informe-{did}-r{draft["revision"]}-borrador.pdf"'})
