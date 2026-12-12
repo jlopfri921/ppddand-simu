@@ -1,0 +1,81 @@
+name: Database recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - .github/workflows/database-recovery.yml
+      - 'backend/migrations/**'
+      - deploy/Dockerfile.postgres
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      POSTGRES_PASSWORD: ci-only-recovery
+      COMPOSE_PROJECT_NAME: ppdd-recovery-ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Initialize full application schema
+        run: |
+          set -eu
+          mkdir -p evidence
+          docker compose up --build -d
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8080/api/health > evidence/source-health.json; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/api/health > evidence/source-health.json
+          docker compose stop frontend backend
+          docker compose exec -T db psql -U ppdd -d ppdd -v ON_ERROR_STOP=1 -c "CREATE TABLE ci_recovery_probe (id integer primary key, payload jsonb NOT NULL); INSERT INTO ci_recovery_probe VALUES (1, jsonb_build_object('texto','Evaluación: ñ, á, ü','score',1.25));"
+      - name: Export and restore entire database
+        run: |
+          set -eu
+          docker compose exec -T db pg_dump -U ppdd -d ppdd -Fc > evidence/database.dump
+          sha256sum evidence/database.dump > evidence/database.dump.sha256
+          sha256sum -c evidence/database.dump.sha256
+          docker compose exec -T db createdb -U ppdd ppdd_restored
+          docker compose exec -T db pg_restore -U ppdd -d ppdd_restored --exit-on-error --single-transaction < evidence/database.dump
+      - name: Compare schema and every public table
+        run: |
+          set -eu
+          for db in ppdd ppdd_restored; do
+            docker compose exec -T db pg_dump -U ppdd -d "$db" --schema-only --no-owner --no-privileges | sed -E '/^\\(un)?restrict /d' > "evidence/$db-schema.sql"
+            docker compose exec -T db psql -X -U ppdd -d "$db" -At -v ON_ERROR_STOP=1 <<'SQL' > "evidence/$db-fingerprints.txt"
+          SET timezone TO 'UTC';
+          SELECT format('SELECT %L, count(*), md5(coalesce(string_agg(md5(to_jsonb(t)::text), '''' ORDER BY md5(to_jsonb(t)::text)), '''')) FROM %I.%I t;',tablename,schemaname,tablename) FROM pg_tables WHERE schemaname='public' ORDER BY tablename;
+          \gexec
+          SQL
+            docker compose exec -T db psql -X -U ppdd -d "$db" -At -v ON_ERROR_STOP=1 -c "SELECT version_num FROM alembic_version ORDER BY version_num;" > "evidence/$db-revision.txt"
+          done
+          diff -u evidence/ppdd-schema.sql evidence/ppdd_restored-schema.sql
+          diff -u evidence/ppdd-fingerprints.txt evidence/ppdd_restored-fingerprints.txt
+          diff -u evidence/ppdd-revision.txt evidence/ppdd_restored-revision.txt
+          test -s evidence/ppdd-revision.txt
+          echo "Schema and all public-table row fingerprints match."
+      - name: Check restored application through API
+        run: |
+          set -eu
+          docker compose run --rm --no-deps -T -e PGDATABASE=ppdd_restored backend python - <<'PY'
+          from alembic.config import Config
+          from alembic.script import ScriptDirectory
+          from alembic.runtime.migration import MigrationContext
+          from db import engine
+          from sqlalchemy import text
+          e=engine()
+          with e.connect() as c:
+              assert set(MigrationContext.configure(c).get_current_heads()) == set(ScriptDirectory.from_config(Config("alembic.ini")).get_heads())
+              assert c.execute(text("SELECT count(*) FROM ci_recovery_probe")).scalar_one()==1
+          e.dispose()
+          PY
+      - name: Clean up disposable installation
+        if: always()
+        run: docker compose down -v --remove-orphans
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: database-recovery-evidence
+          path: evidence/
+          retention-days: 30
