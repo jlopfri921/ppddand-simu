@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 WORKDIR /app
 COPY requirements.txt .
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg poppler-utils && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir -r requirements.txt && useradd --system --uid 10001 app
 COPY app.py db.py models.py security.py bootstrap.py recovery.py institution.py teachers.py convocations.py exams.py student.py expiry.py correction.py rubrics.py bank.py stimuli.py media.py campaigns.py listening.py audio_codec.py numeric_answers.py ai_provider.py timing.py released.py alembic.ini ./
 COPY migrations ./migrations
