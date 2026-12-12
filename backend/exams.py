@@ -58,6 +58,7 @@ class ListeningPolicy(BaseModel):
 class EvaluationPolicy(BaseModel):
     mode:Literal["faithful","training"]="faithful"
     profile:Literal["and-eso-2025-2026"]="and-eso-2025-2026"
+    profile_version_id:int|None=Field(default=None,gt=0)
     duration_minutes:int=Field(default=60,ge=5,le=240)
     show_timer:bool=True
     show_progress:bool=True
@@ -69,6 +70,27 @@ class EvaluationPolicy(BaseModel):
         if any(m<=0 or m>=self.duration_minutes for m in self.warning_minutes) or len(set(self.warning_minutes))!=len(self.warning_minutes):
             raise ValueError("Avisos temporales no válidos")
         return self
+
+def evaluation_snapshot(conn,policy,listening_modes):
+    snapshot=policy.model_dump(mode="json",exclude_none=True)
+    if policy.profile_version_id is None:
+        return snapshot
+    row=conn.execute("""SELECT v.content,v.revision,e.status FROM evaluation_profile_versions v
+        JOIN LATERAL (SELECT status FROM evaluation_profile_events WHERE version_id=v.id ORDER BY id DESC LIMIT 1) e ON true
+        WHERE v.id=%s""",(policy.profile_version_id,)).fetchone()
+    if not row or row[2]!="approved":
+        raise HTTPException(422,"Se requiere una revisión de perfil aprobada")
+    from evaluation_profiles import EvaluationProfile
+    profile=EvaluationProfile.model_validate(row[0])
+    structure=profile.structure
+    if policy.mode not in structure.modes or policy.duration_minutes not in structure.durations or any(m not in structure.listening_modes for m in listening_modes):
+        raise HTTPException(422,"Modalidad, duración o escucha incompatible con el perfil")
+    if policy.warning_minutes!=structure.warning_minutes or policy.show_timer!=profile.presentation.show_timer or policy.show_progress!=profile.presentation.show_progress:
+        raise HTTPException(422,"Indicadores temporales incompatibles con el perfil")
+    snapshot["profile"]=profile.key
+    snapshot["profile_revision"]=row[1]
+    snapshot["profile_snapshot"]=profile.model_dump(mode="json")
+    return snapshot
 
 @router.get("/evaluation-profiles")
 def profiles(user=Depends(manager)):
@@ -169,7 +191,7 @@ def create_open_model(body:OpenModel,user=Depends(manager)):
         content["stimulus"]["expressions"]=[e.model_dump(mode="json") for e in body.expressions]
         content["stimulus"]["charts"]=[c.model_dump(mode="json") for c in body.charts]
         content["stimulus"]["tables"]=[t.model_dump(mode="json") for t in body.tables]
-        content["evaluation"]=body.evaluation.model_dump(mode="json")
+        content["evaluation"]=evaluation_snapshot(conn,body.evaluation,[body.listening.mode] if body.listening else [])
         if body.listening:content["listening"]=body.listening.model_dump(mode="json")
         vid=conn.execute("INSERT INTO exam_versions(model_id,version,content) VALUES (%s,1,%s) RETURNING id",(model[0],Jsonb(content))).fetchone()[0]
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"open_model_created:{model[0]}:teacher:{user['id']}",))
@@ -307,7 +329,7 @@ def compose_units(conn,body):
             if sum(Decimal(str(q["points"])) for q in questions if q["unit_id"]==uid)<=0:raise HTTPException(422,"Unidad ponderada sin puntuación positiva")
             unit["weight"]=float(u.weight)
         units.append(unit)
-    return {"schema_version":2,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.instructions},"units":units,"questions":questions,"result_scale":body.result_scale,"evaluation":body.evaluation.model_dump(mode="json")}
+    return {"schema_version":2,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.instructions},"units":units,"questions":questions,"result_scale":body.result_scale,"evaluation":evaluation_snapshot(conn,body.evaluation,[u.listening.mode for u in body.units if u.listening])}
 
 @router.post("/exam-models/composite",status_code=201)
 def create_composite(body:CompositeModel,user=Depends(manager)):
