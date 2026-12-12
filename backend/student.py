@@ -37,6 +37,31 @@ def login(body:Login,response:Response):
         if p[7] is not None:
             raise HTTPException(409,"Intento suspendido por el aplicador")
         now=conn.execute("SELECT clock_timestamp()").fetchone()[0]
+        # The second part of a diagnostic day cannot overlap the first.
+        # Lock both convocations in a consistent order through the series' first-part row.
+        if p[4] is None:
+            previous=conn.execute("""SELECT prior.id,d.minimum_break_minutes
+                FROM convocations current_c JOIN evaluation_campaigns e ON e.id=current_c.campaign_id
+                JOIN diagnostic_series d ON d.id=e.series_id
+                JOIN evaluation_campaigns first_e ON first_e.series_id=e.series_id
+                    AND first_e.day_number=e.day_number AND first_e.part_number=1
+                JOIN convocations prior ON prior.campaign_id=first_e.id AND prior.group_id=current_c.group_id
+                WHERE current_c.id=%s AND e.part_number=2 FOR UPDATE OF prior""",(cid,)).fetchone()
+            if previous:
+                prior=conn.execute("""SELECT p.started_at,p.submitted_at,p.absent,c.status
+                    FROM participants current_p JOIN participants p ON p.roster_pseudonym=current_p.roster_pseudonym
+                    JOIN convocations c ON c.id=p.convocation_id
+                    WHERE current_p.convocation_id=%s AND current_p.position=%s AND p.convocation_id=%s""",(cid,pos,previous[0])).fetchone()
+                if not prior:
+                    raise HTTPException(409,"La primera parte no está preparada para este participante")
+                if prior[0] is not None and prior[1] is None:
+                    raise HTTPException(409,"Finalice la primera parte antes de iniciar la segunda")
+                if prior[0] is None and prior[3]!="closed":
+                    raise HTTPException(409,"La primera parte debe cerrarse para participantes sin acceso")
+                if prior[1] is not None:
+                    from datetime import timedelta
+                    if now<prior[1]+timedelta(minutes=previous[1]):
+                        raise HTTPException(409,"Descanso mínimo entre partes todavía vigente")
         if p[4] is None and c[1] is not None:
             permission=conn.execute("""SELECT id FROM late_admissions WHERE convocation_id=%s AND position=%s
                 AND consumed_at IS NULL AND revoked_at IS NULL FOR UPDATE""",(cid,pos)).fetchone()
