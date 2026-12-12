@@ -37,3 +37,41 @@ expected = {(method.lower(), route.path_format) for route in routes if route.inc
 actual = {(method, path) for path, methods in schema["paths"].items() for method in methods if method.upper() in {"GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS","TRACE"}}
 assert expected == actual, ("OpenAPI coverage mismatch", sorted(expected-actual), sorted(actual-expected))
 print(f"API architecture: {len(routes)} routes, {len(keys)} method/path pairs, {len(operations)} unique documented operations")
+
+# Inventory actual dependency chains; manual guards are explicitly reported
+# rather than silently treated as authenticated.
+import inspect
+import ast
+import textwrap
+import json
+from teachers import require_teacher
+from security import require_admin
+
+public = {
+    ("GET","/api/health"), ("GET","/api/spaces"),
+    ("GET","/api/public/identity"), ("GET","/api/catalog/subjects"),
+    ("GET","/api/admin/status"), ("POST","/api/admin/login"),
+    ("POST","/api/admin/logout"), ("POST","/api/teacher/login"),
+    ("POST","/api/teacher/activate"), ("POST","/api/teacher/logout"),
+    ("POST","/api/student/login"), ("POST","/api/student/logout"),
+}
+def dependency_calls(node):
+    for child in getattr(node,"dependencies",[]):
+        yield child.call
+        yield from dependency_calls(child)
+
+inventory=[]
+for route in routes:
+    calls=list(dependency_calls(route.dependant))
+    tree=ast.parse(textwrap.dedent(inspect.getsource(route.endpoint)))
+    direct={n.func.id for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name)}
+    guards=[]
+    if require_admin in calls or "require_admin" in direct: guards.append("admin")
+    if require_teacher in calls or "require_teacher" in direct: guards.append("teacher")
+    if "active_attempt" in direct: guards.append("student_attempt")
+    for method in sorted(route.methods):
+        key=(method,route.path)
+        inventory.append({"method":method,"path":route.path,"endpoint":route.endpoint.__module__+"."+route.endpoint.__name__,"classification":"public_or_session_entry" if key in public else "guard_detected" if guards else "manual_review","guards":guards})
+assert public <= {(r["method"],r["path"]) for r in inventory}, "Public route inventory drift"
+print(json.dumps(inventory,ensure_ascii=True,indent=2))
+print("Authorization inventory:",dict(Counter(r["classification"] for r in inventory)))
