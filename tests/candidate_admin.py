@@ -665,8 +665,40 @@ SELECT format('SELECT %L, count(*), md5(coalesce(string_agg(md5(to_jsonb(t)::tex
         assert int(db_command("psql","-X","-U","ppdd","-d","ppdd_candidate_restored","-At","-c","SELECT count(*) FROM "+table))>0
     assert db_command("psql","-X","-U","ppdd","-d","ppdd_candidate_restored","-At","-c","SELECT version_num FROM alembic_version").strip()==b"0053"
     print("Candidate complete database backup and restore fingerprints passed",flush=True)
+    # Reopen the real HTTPS application against the restored database.
+    import tempfile
+    from pathlib import Path
+    def wait_health():
+        for attempt in range(60):
+            try:
+                if call(anon,"/api/health")["database"]=="postgresql":
+                    return
+            except (urllib.error.URLError,ValueError,AssertionError,OSError):
+                pass
+            time.sleep(2)
+        raise AssertionError("Application did not recover")
+    with tempfile.TemporaryDirectory() as tmp:
+        override=Path(tmp)/"restored.yml"
+        override.write_text("services:\n  backend:\n    environment:\n      PGDATABASE: ppdd_candidate_restored\n",encoding="utf-8")
+        subprocess.run(compose+["-f",str(override),"up","-d","--no-build","--force-recreate","backend"],check=True,timeout=120,capture_output=True)
+        wait_health()
+        console("""import os,psycopg
+assert os.environ["PGDATABASE"]=="ppdd_candidate_restored"
+with psycopg.connect() as c:
+    assert c.execute("SELECT current_database()").fetchone()[0]=="ppdd_candidate_restored"
+""")
+        for (actor,path),expected_snapshot in zip(checks,before):
+            assert call(actor,path)==expected_snapshot,("Restored application mismatch",path)
+        assert call(anon,"/api/public/identity")["center_name"]=="Centro ficticio candidata"
+        call(anon,dp,expected=401)
+        call(leader,dp,expected=404)
+        for fmt in ("pdf","docx"):
+            text,_=export_text(dp,3,fmt)
+            assert all(f"FIN-ACTUACION-{n:02d}" in text for n in range(1,21))
+        print("Candidate restored database served over HTTPS with reports and permissions passed",flush=True)
 finally:
-    subprocess.run(compose+["start","backend"],check=True,timeout=60,capture_output=True)
+    subprocess.run(compose+["up","-d","--no-build","--force-recreate","backend"],check=True,timeout=120,capture_output=True)
+
 
 
 
