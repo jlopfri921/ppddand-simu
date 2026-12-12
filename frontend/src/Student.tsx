@@ -14,7 +14,8 @@ type Unit={listening?:ListeningPolicy;id:string;title:string;stimulus:VisualStim
 type Exam={presentation?:{layout:"columns"|"stacked";density:"comfortable"|"compact";palette:"neutral"|"blue"|"high_contrast"};units?:Unit[];listening?:ListeningPolicy|null;timer?:{show_timer:boolean;show_progress:boolean;warning_minutes:number[]};stimulus:{text:string;geometries?:Geometry[];expressions?:MathExpression[];charts?:DataChart[];tables?:DataTable[];images?:{id:number;alt:string}[]};questions:{id:string;type:string;prompt:string;options:string[];option_images?:({id:number;alt:string}|null)[];image_id?:number;image_alt?:string;zones?:Zone[];table_headers?:string[];table_rows?:PublicCell[][];gap_count?:number;left_items?:string[];unit_id?:string;stimulus_text?:string}[];answers:Record<string,Answer>;submitted:boolean;server_now:string};
 async function api(path:string,method="GET",body?:unknown){
  const r=await fetch("/api/student/"+path,{method,headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
- const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Operación no disponible");return d;
+ if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(typeof d?.detail==="string"?d.detail:"Operación no disponible");}
+ return r.json();
 }
 function StudentPreflight(){
  const [connection,setConnection]=useState("Sin comprobar"),[keyboard,setKeyboard]=useState(""),[visible,setVisible]=useState(false),[heard,setHeard]=useState(false),[audio,setAudio]=useState("Sin comprobar"),[busy,setBusy]=useState(false);
