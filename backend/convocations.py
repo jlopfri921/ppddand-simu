@@ -1,4 +1,5 @@
 from datetime import datetime,timedelta
+from typing import Literal
 from timing import effective_duration_seconds,can_extend
 import secrets
 from io import BytesIO
@@ -22,6 +23,7 @@ class ConvocationInput(BaseModel):
     part:str=Field(min_length=1,max_length=80)
     scheduled_at:datetime
     duration_minutes:int=Field(default=60,ge=5,le=240)
+    purpose:Literal["technical","simulation"]="technical"
     @field_validator("scheduled_at")
     @classmethod
     def timezone_required(cls,v):
@@ -56,7 +58,7 @@ def list_convocations(response:Response,user=Depends(reader)):
 def create(body:ConvocationInput,user=Depends(manager)):
     with psycopg.connect() as conn:
         check_catalog(conn,body)
-        row=conn.execute("INSERT INTO convocations(group_id,subject_id,created_by,title,part,scheduled_at,duration_minutes) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id",(body.group_id,body.subject_id,user["id"],body.title,body.part,body.scheduled_at,body.duration_minutes)).fetchone()
+        row=conn.execute("INSERT INTO convocations(group_id,subject_id,created_by,title,part,scheduled_at,duration_minutes,purpose) VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",(body.group_id,body.subject_id,user["id"],body.title,body.part,body.scheduled_at,body.duration_minutes,body.purpose)).fetchone()
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_created:{row[0]}:teacher:{user['id']}",))
     return {"id":row[0],"status":"draft"}
 
@@ -67,7 +69,7 @@ def edit(convocation_id:int,body:ConvocationInput,user=Depends(manager)):
         if conn.execute("SELECT campaign_id FROM convocations WHERE id=%s",(convocation_id,)).fetchone()[0] is not None:
             raise HTTPException(409,"La convocatoria pertenece a una campaña con condiciones comunes")
         check_catalog(conn,body)
-        row=conn.execute("UPDATE convocations SET exam_version_id=NULL,group_id=%s,subject_id=%s,title=%s,part=%s,scheduled_at=%s,duration_minutes=%s WHERE id=%s AND created_by=%s AND status='draft' AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.convocation_id=convocations.id) RETURNING id",(body.group_id,body.subject_id,body.title,body.part,body.scheduled_at,body.duration_minutes,convocation_id,user["id"])).fetchone()
+        row=conn.execute("UPDATE convocations SET exam_version_id=NULL,group_id=%s,subject_id=%s,title=%s,part=%s,scheduled_at=%s,duration_minutes=%s,purpose=%s WHERE id=%s AND created_by=%s AND status='draft' AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.convocation_id=convocations.id) RETURNING id",(body.group_id,body.subject_id,body.title,body.part,body.scheduled_at,body.duration_minutes,body.purpose,convocation_id,user["id"])).fetchone()
         if not row: raise HTTPException(404,"Borrador no disponible")
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_updated:{convocation_id}:teacher:{user['id']}",))
     return {"ok":True}
@@ -285,8 +287,17 @@ def distribute(cid:int,position:int,body:Distributed,user=Depends(reader)):
 def open_convocation(cid:int,user=Depends(reader)):
     with psycopg.connect() as conn:
         accessible(conn,cid,user)
-        row=conn.execute("SELECT exam_version_id FROM convocations WHERE id=%s",(cid,)).fetchone()
+        row=conn.execute("SELECT exam_version_id,purpose FROM convocations WHERE id=%s",(cid,)).fetchone()
         if not row[0]: raise HTTPException(409,"Vincule un modelo de prueba")
+        if row[1]=="simulation":
+            from exams import publication_blockers
+            model=conn.execute("SELECT content FROM exam_versions WHERE id=%s FOR UPDATE",(row[0],)).fetchone()
+            status=conn.execute("SELECT status FROM exam_publication_events WHERE version_id=%s ORDER BY id DESC LIMIT 1",(row[0],)).fetchone()
+            if not model or not status or status[0]!="published":
+                raise HTTPException(409,"El simulacro educativo requiere un modelo publicado")
+            blockers=publication_blockers(conn,model[0])
+            if blockers:
+                raise HTTPException(409,{"message":"El modelo ya no cumple los requisitos de publicación","blockers":blockers})
         if not conn.execute("SELECT 1 FROM participants WHERE convocation_id=%s",(cid,)).fetchone():
             raise HTTPException(409,"Genere las credenciales")
         if not conn.execute("SELECT 1 FROM convocation_applicators a JOIN teachers t ON t.id=a.teacher_id WHERE a.convocation_id=%s AND t.enabled AND t.password_hash IS NOT NULL AND 'applicator'=ANY(t.roles)",(cid,)).fetchone():
