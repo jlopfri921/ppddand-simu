@@ -1841,6 +1841,16 @@ for actor in (report_analyst,report_other):
     indicators=call(actor,analysis_path+f"convocations/{short_cid}/competencies")["indicators"]
     assert all(i["suppressed"] and i["eligible"] is None and i["mean_percent"] is None for i in indicators)
 print("Institutional role separation and aggregate privacy checks passed",flush=True)
+# A comparison must not reconstruct a suppressed result or pool repeated attempts.
+comparison=call(report_analyst,analysis_path+f"comparison?exam_version_id={short_exam_vid}")
+assert comparison["aggregation"]=="separate_convocations" and comparison["pooled_result"] is None
+assert comparison["exam_version_id"]==short_exam_vid
+selected=next(c for c in comparison["convocations"] if c["convocation_id"]==short_cid)
+assert selected["statistics"]["suppressed"]
+assert all(selected["statistics"][k] is None for k in ("registered","submitted","evaluation_complete","global_score_eligible","mean_percent"))
+assert not ({"participants","position","items","corrector_ids"} & selected["statistics"].keys())
+print("Temporal comparison preserves suppression and does not pool attempts",flush=True)
+
 
 rp="/api/teacher/reports/"
 body={"request":{"convocation_id":short_cid,"recipient":"etcp","purpose":"Contraste sintético de comprensión & expresión"},"actions":[{"need":"Lectura","action":"Refuerzo de comprensión","responsible":"Departamento","deadline":"2027-01-30","indicator":"Seguimiento","target":"80 %","review":"Revisión final"}]}
