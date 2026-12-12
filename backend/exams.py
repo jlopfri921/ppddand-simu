@@ -414,8 +414,30 @@ def publication_blockers(conn,content):
     blockers=[]
     questions=content.get("questions",[])
     if not questions:blockers.append("Examen sin preguntas")
-    if any(u.get("grouped_rubrics") for u in content.get("units",[])):
-        blockers.append("Corrección conjunta de rúbricas pendiente de habilitación")
+    from rubrics import Rubric
+    seen_members=set()
+    seen_groups=set()
+    for unit in content.get("units",[]):
+        local={q["id"]:q for q in questions if q.get("unit_id")==unit.get("id")}
+        for group in unit.get("grouped_rubrics",[]):
+            gid=group.get("id")
+            members=group.get("question_ids",[])
+            try:
+                if not gid or gid in seen_groups or not 2<=len(members)<=20 or len(set(members))!=len(members):
+                    raise ValueError("Identidad o miembros del grupo inválidos")
+                if any(qid in seen_members or qid not in local or local[qid].get("type") not in ("open_text","short_text") for qid in members):
+                    raise ValueError("Miembros incompatibles")
+                rubric=Rubric.model_validate(group["rubric"])
+                source=conn.execute("SELECT content FROM rubric_versions WHERE id=%s",(group["rubric_version_id"],)).fetchone()
+                if not source or Rubric.model_validate(source[0])!=rubric:
+                    raise ValueError("Versión de rúbrica no coincidente")
+                maximum=sum(c.levels[-1].points for c in rubric.criteria)
+                if maximum<=0 or Decimal(str(group["points"]))!=maximum:
+                    raise ValueError("Puntuación agrupada incompatible")
+                seen_groups.add(gid)
+                seen_members.update(members)
+            except (ValueError,TypeError,KeyError,ArithmeticError):
+                blockers.append("Bloque de corrección conjunta "+str(gid or "?")+" incompatible")
     mids=set()
     for q in questions:
         vid=q.get("bank_question_version_id")
