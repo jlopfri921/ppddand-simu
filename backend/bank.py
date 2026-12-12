@@ -367,6 +367,23 @@ def assign_reviewer(vid:int,body:AssignReviewer,user=Depends(manager)):
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"question_reviewer_assigned:{vid}:reviewer:{body.reviewer_id}:teacher:{user['id']}",))
     return {"ok":True}
 
+@router.get("/inventory")
+def inventory(response:Response,user=Depends(manager)):
+    """Count question entities by latest revision, never count historical versions as new items."""
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        rows=conn.execute("""SELECT s.id AS subject_id,s.code AS subject_code,s.name AS subject_name,
+            COALESCE(v.content->>'provenance','unknown') AS provenance,
+            v.review_status,COALESCE(v.content->>'type','unknown') AS question_type,
+            count(*) AS question_count
+            FROM bank_questions q JOIN subjects s ON s.id=q.subject_id
+            JOIN LATERAL (SELECT content,review_status FROM bank_question_versions
+                WHERE question_id=q.id ORDER BY version DESC LIMIT 1) v ON true
+            GROUP BY 1,2,3,4,5,6 ORDER BY 2,4,5,6""").fetchall()
+        counts=conn.execute("SELECT count(*) AS question_entities,(SELECT count(*) FROM bank_question_versions) AS revisions FROM bank_questions").fetchone()
+        subjects=conn.execute("SELECT id,code,name,active FROM subjects ORDER BY code").fetchall()
+    return {"subjects":subjects,"counts":counts,"groups":rows,"basis":"latest_revision_per_question"}
+
 @router.get("/review-queue")
 def review_queue(response:Response,subject_id:int|None=None,user=Depends(manager)):
     response.headers["Cache-Control"]="no-store"
