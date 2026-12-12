@@ -1,0 +1,103 @@
+name: PostgreSQL clean-layer candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - .github/workflows/postgres-flatten-candidate.yml
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build replacement and clean-layer candidate
+        run: |
+          set -eu
+          mkdir -p evidence
+          cp deploy/Dockerfile.postgres "$RUNNER_TEMP/Dockerfile.replacement"
+          cat >> "$RUNNER_TEMP/Dockerfile.replacement" <<'DOCKER'
+          RUN apk add --no-cache su-exec && test -x /usr/local/bin/gosu && rm /usr/local/bin/gosu && ln -s "$(command -v su-exec)" /usr/local/bin/gosu
+          DOCKER
+          docker build --pull -f "$RUNNER_TEMP/Dockerfile.replacement" -t ppdd-db-replacement:local deploy
+          docker image inspect ppdd-db-replacement:local > evidence/replacement-inspect.json
+          python - <<'PY'
+          import json,os
+          c=json.load(open("evidence/replacement-inspect.json"))[0]["Config"]
+          lines=["FROM ppdd-db-replacement:local AS replacement","FROM scratch","COPY --from=replacement / /"]
+          for env in c.get("Env") or []:
+              k,v=env.split("=",1)
+              lines.append("ENV "+k+"="+json.dumps(v.replace("$","\\$")))
+          for k,v in (c.get("Labels") or {}).items():
+              lines.append("LABEL "+k+"="+json.dumps(v))
+          for port in c.get("ExposedPorts") or {}:
+              lines.append("EXPOSE "+port)
+          if c.get("WorkingDir"): lines.append("WORKDIR "+c["WorkingDir"])
+          if c.get("User"): lines.append("USER "+c["User"])
+          if c.get("Volumes"): lines.append("VOLUME "+json.dumps(list(c["Volumes"])))
+          if c.get("StopSignal"): lines.append("STOPSIGNAL "+c["StopSignal"])
+          if c.get("Entrypoint"): lines.append("ENTRYPOINT "+json.dumps(c["Entrypoint"]))
+          if c.get("Cmd"): lines.append("CMD "+json.dumps(c["Cmd"]))
+          assert not c.get("Healthcheck"), "Unhandled upstream healthcheck"
+          assert not c.get("OnBuild"), "Unhandled upstream OnBuild"
+          open(os.environ["RUNNER_TEMP"]+"/Dockerfile.clean","w").write("\n".join(lines)+"\n")
+          PY
+          docker build -f "$RUNNER_TEMP/Dockerfile.clean" -t ppdd-db-clean:local deploy
+          docker image inspect ppdd-db-clean:local > evidence/clean-inspect.json
+          python - <<'PY'
+          import json
+          a=json.load(open("evidence/replacement-inspect.json"))[0]
+          b=json.load(open("evidence/clean-inspect.json"))[0]
+          for k in ("Env","Labels","ExposedPorts","WorkingDir","User","Volumes","StopSignal","Entrypoint","Cmd","Healthcheck","OnBuild"):
+              av,bv=a["Config"].get(k),b["Config"].get(k)
+              if k=="Env": av,bv=sorted(av or []),sorted(bv or [])
+              assert av==bv,(k,av,bv)
+          assert not set(a["RootFS"]["Layers"]) & set(b["RootFS"]["Layers"]), "Inherited source layers"
+          print("Runtime configuration preserved; no original layers inherited.")
+          PY
+          docker run --rm --entrypoint sh ppdd-db-clean:local -ec 'test "$(readlink -f /usr/local/bin/gosu)" = "$(command -v su-exec)"; test "$(gosu postgres id -u)" = "$(id -u postgres)"; test "$(id -u postgres)" != 0; postgres --version'
+      - name: Verify database initialization and restart
+        run: |
+          set -eu
+          docker run -d --name ppdd-clean-test -e POSTGRES_PASSWORD=ci-only ppdd-db-clean:local
+          trap 'docker rm -f -v ppdd-clean-test' EXIT
+          ready() {
+            for i in $(seq 1 60); do
+              if docker exec ppdd-clean-test pg_isready -h 127.0.0.1 -U postgres; then return; fi
+              sleep 2
+            done
+            return 1
+          }
+          ready
+          docker exec ppdd-clean-test psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE TABLE candidate_check (id integer primary key); INSERT INTO candidate_check VALUES (17);"
+          docker restart ppdd-clean-test
+          ready
+          test "$(docker exec ppdd-clean-test psql -U postgres -Atc 'SELECT id FROM candidate_check')" = 17
+          docker exec ppdd-clean-test sh -ec 'test "$(awk "/^Uid:/{print \$2}" /proc/1/status)" = "$(id -u postgres)"'
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
+        with:
+          version: v0.69.3
+      - name: Scan clean-layer image with coverage checks
+        run: |
+          trivy image --image-src docker --scanners vuln --list-all-pkgs --format json --exit-code 0 --timeout 5m --output evidence/trivy.json ppdd-db-clean:local
+          python - <<'PY'
+          import json,collections
+          data=json.load(open("evidence/trivy.json"))
+          results=data.get("Results") or []
+          os_packages=sum(len(r.get("Packages") or []) for r in results if r.get("Class")=="os-pkgs")
+          assert os_packages>=46, ("Insufficient OS inventory",os_packages)
+          findings=[v for r in results for v in r.get("Vulnerabilities") or []]
+          print("Clean-layer OS packages:",os_packages)
+          print("Clean-layer severity counts:",dict(collections.Counter(v["Severity"] for v in findings)))
+          for r in results:
+              if r.get("Type")=="gobinary": print("Go target:",r.get("Target"))
+          raise SystemExit(any(v["Severity"] in ("HIGH","CRITICAL") for v in findings))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: postgres-clean-layer-evidence
+          path: evidence/
+          retention-days: 30
