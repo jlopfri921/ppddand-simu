@@ -1220,7 +1220,19 @@ with teacher.open(req,timeout=15) as result:
 call(applicator,blocked_path+"/open","POST",{},409)
 assert ci_sql(f"SELECT status FROM convocations WHERE id={blocked_cid}")=="draft"
 call(teacher,blocked_path+"/cancel","POST",{})
-gcid=call(teacher,"/api/teacher/convocations","POST",{**payload,"purpose":"technical","title":"Corrección conjunta sintética CI"},201)["id"]
+# Validate each synthetic question independently before grouped model publication.
+for vid in [*gvids,explicit]:
+    review=bankpath+f"/versions/{vid}/review"
+    call(teacher,review,"POST",{"expected_status":"draft","next_status":"in_review"})
+    criteria=call(other_manager,review)["criteria"]
+    call(teacher,bankpath+f"/versions/{vid}/reviewer","PUT",{"reviewer_id":other_account["id"]})
+    call(other_manager,review,"POST",{"expected_status":"in_review","next_status":"validated","note":"Validación independiente de pregunta agrupada sintética CI","checklist":{key:"pass" for key in criteria}})
+group_pub=vp+str(gversion)+"/publication"
+assert call(teacher,group_pub)["blockers"]==[]
+group_review=call(teacher,group_pub,"POST",{"status":"in_review","note":"Revisión de modelo agrupado sintético CI"},201)
+group_approved=call(other_manager,group_pub,"POST",{"status":"approved","note":"Contraste independiente de rúbrica conjunta CI","expected_event_id":group_review["id"]},201)
+call(teacher,group_pub,"POST",{"status":"published","note":"Publicación interna de modelo agrupado sintético CI","expected_event_id":group_approved["id"]},201)
+gcid=call(teacher,"/api/teacher/convocations","POST",{**payload,"purpose":"simulation","title":"Corrección conjunta sintética CI"},201)["id"]
 gp=f"/api/teacher/convocations/{gcid}"
 call(teacher,gp+"/exam-version","PUT",{"exam_version_id":gversion})
 call(teacher,gp+"/applicators","PUT",{"teacher_ids":[app["id"]]})
@@ -1232,6 +1244,7 @@ call(applicator,gp+"/open","POST",{})
 for pos in (1,2):
     pupil=client()
     call(pupil,"/api/student/login","POST",{"convocation":f"SIM-{gcid}","username":f"SIM{gcid}-{pos:02d}","password":gkeys[pos-1]})
+    assert call(pupil,"/api/student/me")["purpose"]=="simulation"
     exam=call(pupil,"/api/student/exam")
     serialized=json.dumps(exam)
     assert all(key not in serialized for key in ('"selection_score_rules"','"grouped_rubrics"','"correct_indices"','"rubric"'))
