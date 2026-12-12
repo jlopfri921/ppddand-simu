@@ -25,3 +25,21 @@
 
 /* Student accessibility refinements; keep theme and keyboard visibility explicit. */
 .student-space{min-width:0;line-height:1.55}.student-space button{min-height:44px;white-space:normal;overflow-wrap:anywhere}.student-space :is(button,input,select,textarea,summary):focus-visible{outline:3px solid #28734c;outline-offset:3px}:root[data-theme=dark] .student-space :is(button,input,select,textarea,summary):focus-visible{outline-color:#a0dbb6}.student-space button:disabled{opacity:.75}.student-space input[type=checkbox],.student-space input[type=radio]{min-width:1.1rem;min-height:1.1rem}.student-space [role=status]{overflow-wrap:anywhere}.student-space [aria-current=step]{text-decoration:underline;text-underline-offset:.2em}@media(max-width:480px){main:has(.student-space){padding:1rem .75rem}.student-space .student-navigation{padding:.75rem}.student-space .student-workspace{gap:.65rem}.student-space .student-question button{max-width:100%}}@media(prefers-reduced-motion:reduce){.student-space *{scroll-behavior:auto!important;animation-duration:0s!important;transition-duration:0s!important}}
+
+/* Classic: reference-inspired visual skin; the modern variant retains existing styles. */
+.student-template-classic{--classic-blue:#354955;--classic-action:#245779;--classic-paper:#fff;--classic-ink:#263845;--classic-line:#ccd4da;--panel:#fff;--line:#ccd4da;background:#eef0f2;color:var(--classic-ink);padding:clamp(.65rem,2vw,1.25rem)}
+.student-template-classic .student-identity{background:var(--classic-blue);color:#fff;border-radius:2px;border-color:var(--classic-blue);margin-top:0;padding:.75rem 1rem}
+.student-template-classic .student-identity h2{font-size:clamp(1.15rem,2vw,1.5rem)}
+.student-template-classic :is(.student-workspace>article,.student-navigation,.student-instructions,.student-finish){background:var(--classic-paper);color:var(--classic-ink);border:1px solid var(--classic-line);border-radius:2px;box-shadow:none}
+.student-template-classic .student-workspace{gap:0;background:var(--classic-paper);border:1px solid var(--classic-line)}
+.student-template-classic .student-workspace>article{border:0;margin:0;padding:clamp(.8rem,2vw,1.5rem)}
+.student-template-classic .student-question{border-left:1px solid var(--classic-line)}
+.student-template-classic :is(.student-question,.student-stimulus,.student-navigation,.student-finish) h3{color:var(--classic-action)}
+.student-template-classic button:not(:disabled){background:var(--classic-action);color:white;border-color:var(--classic-action);border-radius:3px}
+.student-template-classic .student-navigation .question-answered:not(:disabled){background:#dcefe3;color:#173b2c;border-color:#548768}
+.student-template-classic .student-navigation button[data-review=true]{border:2px solid #a36915}
+.student-template-classic :is(input:not([type=radio]):not([type=checkbox]),textarea,select){background:white;color:var(--classic-ink);border-color:var(--classic-line)}
+.student-template-classic .student-exam-bar section{background:white;color:var(--classic-ink);border-radius:2px!important}
+.student-template-classic .student-summary>div{border-radius:2px}
+.student-template-classic :is(button,input,textarea,select,summary):focus-visible{outline:3px solid #a66300;outline-offset:3px}
+@media(max-width:760px){.student-template-classic .student-question{border-left:0;border-top:1px solid var(--classic-line)}}
