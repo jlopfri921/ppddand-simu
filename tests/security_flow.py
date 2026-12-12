@@ -1989,6 +1989,45 @@ call(report_owner,dp,"DELETE")
 call(report_owner,dp,expected=404)
 print("Authenticated report export, ownership, revision and suppression checks passed",flush=True)
 
+# Verify expiry and logout against real persisted sessions over HTTPS.
+import hashlib
+def session_cookie(opener,name):
+    jars=[handler.cookiejar for handler in opener.handlers if isinstance(handler,urllib.request.HTTPCookieProcessor)]
+    cookies=[cookie for jar in jars for cookie in jar if cookie.name==name]
+    assert len(cookies)==1, name
+    cookie=cookies[0]
+    assert cookie.secure and cookie.has_nonstandard_attr("HttpOnly")
+    assert cookie.get_nonstandard_attr("SameSite").lower()=="strict"
+    return cookie
+def expire_session(opener,name,table):
+    cookie=session_cookie(opener,name)
+    assert table in ("teacher_sessions","admin_sessions")
+    token_hash=hashlib.sha256(cookie.value.encode()).hexdigest()
+    ci_sql(f"UPDATE {table} SET expires_at=now()-interval '1 second' WHERE token_hash='{token_hash}'")
+    return cookie
+expired_teacher=client()
+call(expired_teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password})
+assert session_cookie(expired_teacher,"ppdd_teacher").path=="/api/teacher"
+expire_session(expired_teacher,"ppdd_teacher","teacher_sessions")
+call(expired_teacher,"/api/teacher/me",expected=401)
+call(teacher,"/api/teacher/me")
+call(expired_teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password})
+call(expired_teacher,"/api/teacher/me")
+call(expired_teacher,"/api/teacher/logout","POST",{})
+call(expired_teacher,"/api/teacher/me",expected=401)
+call(teacher,"/api/teacher/me")
+expired_admin=client()
+call(expired_admin,"/api/admin/login","POST",{"username":"admin","password":pw})
+assert session_cookie(expired_admin,"ppdd_admin").path=="/api/admin"
+expire_session(expired_admin,"ppdd_admin","admin_sessions")
+call(expired_admin,"/api/admin/me",expected=401)
+call(admin,"/api/admin/me")
+call(admin,"/api/teacher/me",expected=401)
+call(teacher,"/api/admin/me",expected=401)
+call(teacher,"/api/student/me",expected=401)
+call(admin,"/api/student/me",expected=401)
+print("Session expiration, cookie attributes, isolated logout and namespace separation verified",flush=True)
+
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)
