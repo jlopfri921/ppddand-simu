@@ -694,8 +694,16 @@ assert [u["weighted_points"] for u in pr["unit_results"]]==[25,52.5]
 call(corrector,pdetail,"PUT",{"levels":[2,1],"expected_revision":1})
 pr=call(corrector,ppath+"/correction")["participants"][0]
 assert pr["score"]==12 and pr["weighted_score"]==100 and pr["normalized_score"]==500
+# Option images: independent synthetic asset, mixed text/image choices and shape checks.
+option_png=subprocess.check_output(["docker","compose","exec","-T","backend","python","-c","from PIL import Image; import sys; Image.new('RGB',(16,16),'blue').save(sys.stdout.buffer,format='PNG')"],timeout=30)
+option_asset=call(teacher,media_path,"POST",{**media_body,"title":"Alternativa azul CI","description":"Cuadrado azul","transcript":"","data_base64":base64.b64encode(option_png).decode()},201)
+option_question={"subject_id":subject,"title":"Alternativas gráficas CI","prompt":"Seleccione una figura","type":"single_choice","options":["A","B"],"correct_index":1,"points":"4"}
+for invalid_images in ([option_asset["id"]],[option_asset["id"],option_asset["id"]],[None,None],[asset["id"],None],[0,None]):
+    call(teacher,bankpath,"POST",{**option_question,"option_image_ids":invalid_images},422)
 # All newly implemented objective question types: actual API and PostgreSQL round trip.
 fixtures=[
+    ({"type":"single_choice","options":["A","B"],"correct_index":1,"option_image_ids":[option_asset["id"],image_asset["id"]]},{"choice":1},{"choice":2},4),
+    ({"type":"multiple_choice","options":["A","B","C"],"correct_indices":[0,2],"option_image_ids":[None,option_asset["id"],image_asset["id"]]},{"choices":[0,2]},{"choices":[0,0]},4),
     ({"type":"multiple_choice","options":["A","B","C"],"correct_indices":[0,2],"scoring":"partial"},{"choices":[0]},{"choices":[0,0]},2),
     ({"type":"true_false","correct_index":1},{"choice":1},{"choice":2},4),
     ({"type":"matching","left_items":["Uno","Dos"],"options":["Deux","Un"],"correct_indices":[1,0],"scoring":"partial"},{"choices":[1,-1]},{"choices":[1,1]},2),
@@ -729,6 +737,17 @@ for q,(spec,valid,invalid,score) in zip(ox["questions"],fixtures):
     assert not ({"correct_index","correct_indices","numeric_value","numeric_tolerance","gaps","scoring","points","rubric"} & set(q))
     if q["type"]=="table_fill":
         assert all(set(c)=={"text","editable","numeric"} for r in q["table_rows"] for c in r)
+    if spec.get("option_image_ids"):
+        assert [i["id"] if i else None for i in q["option_images"]]==spec["option_image_ids"]
+        assert all(i is None or set(i)=={"id","alt"} for i in q["option_images"])
+        for i in q["option_images"]:
+            if i:
+                with objective.open(base+"/api/student/images/"+str(i["id"])+"/content",timeout=15) as result:
+                    assert result.headers.get_content_type()=="image/png"
+                    assert result.headers["Cache-Control"]=="no-store"
+                    assert result.read().startswith(bytes.fromhex("89504e470d0a1a0a"))
+        call(anonymous,"/api/student/images/"+str(option_asset["id"])+"/content",expected=401)
+        call(objective,"/api/student/images/"+str(asset["id"])+"/content",expected=404)
     if q["type"]=="hotspot":
         with objective.open(base+"/api/student/images/"+str(q["image_id"])+"/content",timeout=15) as result:
             assert result.headers.get_content_type()=="image/png"
@@ -744,12 +763,13 @@ for q,(_,valid,_,_) in zip(ox2["questions"],fixtures):
     for k,v in valid.items():assert saved[k]==v,(q["type"],saved,k,v)
 assert call(applicator,opath+"/supervision")["participants"][0]["answered"]==len(fixtures)
 call(objective,"/api/student/submit","POST",{})
+call(objective,"/api/student/images/"+str(option_asset["id"])+"/content",expected=404)
 call(applicator,opath+"/close","POST",{})
 call(corrector,opath+"/correction/run","POST",{})
 ores=call(corrector,opath+"/correction")["participants"][0]
 assert ores["score"]==sum(f[3] for f in fixtures)
 assert ores["max_score"]==4*len(fixtures)
-assert ores["normalized_score"]==75
+assert ores["normalized_score"]==80
 assert {i["question_id"]:i["score"] for i in ores["items"]}=={q["id"]:f[3] for q,f in zip(ox2["questions"],fixtures)}
 # Unit listening isolation, authorized MP3 and offline package exports.
 from zipfile import ZipFile
