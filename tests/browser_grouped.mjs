@@ -36,6 +36,8 @@ try {
   }
   else if(path==="/api/teacher/bank/questions/versions/101/detail"||path==="/api/teacher/bank/questions/versions/102/detail"){historicalReads++;data=oldQuestions.find(q=>q.version_id===Number(path.split("/").at(-2)));}
   else if(path==="/api/teacher/bank/questions"){if(method==="POST"){savedQuestion=route.request().postDataJSON();data={id:90,version_id:91,version:1};}else data={questions:questions.map(q=>({...q,subject_id:1,content:{...q.content,tags:[]}})),user_id:1};}
+  else if(path==="/api/teacher/ai/configuration")data={enabled:false,models:[]};
+  else if(/^\/api\/teacher\/bank\/questions\/versions\/\d+\/review$/.test(path)){await route.fulfill({status:404,json:{detail:"Sin revisión sintética"}});return;}
   else if(path==="/api/teacher/bank/stimuli")data={stimuli:[]};
   else if(path==="/api/teacher/bank/media")data={media:[]};
   else if(path==="/api/teacher/exam-models/composite"&&method==="POST"){saved=route.request().postDataJSON();data={version_id:99,question_count:2};}
@@ -91,6 +93,10 @@ try {
  await page.locator("article").filter({has:page.getByText(questions[1].content.title,{exact:true})}).getByRole("button",{name:"Añadir a unidad",exact:true}).click();
  await balance.getByText("Respuesta abierta: 2 (100.0 %)",{exact:true}).waitFor();
  console.log("Methodological balance, duration and dynamic counts passed (mock API)");
+ const scores=page.locator("details").filter({has:page.locator("summary").getByText("Distribución de puntuaciones",{exact:true})});
+ await scores.locator("summary").click();
+ await scores.getByText("Puntuación máxima global: 6.00 puntos.",{exact:true}).waitFor();
+ await scores.getByText("open_text: 6.00 puntos",{exact:true}).waitFor();
 
  await page.getByRole("button",{name:"Añadir rúbrica agrupada"}).click();
  await page.getByRole("combobox",{name:/^Rúbrica/}).selectOption("10");
@@ -98,6 +104,9 @@ try {
  await page.getByRole("checkbox",{name:"Pregunta escrita 2",exact:true}).check();
  assert.equal(await page.getByRole("button",{name:"Quitar",exact:true}).first().isDisabled(),true);
  await balance.getByText("Preguntas de respuesta escrita: 2 · Unidades con escucha: 0 · Bloques de rúbrica: 1 · Versiones pendientes: 0.",{exact:true}).waitFor();
+ await scores.getByText("Puntuación máxima global: 3.00 puntos.",{exact:true}).waitFor();
+ await scores.getByText("Rúbricas agrupadas: 3.00 puntos",{exact:true}).waitFor();
+ assert.equal(await scores.getByText("open_text: 6.00 puntos",{exact:true}).count(),0);
  await page.getByRole("button",{name:"Guardar modelo completo"}).click();
  await page.getByText("Modelo guardado: versión 99",{exact:false}).waitFor();
  assert.deepEqual(saved.units[0].question_version_ids,[1,2]);
@@ -118,6 +127,8 @@ try {
  assert.equal(await minutes.inputValue(),"60");
  assert.ok(historicalReads>=2&&rubricReads>=1);
  assert.match(await balance.textContent(),/60 minutos · 2 preguntas · 1 unidades/);
+ assert.match(await scores.textContent(),/Puntuación máxima global: 6.00 puntos/);
+ assert.match(await scores.textContent(),/Rúbricas agrupadas: 6.00 puntos/);
  assert.match(await balance.textContent(),/Bloques de rúbrica: 1 · Versiones pendientes: 0/);
  assert.match(await examCoverage.textContent(),/2 preguntas seleccionadas · 0 con clasificación avanzada · 2 sin clasificación avanzada · 0 pendientes de recuperar/);
  assert.match(await examCoverage.textContent(),/no determinada 2/);
