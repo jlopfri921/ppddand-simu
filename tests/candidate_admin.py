@@ -185,6 +185,31 @@ call(student,"/api/student/submit","POST",{})
 call(student,"/api/student/answers/"+qid,"PUT",{"choice":1},409)
 assert call(applicator,path+"/supervision")["participants"][0]["finish_reason"]=="voluntary"
 print("Candidate pupil session passed")
+# The second pupil exercises interruption, reconnection and authorized closing.
+call(second,"/api/student/answers/"+qid,"PUT",{"choice":1})
+before=call(applicator,path+"/supervision")["participants"][1]
+paused=call(applicator,path+"/participants/2/pause","POST",{"reason":"computer"})
+assert paused["remaining_seconds"]>0
+call(second,"/api/student/exam",expected=401)
+call(second,"/api/student/login","POST",pupil_login(2),409)
+call(applicator,path+"/participants/2/pause","POST",{"reason":"computer"},409)
+resume_body={"interruption_id":paused["interruption_id"],"compensation_seconds":0}
+resumed=call(applicator,path+"/participants/2/resume","POST",resume_body)
+assert resumed["awaiting_reconnection"]
+call(applicator,path+"/close","POST",{},409)
+call(applicator,path+"/admission/close","POST",{})
+call(second,"/api/student/login","POST",pupil_login(2))
+after=call(applicator,path+"/supervision")["participants"][1]
+assert after["started_at"]==before["started_at"]
+assert after["resume_remaining_seconds"] is None
+assert call(second,"/api/student/exam")["answers"][qid]["choice"]==1
+call(second,"/api/student/submit","POST",{})
+call(applicator,path+"/close","POST",{})
+assert call(applicator,path+"/supervision")["status"]=="closed"
+call(student,"/api/student/exam",expected=401)
+call(second,"/api/student/exam",expected=401)
+print("Candidate closing and interruption passed")
+
 
 
 print("Candidate administrator bootstrap, recovery enrollment and teacher management passed")
