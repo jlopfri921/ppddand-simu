@@ -64,8 +64,8 @@ class EvaluationPolicy(BaseModel):
     warning_minutes:list[int]=Field(default_factory=lambda:[10,5,1],max_length=10)
     @model_validator(mode="after")
     def check_policy(self):
-        if self.mode=="faithful" and self.duration_minutes!=60:
-            raise ValueError("El perfil de simulación fiel establece 60 minutos")
+        if self.mode=="faithful" and self.duration_minutes not in (30,60):
+            raise ValueError("El perfil fiel admite 30 minutos por parte o 60 minutos por prueba completa")
         if any(m<=0 or m>=self.duration_minutes for m in self.warning_minutes) or len(set(self.warning_minutes))!=len(self.warning_minutes):
             raise ValueError("Avisos temporales no válidos")
         return self
