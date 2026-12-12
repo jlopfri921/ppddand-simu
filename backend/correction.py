@@ -167,13 +167,14 @@ def results(cid:int,response:Response,user=Depends(reader)):
         grouped_items=conn.execute("SELECT position,group_id,status,score,max_score,manual_levels IS NOT NULL FROM grouped_correction_items WHERE convocation_id=%s ORDER BY position,group_id",(cid,)).fetchall()
         assigned=[r[0] for r in conn.execute("SELECT teacher_id FROM convocation_correctors WHERE convocation_id=%s ORDER BY teacher_id",(cid,)).fetchall()]
     groups={g["id"]:g for u in units for g in u.get("grouped_rubrics",[])}
+    competency_group_ids={gid for gid,g in groups.items() if g.get("competency_only")}
     member_ids={qid for g in groups.values() for qid in g["question_ids"]}
     expected_questions={q["id"] for q in content[0]["questions"]}-member_ids if content else set()
     grouped_by_position={}
     for p,gid,status,score,maximum,manual in grouped_items:
         g=groups.get(gid)
         if g is None:raise HTTPException(409,"Corrección agrupada incompatible con el modelo")
-        grouped_by_position.setdefault(p,[]).append({"group_id":gid,"title":g["title"],"question_ids":g["question_ids"],"status":status,"score":float(score) if score is not None else None,"max_score":float(maximum),"manual":manual or status=="pending"})
+        grouped_by_position.setdefault(p,[]).append({"group_id":gid,"title":g["title"],"question_ids":g["question_ids"],"status":status,"score":float(score) if score is not None else None,"max_score":float(maximum),"manual":manual or status=="pending",**({"competency_only":True,"competency":g["rubric"]["competency"]} if gid in competency_group_ids else {})})
     by_position={}
     for p,q,s,v,m,manual in items:
         by_position.setdefault(p,[]).append({"question_id":q,"status":s,"score":float(v) if v is not None else None,"max_score":float(m),"manual":manual or s=="pending"})
@@ -181,18 +182,22 @@ def results(cid:int,response:Response,user=Depends(reader)):
     for p,submitted,reason in participants:
         records=by_position.get(p,[])
         grouped=grouped_by_position.get(p,[])
-        all_records=records+grouped
-        complete=corrected and submitted and bool(all_records) and {i["question_id"] for i in records}==expected_questions and {i["group_id"] for i in grouped}==set(groups) and all(i["score"] is not None for i in all_records)
+        competency_results=[i for i in grouped if i["group_id"] in competency_group_ids]
+        all_records=records+[i for i in grouped if i["group_id"] not in competency_group_ids]
+        evaluation_complete=corrected and submitted and bool(records or grouped) and {i["question_id"] for i in records}==expected_questions and {i["group_id"] for i in grouped}==set(groups) and all(i["score"] is not None for i in records+grouped)
+        # No global score for a model whose competency-only activities lack an approved aggregation policy.
+        complete=evaluation_complete and bool(all_records) and not competency_group_ids
         unit_results=[]
         for u in units:
             expected_unit_questions=set(u["question_ids"])-member_ids
-            expected_unit_groups={g["id"] for g in u.get("grouped_rubrics",[])}
+            expected_unit_groups={g["id"] for g in u.get("grouped_rubrics",[]) if not g.get("competency_only")}
+            unit_has_competency=any(g.get("competency_only") for g in u.get("grouped_rubrics",[]))
             individual_subset=[i for i in records if i["question_id"] in expected_unit_questions]
             grouped_subset=[i for i in grouped if i["group_id"] in expected_unit_groups]
             subset=individual_subset+grouped_subset
             maximum=sum(Decimal(str(i["max_score"])) for i in subset)
             unit_complete={i["question_id"] for i in individual_subset}==expected_unit_questions and {i["group_id"] for i in grouped_subset}==expected_unit_groups
-            earned=sum(Decimal(str(i["score"])) for i in subset) if subset and unit_complete and all(i["score"] is not None for i in subset) else None
+            earned=sum(Decimal(str(i["score"])) for i in subset) if subset and unit_complete and not unit_has_competency and all(i["score"] is not None for i in subset) else None
             contribution=(earned*Decimal(str(u["weight"]))/maximum) if weighted and earned is not None and maximum>0 else None
             unit_results.append({"id":u["id"],"title":u["title"],"weight":u.get("weight"),"score":float(earned) if earned is not None else None,"max_score":float(maximum) if subset else None,"weighted_points":float(contribution) if contribution is not None else None})
         weighted_score=sum(Decimal(str(u["weighted_points"])) for u in unit_results).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP) if weighted and complete and all(u["weighted_points"] is not None for u in unit_results) else None
@@ -200,7 +205,7 @@ def results(cid:int,response:Response,user=Depends(reader)):
         raw_score=sum(Decimal(str(i["score"])) for i in all_records) if complete else None
         ratio=weighted_score/Decimal(100) if weighted and weighted_score is not None else (raw_score/raw_max if not weighted and raw_score is not None and raw_max>0 else None)
         normalized=(ratio*Decimal(result_scale)).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP) if result_scale is not None and ratio is not None else None
-        rows.append({"normalized_score":float(normalized) if normalized is not None else None,"unit_results":unit_results,"weighted_score":float(weighted_score) if weighted_score is not None else None,"position":p,"submitted":submitted,"finish_reason":reason,"items":records,"grouped_items":grouped,"score":float(raw_score) if complete else None,"max_score":float(raw_max) if all_records else None})
+        rows.append({"normalized_score":float(normalized) if normalized is not None else None,"unit_results":unit_results,"weighted_score":float(weighted_score) if weighted_score is not None else None,"position":p,"submitted":submitted,"finish_reason":reason,"items":records,"grouped_items":grouped,"competency_results":competency_results,"evaluation_complete":evaluation_complete,"global_score_blocked":bool(competency_group_ids),"score":float(raw_score) if complete else None,"max_score":float(raw_max) if all_records and not competency_group_ids else None})
     return {"result_scale":result_scale,"weighted":weighted,"corrected":corrected,"corrector_ids":assigned,"participants":rows}
 
 
@@ -267,7 +272,7 @@ def grouped_detail(cid:int,pos:int,gid:str,response:Response,user=Depends(reader
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect() as conn:
         group,item,responses=grouped_question(conn,cid,pos,gid,user)
-    return {"group_id":gid,"title":group["title"],"responses":responses,"rubric":group["rubric"],"status":item[0],"levels":item[1],"revision":item[2],"max_score":float(item[3]),"score":float(item[4]) if item[4] is not None else None}
+    return {"group_id":gid,"title":group["title"],"responses":responses,"rubric":group["rubric"],"competency_only":bool(group.get("competency_only")),"status":item[0],"levels":item[1],"revision":item[2],"max_score":float(item[3]),"score":float(item[4]) if item[4] is not None else None}
 
 @router.put("/convocations/{cid}/grouped-correction/{pos}/{gid}")
 def grouped_save(cid:int,pos:int,gid:str,body:ManualInput,user=Depends(reader)):
