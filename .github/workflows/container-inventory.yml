@@ -66,7 +66,12 @@ jobs:
                 if [ -d "$d" ]; then find "$d" -type f \( -iname "copyright*" -o -iname "license*" -o -iname "licence*" -o -iname "copying*" -o -iname "notice*" -o -iname "authors*" -o -ipath "*/licenses/*" \); fi
               done
             ' | sort -u > "container-evidence/$service-notice-paths.txt"
-            docker run --rm -i --entrypoint sh "$image" -ec 'tar -cf - -T -' < "container-evidence/$service-notice-paths.txt" > "container-evidence/$service-notices.tar"
+            if [ -s "container-evidence/$service-notice-paths.txt" ]; then
+              docker run --rm -i --entrypoint sh "$image" -ec 'tar -cf - -T -' < "container-evidence/$service-notice-paths.txt" > "container-evidence/$service-notices.tar"
+            else
+              echo "$service: no original notice files found in searched runtime paths; review required"
+              tar -cf "container-evidence/$service-notices.tar" --files-from /dev/null
+            fi
           done
           python - <<'PY'
           import json, pathlib, hashlib, tarfile
