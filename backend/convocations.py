@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import datetime,timedelta
+from timing import effective_duration_seconds,can_extend
 import secrets
 from io import BytesIO
 from reportlab.pdfgen import canvas
@@ -120,9 +121,9 @@ def participants(cid:int,response:Response,user=Depends(reader)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect() as conn:
         accessible(conn,cid,user)
-        rows=conn.execute("SELECT position,distributed FROM participants WHERE convocation_id=%s ORDER BY position",(cid,)).fetchall()
+        rows=conn.execute("SELECT p.position,p.distributed,p.custom_duration_minutes,COALESCE(p.custom_duration_minutes,c.duration_minutes) FROM participants p JOIN convocations c ON c.id=p.convocation_id WHERE p.convocation_id=%s ORDER BY p.position",(cid,)).fetchall()
         assigned=conn.execute("SELECT teacher_id FROM convocation_applicators WHERE convocation_id=%s ORDER BY teacher_id",(cid,)).fetchall()
-    return {"participants":[{"position":p,"username":f"SIM{cid}-{p:02d}","distributed":d} for p,d in rows],"applicator_ids":[x[0] for x in assigned]}
+    return {"participants":[{"position":p,"username":f"SIM{cid}-{p:02d}","distributed":d,"custom_duration_minutes":custom,"assigned_minutes":assigned_minutes} for p,d,custom,assigned_minutes in rows],"applicator_ids":[x[0] for x in assigned]}
 
 @router.post("/{cid}/credentials")
 def credentials(cid:int,body:Generate,user=Depends(manager)):
@@ -131,6 +132,8 @@ def credentials(cid:int,body:Generate,user=Depends(manager)):
         if body.count>capacity: raise HTTPException(422,"Capacidad excedida")
         if conn.execute("SELECT 1 FROM participants WHERE convocation_id=%s AND distributed",(cid,)).fetchone():
             raise HTTPException(409,"No se pueden regenerar credenciales repartidas")
+        if conn.execute("SELECT 1 FROM participants WHERE convocation_id=%s AND custom_duration_minutes IS NOT NULL",(cid,)).fetchone() or conn.execute("SELECT 1 FROM participant_time_changes WHERE convocation_id=%s",(cid,)).fetchone():
+            raise HTTPException(409,"No regenere credenciales con adaptaciones o historial de tiempo")
         conn.execute("DELETE FROM participants WHERE convocation_id=%s",(cid,))
         buffer=BytesIO()
         pdf=canvas.Canvas(buffer,pagesize=A4)
@@ -155,6 +158,56 @@ def credentials(cid:int,body:Generate,user=Depends(manager)):
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"credentials_generated:{cid}:teacher:{user['id']}",))
     return Response(buffer.getvalue(),media_type="application/pdf",headers={"Cache-Control":"no-store","Content-Disposition":f'attachment; filename="SIM-{cid}-tarjetas.pdf"'})
 
+class PlannedTime(BaseModel):
+    positions:list[int]=Field(min_length=1,max_length=1000)
+    custom_minutes:int|None=Field(default=None,ge=5,le=240)
+
+class ExtendTime(BaseModel):
+    positions:list[int]=Field(min_length=1,max_length=1000)
+    extra_minutes:int=Field(ge=1,le=240)
+    reason:str=Field(pattern="^(incident|authorized_adjustment)$")
+
+def timing_audit(conn,cid,pos,user,previous,new,reason):
+    conn.execute("INSERT INTO participant_time_changes(convocation_id,position,teacher_id,previous_seconds,new_seconds,reason) VALUES (%s,%s,%s,%s,%s,%s)",(cid,pos,user["id"],previous,new,reason))
+
+@router.put("/{cid}/timing")
+def plan_time(cid:int,body:PlannedTime,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        accessible(conn,cid,user)
+        base=conn.execute("SELECT duration_minutes FROM convocations WHERE id=%s",(cid,)).fetchone()[0]
+        try:new=effective_duration_seconds(base,body.custom_minutes)
+        except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+        for pos in sorted(set(body.positions)):
+            p=conn.execute("SELECT custom_duration_minutes,distributed FROM participants WHERE convocation_id=%s AND position=%s FOR UPDATE",(cid,pos)).fetchone()
+            if not p:raise HTTPException(404,"Participante inexistente")
+            previous=effective_duration_seconds(base,p[0])
+            if p[0]==body.custom_minutes:continue
+            if p[1]:raise HTTPException(409,"Retire la tarjeta repartida antes de cambiar el tiempo")
+            conn.execute("UPDATE participants SET custom_duration_minutes=%s WHERE convocation_id=%s AND position=%s",(body.custom_minutes,cid,pos))
+            timing_audit(conn,cid,pos,user,previous,new,"planned")
+    return {"ok":True}
+
+@router.post("/{cid}/timing/extend")
+def extend_time(cid:int,body:ExtendTime,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Prueba cerrada")
+        base,opened=conn.execute("SELECT duration_minutes,opened_at FROM convocations WHERE id=%s",(cid,)).fetchone()
+        for pos in sorted(set(body.positions)):
+            p=conn.execute("SELECT custom_duration_minutes,extra_time_seconds,effective_deadline,submitted_at,started_at FROM participants WHERE convocation_id=%s AND position=%s FOR UPDATE",(cid,pos)).fetchone()
+            if not p:raise HTTPException(404,"Participante inexistente")
+            previous=effective_duration_seconds(base,p[0],p[1])
+            current=p[2] or opened+timedelta(seconds=previous)
+            now=conn.execute("SELECT clock_timestamp()").fetchone()[0]
+            if p[4] is None or not can_extend(now,current,p[3] is not None):raise HTTPException(409,"Intento no activo")
+            extra=p[1]+body.extra_minutes*60
+            try:new=effective_duration_seconds(base,p[0],extra)
+            except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+            due=opened+timedelta(seconds=new)
+            conn.execute("UPDATE participants SET extra_time_seconds=%s,effective_deadline=%s WHERE convocation_id=%s AND position=%s",(extra,due,cid,pos))
+            conn.execute("UPDATE student_sessions SET expires_at=%s WHERE convocation_id=%s AND position=%s",(due,cid,pos))
+            timing_audit(conn,cid,pos,user,previous,new,body.reason)
+    return {"ok":True}
+
 @router.put("/{cid}/participants/{position}/distributed")
 def distribute(cid:int,position:int,body:Distributed,user=Depends(reader)):
     with psycopg.connect() as conn:
@@ -176,6 +229,7 @@ def open_convocation(cid:int,user=Depends(reader)):
         if not conn.execute("SELECT 1 FROM convocation_applicators a JOIN teachers t ON t.id=a.teacher_id WHERE a.convocation_id=%s AND t.enabled AND t.password_hash IS NOT NULL AND 'applicator'=ANY(t.roles)",(cid,)).fetchone():
             raise HTTPException(409,"Asigne un aplicador activo")
         conn.execute("UPDATE convocations SET status='open',opened_at=now() WHERE id=%s",(cid,))
+        conn.execute("""UPDATE participants p SET effective_deadline=c.opened_at+ (COALESCE(p.custom_duration_minutes,c.duration_minutes)*60+p.extra_time_seconds)*interval '1 second' FROM convocations c WHERE c.id=p.convocation_id AND c.id=%s""",(cid,))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_opened:{cid}:teacher:{user['id']}",))
     return {"status":"open"}
 
