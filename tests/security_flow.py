@@ -436,6 +436,47 @@ call(pupils[0],"/api/student/login","POST",logins[0])
 assert call(pupils[0],"/api/student/exam")["answers"][qid2]["text"]==text_answer
 call(pupils[0],"/api/student/submit","POST",{})
 call(applicator,tpath+"/close","POST",{})
+# Capacity and concurrent authenticated traffic in independent CI fixtures.
+from concurrent.futures import ThreadPoolExecutor
+from time import perf_counter
+from statistics import median
+for count in (30,33,35):
+    group_body={"year_id":year,"name":f"2 ESO CARGA {count}","capacity":count}
+    if count>33:
+        call(admin,"/api/admin/institution/groups","POST",group_body,422)
+        group_body["capacity_reason"]="singularity"
+    load_group=call(admin,"/api/admin/institution/groups","POST",group_body,201)["id"]
+    lid=call(teacher,"/api/teacher/convocations","POST",{**payload,"group_id":load_group,"title":f"Carga CI {count}"},201)["id"]
+    lpath=f"/api/teacher/convocations/{lid}"
+    call(teacher,lpath+"/exam-version","PUT",{"exam_version_id":written_model["version_id"]})
+    call(teacher,lpath+"/applicators","PUT",{"teacher_ids":[app["id"]]})
+    request=urllib.request.Request(base+lpath+"/credentials",data=json.dumps({"count":count}).encode(),method="POST",headers={"Content-Type":"application/json"})
+    with teacher.open(request,timeout=60) as result:
+        cards="\n".join(page.extract_text() for page in PdfReader(BytesIO(result.read())).pages)
+    keys=re.findall(r"Clave: ([A-Za-z0-9_-]+)",cards)
+    assert len(keys)==count and len(set(keys))==count
+    call(applicator,lpath+"/open","POST",{})
+    def load_pupil(pos):
+        pupil=client()
+        start=perf_counter()
+        call(pupil,"/api/student/login","POST",{"convocation":f"SIM-{lid}","username":f"SIM{lid}-{pos:02d}","password":keys[pos-1]})
+        login_elapsed=perf_counter()-start
+        start=perf_counter()
+        call(pupil,"/api/student/answers/"+qid2,"PUT",{"text":f"Respuesta CI {pos}"})
+        save_elapsed=perf_counter()-start
+        call(pupil,"/api/student/heartbeat","POST",{})
+        assert call(pupil,"/api/student/exam")["answers"][qid2]["text"]==f"Respuesta CI {pos}"
+        return pupil,login_elapsed,save_elapsed
+    with ThreadPoolExecutor(max_workers=count) as pool:
+        results=list(pool.map(load_pupil,range(1,count+1)))
+    snapshot=call(applicator,lpath+"/supervision")
+    assert len(snapshot["participants"])==count
+    assert all(p["started"] and p["answered"]==1 and not p["submitted"] for p in snapshot["participants"])
+    print(f"LOAD CI n={count}: login median={median(r[1] for r in results):.3f}s max={max(r[1] for r in results):.3f}s; save median={median(r[2] for r in results):.3f}s max={max(r[2] for r in results):.3f}s",flush=True)
+    for pupil,_,_ in results:
+        call(pupil,"/api/student/submit","POST",{})
+    call(applicator,lpath+"/close","POST",{})
+
 call(written,"/api/student/submit","POST",{})
 call(written,"/api/student/images/"+str(image_asset["id"])+"/content",expected=404)
 call(written,"/api/student/answers/"+qid2,"PUT",{"text":"Cambio posterior"},409)
