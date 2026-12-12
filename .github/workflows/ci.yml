@@ -23,6 +23,10 @@ jobs:
         env:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
         run: docker compose run --rm --no-deps -T backend python - < tests/test_private_preview.py
+      - name: Verify database configuration and redacted URL
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose run --rm --no-deps -T backend python - < tests/test_database_config.py
       - name: Verify packaged modules and scoring
         env:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
