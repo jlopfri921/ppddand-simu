@@ -111,6 +111,8 @@ jobs:
           (root / "missing-notices.json").write_text(json.dumps(missing, indent=2)+"\n")
           assert manifest and any(r["files"] for r in manifest), "No license evidence collected"
           print("License evidence:", len(manifest), "installed entries;", len(missing), "without matching notice files (review required)")
+          for entry in missing:
+              print("MISSING_NOTICE", entry)
           PY
       - uses: actions/upload-artifact@v4
         if: always()
