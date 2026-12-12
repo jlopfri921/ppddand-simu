@@ -79,7 +79,12 @@ jobs:
             fi
             ldd "$(command -v postgres)"
             echo "=== Executable inventory ==="
-            find /usr/local/bin /usr/lib/postgresql -type f -executable
+            for dir in /usr/local/bin /usr/lib/postgresql; do
+              if [ -d "$dir" ]; then find "$dir" -type f -executable; fi
+            done
+            command -v postgres
+            command -v gosu
+            gosu --version
           ' > container-evidence/db-dependency-trace.txt
           cat container-evidence/db-dependency-trace.txt
 
