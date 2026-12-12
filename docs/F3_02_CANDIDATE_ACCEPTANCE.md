@@ -22,8 +22,8 @@ PR #1 borrador, feature/initial-architecture. Secret review #74 y Resource distr
 | 06 | Corrección | resultados esperados, manual, automática y asistencia IA supervisada | Automática #8, manual #9, ponderación #19, IA determinista #18 y Chromium #1363 superadas; Ollama real pendiente |
 | 07 | Análisis e informes | agregación, privacidad, destinatario y exportaciones disponibles | Aceptación funcional interna: análisis #20–22, informes #23 y exportaciones #24 superados; revisión visual documental pendiente |
 | 08 | Usabilidad | capturas, teclado, contraste, tamaños de pantalla y errores | CI #1381 superada, Chromium #1388 superado; recuperación #1390 superada; revisión visual y lectores de pantalla pendientes |
-| 09 | Persistencia y rendimiento | reinicio, copia/restauración, actualización y carga medida | Reinicios #28, restauración #29, HTTPS recuperado #30, lectura concurrente #31 superados; aulas #32 superadas; actualización 0054 y regresión pendientes |
-| 10 | Documentación | instalación reproducible, operación y recuperación | Pendiente |
+| 09 | Persistencia y rendimiento | reinicio, copia/restauración, actualización y carga medida | Reinicios #28, restauración #29, HTTPS recuperado #30, lectura concurrente #31 superados; aulas #32, actualización #8 y regresión #35/CI #1410 superadas; aceptación interna |
+| 10 | Documentación | instalación reproducible, operación y recuperación | Guías redactadas e índice comprobado; aceptación documental interna, ejecución manual externa pendiente |
 | 11 | Aceptación de candidata | CI y auditorías del SHA exacto, incidencias y decisión | Pendiente |
 | 12 | Preparación 1.0.0 | versión, notas, licencia y autorización de publicación | Pendiente |
 
@@ -113,3 +113,12 @@ Pendientes de confirmación al registrar:
 - [CI #1410](https://github.com/jlopfri921/ppddand-simu/actions/runs/49031391841) en el mismo SHA. Secret review #125 y Resource distribution review #126 superadas.
 
 Las cinco actuaciones principales de estabilidad cuentan con evidencia histórica positiva, pero el cierre del bloque 09 queda condicionado a la validación del nuevo esquema. Se permite avanzar en documentación sin declararlo cerrado.
+
+
+## F3.02.10 — Consolidación documental interna
+
+Database upgrade #8 y candidata #35 completadas satisfactoriamente; CI #1410 completa superada en e7e7b7283ff3f7a38f9552f92102c07609a8b246. El bloque 09 queda aceptado en alcance interno. El rechazo SQL de revisión nula y la regresión de 60 alumnos se observaron en los logs de #35; P95 1889.6 ms, máximo 1921.6 ms, cero errores.
+
+Guías de instalación, administración, gestión, aplicación, corrección, informes, IA, copias e incidencias disponibles en docs/README.md; README principal y CHANGELOG actualizados en 6415a55fae03d9df4387611fc67607a151129abb. La documentación conserva la versión 0.1.0-dev y restricciones de uso sintético. Revisión de referencias Markdown de README, índice y changelog: 27 destinos únicos; 0 no presentes en inventario de cambios de PR. No constituye prueba de ejecución de todos los comandos en Windows/macOS ni validación de capturas. Aceptación documental interna limitada a redacción y coherencia de referencias y procedimientos; pendientes pruebas manuales y aceptación definitiva. Los registros históricos no se reescriben como resultados actuales.
+
+Siguiente: cerrar recuperación administrativa con código real sintético y fijar una candidata de pruebas única. Ollama real, revisión visual y lectores de pantalla y distribución permanecen abiertos.
