@@ -41,6 +41,7 @@ function walk(name,trail=[]){
   active.delete(name);
 }
 walk("main.tsx");
+walk("student-entry.tsx");
 const unreachable=[...graph.keys()].filter(n=>!visited.has(n)).sort();
 for(const name of graph.keys()) walk(name);
 console.log(JSON.stringify({files:inventory.sort((a,b)=>a.file.localeCompare(b.file)),cycles,unreachable},null,2));
