@@ -9,6 +9,7 @@ import psycopg
 from psycopg.rows import dict_row
 from fastapi import APIRouter,Depends,HTTPException,Response,Query
 from pydantic import BaseModel,Field
+from typing import Literal
 from PIL import Image,UnidentifiedImageError
 from teachers import require_roles
 from audio_codec import normalize_compressed
@@ -73,6 +74,81 @@ def library(response:Response,subject_id:int|None=None,limit:int=Query(default=2
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
         return {"media":conn.execute("SELECT id,subject_id,owner_id,title,mime_type,sha256,octet_length(payload) AS size,description,transcript,source_note FROM bank_media WHERE (%s::integer IS NULL OR subject_id=%s) ORDER BY id DESC LIMIT %s OFFSET %s",(subject_id,subject_id,limit,offset)).fetchall()}
+class PortableAudio(BaseModel):
+    model_config={"extra":"forbid"}
+    title:str=Field(min_length=1,max_length=160)
+    description:str=Field(min_length=1,max_length=2000)
+    transcript:str=Field(min_length=1,max_length=12000)
+    source_note:str=Field(min_length=1,max_length=500)
+    mime_type:Literal["audio/wav","audio/mpeg","audio/ogg"]
+    sha256:str=Field(pattern=r"^[0-9a-f]{64}$")
+    data_base64:str=Field(min_length=4,max_length=13981016)
+
+class AudioPackage(BaseModel):
+    model_config={"extra":"forbid"}
+    schema_version:Literal[1]
+    subject_code:str=Field(min_length=1,max_length=40)
+    rights_confirmed:Literal[True]
+    audio:list[PortableAudio]=Field(min_length=1,max_length=20)
+
+class AudioExport(BaseModel):
+    model_config={"extra":"forbid"}
+    media_ids:list[int]=Field(min_length=1,max_length=20)
+    rights_confirmed:Literal[True]
+
+@router.post("/packages/export")
+def export_audio_package(body:AudioExport,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    if any(i<=0 for i in body.media_ids) or len(set(body.media_ids))!=len(body.media_ids):
+        raise HTTPException(422,"Identificadores de audio no válidos")
+    with psycopg.connect(row_factory=dict_row) as conn:
+        rows=conn.execute("""SELECT m.id,m.title,m.description,m.transcript,m.source_note,m.mime_type,m.sha256,m.payload,s.code,
+            (SELECT decision FROM media_reviews WHERE media_id=m.id ORDER BY id DESC LIMIT 1) AS decision,
+            EXISTS(SELECT 1 FROM released_media_transfers WHERE media_id=m.id) AS released
+            FROM bank_media m JOIN subjects s ON s.id=m.subject_id WHERE m.id=ANY(%s)""",(body.media_ids,)).fetchall()
+        if len(rows)!=len(body.media_ids) or len({r["code"] for r in rows})!=1:
+            raise HTTPException(422,"Seleccione audios existentes de una materia")
+        if sum(len(r["payload"]) for r in rows)>10*1024*1024:
+            raise HTTPException(422,"Paquete de audio superior a 10 MiB")
+        audio=[]
+        for r in rows:
+            if r["mime_type"] not in ("audio/wav","audio/mpeg","audio/ogg") or r["decision"]!="validated" or r["released"] or r["source_note"].startswith("Importado sin acreditar:"):
+                raise HTTPException(422,"Audio sin revisión favorable o de procedencia incompatible")
+            raw=bytes(r["payload"])
+            if hashlib.sha256(raw).hexdigest()!=r["sha256"]:
+                raise HTTPException(422,"Integridad de audio no válida")
+            audio.append(PortableAudio(**{k:r[k] for k in ("title","description","transcript","source_note","mime_type","sha256")},data_base64=base64.b64encode(raw).decode("ascii")))
+    return AudioPackage(schema_version=1,subject_code=rows[0]["code"],rights_confirmed=True,audio=audio).model_dump(mode="json")
+
+@router.post("/packages/import",status_code=201)
+def import_audio_package(body:AudioPackage,user=Depends(manager)):
+    if sum(len(a.data_base64) for a in body.audio)>13981016:
+        raise HTTPException(422,"Paquete de audio superior al límite")
+    prepared=[]
+    for a in body.audio:
+        if not all(s.strip() for s in (a.title,a.description,a.transcript,a.source_note)):
+            raise HTTPException(422,"Metadatos de audio incompletos")
+        try:raw=base64.b64decode(a.data_base64,validate=True)
+        except (ValueError,binascii.Error):raise HTTPException(422,"Audio base64 no válido")
+        if hashlib.sha256(raw).hexdigest()!=a.sha256:
+            raise HTTPException(422,"Hash de audio no coincide")
+        mime,payload=normalize(raw)
+        if mime!=a.mime_type:raise HTTPException(422,"Formato de audio incompatible")
+        prepared.append((a,payload))
+    if sum(len(p) for _,p in prepared)>10*1024*1024:
+        raise HTTPException(422,"Audio normalizado superior a 10 MiB")
+    with psycopg.connect() as conn:
+        subject=conn.execute("SELECT id FROM subjects WHERE code=%s AND active",(body.subject_code,)).fetchone()
+        if not subject:raise HTTPException(422,"Materia del paquete no disponible")
+        ids=[]
+        for a,payload in prepared:
+            digest=hashlib.sha256(payload).hexdigest()
+            mid=conn.execute("""INSERT INTO bank_media(subject_id,owner_id,title,mime_type,sha256,payload,description,transcript,source_note)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(subject[0],user["id"],a.title,a.mime_type,digest,payload,a.description,a.transcript,("Importado sin acreditar: "+a.source_note)[:500])).fetchone()[0]
+            conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"media_package_import:{mid}:teacher:{user['id']}",))
+            ids.append(mid)
+    return {"imported":len(ids),"media_ids":ids,"review_status":"unreviewed"}
+
 @router.get("/inventory")
 def inventory(response:Response,user=Depends(manager)):
     """Count stored media and distinct normalized payload hashes without exposing content."""
