@@ -242,16 +242,16 @@ def extend_time(cid:int,body:ExtendTime,user=Depends(reader)):
         if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Prueba cerrada")
         base,opened=conn.execute("SELECT duration_minutes,opened_at FROM convocations WHERE id=%s",(cid,)).fetchone()
         for pos in sorted(set(body.positions)):
-            p=conn.execute("SELECT custom_duration_minutes,extra_time_seconds,effective_deadline,submitted_at,started_at FROM participants WHERE convocation_id=%s AND position=%s FOR UPDATE",(cid,pos)).fetchone()
+            p=conn.execute("SELECT custom_duration_minutes,extra_time_seconds,effective_deadline,submitted_at,started_at,paused_at FROM participants WHERE convocation_id=%s AND position=%s FOR UPDATE",(cid,pos)).fetchone()
             if not p:raise HTTPException(404,"Participante inexistente")
             previous=effective_duration_seconds(base,p[0],p[1])
             current=p[2] or opened+timedelta(seconds=previous)
             now=conn.execute("SELECT clock_timestamp()").fetchone()[0]
-            if p[4] is None or not can_extend(now,current,p[3] is not None):raise HTTPException(409,"Intento no activo")
+            if p[4] is None or p[5] is not None or not can_extend(now,current,p[3] is not None):raise HTTPException(409,"Intento no activo")
             extra=p[1]+body.extra_minutes*60
             try:new=effective_duration_seconds(base,p[0],extra)
             except ValueError as exc:raise HTTPException(422,str(exc)) from exc
-            due=opened+timedelta(seconds=new)
+            due=current+timedelta(seconds=body.extra_minutes*60)
             conn.execute("UPDATE participants SET extra_time_seconds=%s,effective_deadline=%s WHERE convocation_id=%s AND position=%s",(extra,due,cid,pos))
             conn.execute("UPDATE student_sessions SET expires_at=%s WHERE convocation_id=%s AND position=%s",(due,cid,pos))
             timing_audit(conn,cid,pos,user,previous,new,body.reason)
@@ -278,7 +278,7 @@ def open_convocation(cid:int,user=Depends(reader)):
         if not conn.execute("SELECT 1 FROM convocation_applicators a JOIN teachers t ON t.id=a.teacher_id WHERE a.convocation_id=%s AND t.enabled AND t.password_hash IS NOT NULL AND 'applicator'=ANY(t.roles)",(cid,)).fetchone():
             raise HTTPException(409,"Asigne un aplicador activo")
         conn.execute("UPDATE convocations SET status='open',opened_at=now() WHERE id=%s",(cid,))
-        conn.execute("""UPDATE participants p SET effective_deadline=c.opened_at+ (COALESCE(p.custom_duration_minutes,c.duration_minutes)*60+p.extra_time_seconds)*interval '1 second' FROM convocations c WHERE c.id=p.convocation_id AND c.id=%s""",(cid,))
+        conn.execute("""UPDATE participants p SET effective_deadline=CASE WHEN c.individual_start THEN NULL ELSE c.opened_at+ (COALESCE(p.custom_duration_minutes,c.duration_minutes)*60+p.extra_time_seconds)*interval '1 second' END FROM convocations c WHERE c.id=p.convocation_id AND c.id=%s""",(cid,))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_opened:{cid}:teacher:{user['id']}",))
     return {"status":"open"}
 
@@ -288,6 +288,7 @@ def close_convocation(cid:int,user=Depends(reader)):
         row=conn.execute("SELECT id,opened_at+duration_minutes*interval '1 minute' FROM convocations c WHERE id=%s AND status='open' AND ((%s AND created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) FOR UPDATE",(cid,"manager" in user["roles"],user["id"],"applicator" in user["roles"],user["id"])).fetchone()
         if not row: raise HTTPException(404,"Convocatoria abierta no disponible")
         closed_at=conn.execute("SELECT clock_timestamp()").fetchone()[0]
+        if conn.execute("SELECT 1 FROM participants WHERE convocation_id=%s AND paused_at IS NOT NULL AND submitted_at IS NULL",(cid,)).fetchone():raise HTTPException(409,"Resuelva las suspensiones antes del cierre")
         if conn.execute("""SELECT 1 FROM participants WHERE convocation_id=%s AND submitted_at IS NULL
             AND COALESCE(effective_deadline,%s)>%s AND (custom_duration_minutes IS NOT NULL OR extra_time_seconds>0)
             AND COALESCE(effective_deadline,%s)>%s""",(cid,row[1],closed_at,row[1],row[1])).fetchone():
@@ -306,6 +307,61 @@ def supervision_access(conn,cid,user):
     row=conn.execute("SELECT id,status FROM convocations c WHERE id=%s AND status IN ('open','closed') AND ((%s AND created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) FOR UPDATE",(cid,"manager" in user["roles"],user["id"],"applicator" in user["roles"],user["id"])).fetchone()
     if not row: raise HTTPException(404,"Convocatoria no disponible")
     return row[1]
+
+@router.post("/{cid}/admission/close")
+def close_admission(cid:int,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Prueba cerrada")
+        conn.execute("UPDATE convocations SET admission_closed_at=COALESCE(admission_closed_at,clock_timestamp()) WHERE id=%s",(cid,))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"admission_closed:{cid}:teacher:{user['id']}",))
+    return {"ok":True}
+
+class PauseAttempt(BaseModel):
+    reason:str=Field(pattern="^(connection|computer|browser|audio|peripherals|power|other)$")
+
+class ResumeAttempt(BaseModel):
+    interruption_id:int=Field(gt=0)
+    compensation_seconds:int=Field(default=0,ge=0,le=14400)
+
+@router.post("/{cid}/participants/{position}/pause")
+def pause_attempt(cid:int,position:int,body:PauseAttempt,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Prueba cerrada")
+        p=conn.execute("""SELECT started_at,submitted_at,paused_at,effective_deadline,last_seen
+            FROM participants WHERE convocation_id=%s AND position=%s FOR UPDATE""",(cid,position)).fetchone()
+        if not p:raise HTTPException(404,"Participante inexistente")
+        now=conn.execute("SELECT clock_timestamp()").fetchone()[0]
+        if not p[0] or p[1] or p[2] or not p[3] or p[3]<=now:
+            raise HTTPException(409,"El intento no se puede suspender")
+        import math
+        remaining=math.ceil((p[3]-now).total_seconds())
+        last_answer=conn.execute("SELECT max(updated_at) FROM student_answers WHERE convocation_id=%s AND position=%s",(cid,position)).fetchone()[0]
+        iid=conn.execute("""INSERT INTO attempt_interruptions
+            (convocation_id,position,paused_by,reason,last_seen_at,last_answer_at,previous_deadline,paused_at,remaining_seconds)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(cid,position,user["id"],body.reason,p[4],last_answer,p[3],now,remaining)).fetchone()[0]
+        conn.execute("UPDATE participants SET paused_at=%s,paused_remaining_seconds=%s WHERE convocation_id=%s AND position=%s",(now,remaining,cid,position))
+        conn.execute("DELETE FROM student_sessions WHERE convocation_id=%s AND position=%s",(cid,position))
+    return {"interruption_id":iid,"remaining_seconds":remaining,"last_seen_at":p[4],"last_answer_at":last_answer,"paused_at":now,"previous_deadline":p[3]}
+
+@router.post("/{cid}/participants/{position}/resume")
+def resume_attempt(cid:int,position:int,body:ResumeAttempt,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Prueba cerrada")
+        p=conn.execute("SELECT paused_at,paused_remaining_seconds,submitted_at FROM participants WHERE convocation_id=%s AND position=%s FOR UPDATE",(cid,position)).fetchone()
+        if not p or not p[0] or p[2]:raise HTTPException(409,"No hay intento suspendido")
+        i=conn.execute("""SELECT last_seen_at,last_answer_at,previous_deadline,paused_at FROM attempt_interruptions
+            WHERE id=%s AND convocation_id=%s AND position=%s AND resumed_at IS NULL FOR UPDATE""",(body.interruption_id,cid,position)).fetchone()
+        if not i:raise HTTPException(409,"Interrupción inexistente o resuelta")
+        evidence=max([v for v in (i[0],i[1]) if v is not None],default=i[3])
+        max_compensation=max(0,int((i[3]-evidence).total_seconds()))
+        if body.compensation_seconds>max_compensation:raise HTTPException(422,"Compensación superior al intervalo sin actividad registrada")
+        now=conn.execute("SELECT clock_timestamp()").fetchone()[0]
+        due=now+timedelta(seconds=p[1]+body.compensation_seconds)
+        conn.execute("""UPDATE participants SET paused_at=NULL,paused_remaining_seconds=NULL,effective_deadline=%s
+            WHERE convocation_id=%s AND position=%s""",(due,cid,position))
+        conn.execute("""UPDATE attempt_interruptions SET resumed_by=%s,resumed_at=%s,compensated_seconds=%s,new_deadline=%s WHERE id=%s""",
+            (user["id"],now,body.compensation_seconds,due,body.interruption_id))
+    return {"ok":True,"expires_at":due,"remaining_seconds":p[1]+body.compensation_seconds}
 
 @router.get("/{cid}/supervision")
 def supervision(cid:int,response:Response,user=Depends(reader)):
