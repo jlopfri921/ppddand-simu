@@ -1637,6 +1637,41 @@ assert media_inventory_after["duplicates"]["duplicate_records"]==media_inventory
 assert sum(g["media_count"] for g in media_inventory_after["groups"])==media_inventory_after["counts"]["media_count"]
 assert all("payload" not in g and "transcript" not in g for g in media_inventory_after["groups"])
 print("Question entity counts, media deduplication and inventory permissions passed",flush=True)
+
+# Portable question packages: round trip, independent approval and provenance retention.
+package_export=bankpath+"/packages/export"
+package_import=bankpath+"/packages/import"
+portable=call(teacher,bankpath,"POST",{**bankq,"subject_id":subject,"title":"Paquete autocontenido CI"},201)
+portable_review=bankpath+f"/versions/{portable['version_id']}/review"
+portable_checks={k:"pass" for k in call(teacher,portable_review)["criteria"]}
+export_request={"version_ids":[portable["version_id"]],"rights_confirmed":True}
+call(anonymous,package_export,"POST",export_request,401)
+call(applicator,package_export,"POST",export_request,403)
+call(teacher,package_export,"POST",export_request,422)
+call(teacher,portable_review,"POST",{"expected_status":"draft","next_status":"in_review","note":"Revisión paquete CI"})
+call(teacher,bankpath+f"/versions/{portable['version_id']}/reviewer","PUT",{"reviewer_id":rev_user["id"]})
+call(reviewer,portable_review,"POST",{"expected_status":"in_review","next_status":"validated","note":"Contraste paquete CI","checklist":portable_checks})
+package=call(teacher,package_export,"POST",export_request)
+assert package["schema_version"]==1 and len(package["questions"])==1
+assert package["questions"][0]["correct_index"]==bankq["correct_index"]
+assert not {"owner_id","review_status","provenance","version_id"}.intersection(package["questions"][0])
+call(teacher,package_export,"POST",{"version_ids":[qvid],"rights_confirmed":True},422)
+call(teacher,package_export,"POST",{**export_request,"rights_confirmed":False},422)
+call(anonymous,package_import,"POST",package,401)
+call(applicator,package_import,"POST",package,403)
+before_package=call(teacher,bankpath+"/inventory")["counts"]
+for invalid in ({"schema_version":2},{"rights_confirmed":False},{"subject_code":"UNKNOWN-CI"},{"questions":[package["questions"][0],{**package["questions"][0],"correct_index":99}]},{"questions":[{**package["questions"][0],"stimulus_version_id":st["version_id"]}]},{"questions":[{**package["questions"][0],"provenance":"teacher_original"}]}):
+    call(teacher,package_import,"POST",{**package,**invalid},422)
+assert call(teacher,bankpath+"/inventory")["counts"]==before_package
+imported_package=call(teacher,package_import,"POST",package,201)
+assert imported_package["imported"]==1 and imported_package["status"]=="draft"
+imported_question=imported_package["questions"][0]
+imported_detail=call(teacher,bankpath+f"/versions/{imported_question['version_id']}/detail")
+assert imported_detail["review_status"]=="draft" and imported_detail["content"]["provenance"]=="imported_unverified"
+imported_revision=call(teacher,bankpath+f"/{imported_question['id']}/versions","POST",{**package["questions"][0],"expected_version":1},201)
+assert call(teacher,bankpath+f"/versions/{imported_revision['version_id']}/detail")["content"]["provenance"]=="imported_unverified"
+print("Portable question package round trip and provenance retention passed",flush=True)
+
 print("Difficulty provenance and historical isolation passed",flush=True)
 print("Optional curriculum metadata, invalid mappings and immutable snapshots passed",flush=True)
 
