@@ -482,6 +482,81 @@ def report_preview(body:ReportRequest,response:Response,user=Depends(report_read
         "limitations":["Resultados de simulación, no oficiales.","Supresión de celdas pequeñas y complementarias.","No se acredita comparabilidad externa ni causalidad.","Borrador sujeto a revisión humana; no implica envío ni concede acceso al destinatario."],
         "external_comparison_enabled":False}
 
+class ImprovementActionInput(BaseModel):
+    model_config={"extra":"forbid","str_strip_whitespace":True}
+    evidence_index:int|None=Field(default=None,ge=0)
+    need:str=Field(default="",max_length=500)
+    action:str=Field(default="",max_length=500)
+    responsible:str=Field(default="",max_length=500)
+    deadline:str=Field(default="",pattern=r"^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})?$")
+    indicator:str=Field(default="",max_length=500)
+    target:str=Field(default="",max_length=500)
+    review:str=Field(default="",max_length=500)
+
+class ReportDraftInput(BaseModel):
+    model_config={"extra":"forbid"}
+    request:ReportRequest
+    actions:list[ImprovementActionInput]=Field(default_factory=list,max_length=20)
+
+class ReportDraftRevision(ReportDraftInput):
+    expected_revision:int=Field(gt=0)
+
+def report_draft_content(body,response,user):
+    from fastapi.encoders import jsonable_encoder
+    report=report_preview(body.request,response,user)
+    available=[i for i in report["competencies"]["indicators"] if not i["suppressed"] and i["mean_percent"] is not None and i["eligible"] is not None]
+    actions=[]
+    for action in body.actions:
+        item=action.model_dump(mode="json")
+        if action.evidence_index is not None:
+            if action.evidence_index>=len(available):raise HTTPException(422,"Evidencia no disponible")
+            item["evidence"]=available[action.evidence_index]
+        else:item["evidence"]=None
+        actions.append(item)
+    return jsonable_encoder({"request":body.request,"report":report,"actions":actions})
+
+@router.get("/reports/drafts")
+def report_drafts(response:Response,user=Depends(report_reader)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return {"drafts":conn.execute("""SELECT id,revision,updated_at,content->'report'->'scope' AS scope,
+            content->'report'->>'recipient' AS recipient FROM report_drafts WHERE owner_id=%s ORDER BY updated_at DESC,id DESC LIMIT 100""",(user["id"],)).fetchall(),"limit":100}
+
+@router.get("/reports/drafts/{did}")
+def report_draft_detail(did:int,response:Response,user=Depends(report_reader)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        row=conn.execute("SELECT id,revision,content,updated_at FROM report_drafts WHERE id=%s AND owner_id=%s",(did,user["id"])).fetchone()
+        if not row:raise HTTPException(404,"Borrador no disponible")
+    return row
+
+@router.post("/reports/drafts",status_code=201)
+def create_report_draft(body:ReportDraftInput,response:Response,user=Depends(report_reader)):
+    content=report_draft_content(body,response,user)
+    with psycopg.connect() as conn:
+        rid=conn.execute("INSERT INTO report_drafts(owner_id,content) VALUES (%s,%s) RETURNING id",(user["id"],Jsonb(content))).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"report_draft_created:{rid}:teacher:{user['id']}",))
+    return {"id":rid,"revision":1,"content":content}
+
+@router.put("/reports/drafts/{did}")
+def revise_report_draft(did:int,body:ReportDraftRevision,response:Response,user=Depends(report_reader)):
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT revision FROM report_drafts WHERE id=%s AND owner_id=%s FOR UPDATE",(did,user["id"])).fetchone()
+        if not row:raise HTTPException(404,"Borrador no disponible")
+        if row[0]!=body.expected_revision:raise HTTPException(409,"Revisión desactualizada")
+        content=report_draft_content(body,response,user)
+        conn.execute("UPDATE report_drafts SET revision=revision+1,content=%s,updated_at=now() WHERE id=%s",(Jsonb(content),did))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"report_draft_revised:{did}:teacher:{user['id']}",))
+    return {"id":did,"revision":body.expected_revision+1,"content":content}
+
+@router.delete("/reports/drafts/{did}")
+def delete_report_draft(did:int,user=Depends(report_reader)):
+    with psycopg.connect() as conn:
+        row=conn.execute("DELETE FROM report_drafts WHERE id=%s AND owner_id=%s RETURNING id",(did,user["id"])).fetchone()
+        if not row:raise HTTPException(404,"Borrador no disponible")
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"report_draft_deleted:{did}:teacher:{user['id']}",))
+    return {"ok":True}
+
 @router.get("/analysis/convocations/{cid}")
 def analysis_convocation(cid:int,response:Response,user=Depends(analyst)):
     response.headers["Cache-Control"]="no-store"
