@@ -25,7 +25,16 @@ def authorize_play(conn,cid,pos,mid,policy,teacher_id=None,unit_id="",external=F
     if not row:raise HTTPException(404,"Audio no disponible")
     payload=bytes(row[0])
     duration=duration_seconds(row[1],payload)
-    now,deadline=conn.execute("SELECT clock_timestamp(),opened_at+duration_minutes*interval '1 minute' FROM convocations WHERE id=%s",(cid,)).fetchone()
+    if pos==0:
+        now,deadline=conn.execute("SELECT clock_timestamp(),opened_at+duration_minutes*interval '1 minute' FROM convocations WHERE id=%s",(cid,)).fetchone()
+    else:
+        timing=conn.execute("""SELECT clock_timestamp(),COALESCE(p.effective_deadline,
+            c.opened_at+c.duration_minutes*interval '1 minute') FROM participants p
+            JOIN convocations c ON c.id=p.convocation_id
+            WHERE p.convocation_id=%s AND p.position=%s AND p.submitted_at IS NULL
+            AND NOT p.locked AND c.status='open'""",(cid,pos)).fetchone()
+        if not timing:raise HTTPException(409,"Intento no disponible")
+        now,deadline=timing
     if now+timedelta(seconds=duration)>deadline:raise HTTPException(409,"Tiempo insuficiente para escuchar el audio")
     play_id=conn.execute("INSERT INTO listening_plays(convocation_id,position,media_id,started_at,next_allowed_at,teacher_id,unit_id,external) VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",(cid,pos,mid,now,now+timedelta(seconds=duration+policy["pause_seconds"]),teacher_id,unit_id,external)).fetchone()[0]
     if external:
