@@ -30,3 +30,11 @@ La marca permitted es una decisión del usuario autorizado, no una licencia conc
 ## Aceptación pendiente
 
 Verificar por recurso las condiciones originales, conservar evidencia de permiso cuando sea exigible, comprobar exclusión efectiva de archivos privados de Git, imágenes y artefactos públicos y probar que no se filtran pautas de corrección. La política no sustituye revisión jurídica. Véanse THIRD_PARTY_NOTICES.md y SOURCE_COMPLIANCE.md.
+
+## Evidencias de protección técnica — F3.01e.05g
+
+- Git: exclusiones preventivas en commit 3e7e590; revisión automatizada de rutas actuales e históricas en e210f9d. [Resource distribution review #1](https://github.com/jlopfri921/ppddand-simu/actions/runs/49024437629): 216 rutas actuales y 216 históricas, cero coincidencias prohibidas. [Review #3](https://github.com/jlopfri921/ppddand-simu/actions/runs/49024537151): éxito.
+- Docker: contexto backend restringido en 363d956; auditoría de rutas de aplicación en 356483b. [Container inventory #35](https://github.com/jlopfri921/ppddand-simu/actions/runs/49024537244): construcción de las cuatro imágenes y etapa Check runtime application paths for private resource files superadas. Auditoría integral aún en ejecución en el momento del registro.
+- Recursos oficiales: montaje opcional de solo lectura mediante compose.released.yml; no incorporarlos a los artefactos públicos. La revisión de derechos individuales permanece a cargo del responsable autorizado.
+
+La aceptación de los controles de detección por rutas es técnica y limitada: no analiza contenido semántico, archivos renombrados, todas las capas históricas de las imágenes ni referencias Git no accesibles al runner. No acredita permisos de uso de cada material, ni sustituye una revisión de los artefactos finales o de la exposición de pautas de corrección. La CI general #1287 todavía no tiene resultado confirmado. No autoriza publicación.
