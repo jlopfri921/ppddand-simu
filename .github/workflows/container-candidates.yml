@@ -15,16 +15,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - service: backend
-            base: python:3.12-slim-bookworm
-            dockerfile: backend/Dockerfile
-            context: backend
           - service: backend-alpine
             base: python:3.12-alpine
             dockerfile: backend/Dockerfile
             context: backend
-          - service: db
-            base: postgres:17-bookworm
+          - service: db-alpine
+            base: postgres:17-alpine
             dockerfile: deploy/Dockerfile.postgres
             context: deploy
     steps:
@@ -49,6 +45,9 @@ jobs:
           p.write_text(s)
           PY
           fi
+          if [ "$SERVICE" = db-alpine ]; then
+            sed -i 's|RUN apt-get update .*|RUN apk upgrade --no-cache|' "$RUNNER_TEMP/Dockerfile.candidate"
+          fi
           docker build --pull -f "$RUNNER_TEMP/Dockerfile.candidate" -t ppdd-candidate:local "$CONTEXT"
           docker image inspect ppdd-candidate:local > evidence/image.json
           docker run --rm --entrypoint sh ppdd-candidate:local -ec 'cat /etc/os-release; if command -v dpkg-query >/dev/null; then dpkg-query -W; else apk info -v; fi' > evidence/packages.txt
@@ -58,7 +57,7 @@ jobs:
           docker run --rm --entrypoint sh ppdd-candidate:local -ec 'pip check; ffmpeg -version; pdftoppm -v; python -c "import fastapi, PIL, psycopg, reportlab"'
           docker run --rm --entrypoint sh ppdd-candidate:local -ec 'ffmpeg -v error -f lavfi -i sine=frequency=440:duration=1 -y /tmp/sample.wav; ffmpeg -v error -i /tmp/sample.wav -y /tmp/sample.mp3; python -c "from reportlab.pdfgen import canvas; c=canvas.Canvas(\"/tmp/sample.pdf\"); c.drawString(10,10,\"test\"); c.save()"; pdftoppm -singlefile -png /tmp/sample.pdf /tmp/sample; test -s /tmp/sample.png; test -s /tmp/sample.mp3'
       - name: Database capability smoke test
-        if: matrix.service == 'db'
+        if: matrix.service == 'db-alpine'
         run: |
           docker run -d --name ppdd-candidate-db -e POSTGRES_PASSWORD=ci-only ppdd-candidate:local
           trap 'docker rm -f ppdd-candidate-db' EXIT
@@ -67,6 +66,11 @@ jobs:
             sleep 2
           done
           docker exec ppdd-candidate-db psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE TABLE candidate_check (id integer primary key); INSERT INTO candidate_check VALUES (1); SELECT * FROM candidate_check;"
+          docker exec ppdd-candidate-db pg_dump -U postgres -Fc postgres > evidence/sample.dump
+          docker exec ppdd-candidate-db createdb -U postgres restored
+          docker exec -i ppdd-candidate-db pg_restore -U postgres -d restored --exit-on-error < evidence/sample.dump
+          test "$(docker exec ppdd-candidate-db psql -U postgres -d restored -Atc 'SELECT id FROM candidate_check')" = 1
+          docker exec ppdd-candidate-db psql -U postgres -c "SHOW server_encoding; SHOW lc_collate; SHOW lc_ctype;"
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
         with:
           version: v0.69.3
