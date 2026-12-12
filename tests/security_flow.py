@@ -463,6 +463,44 @@ call(applicator,tpath+"/participants/1/resume","POST",{"interruption_id":recover
 call(pupils[0],"/api/student/login","POST",logins[0])
 assert call(pupils[0],"/api/student/exam")["answers"][qid2]["text"]==text_answer
 call(pupils[0],"/api/student/submit","POST",{})
+# Effective late admission, isolated from the correction fixture with an absent pupil.
+late_student=client()
+late_login={"convocation":f"SIM-{tid}","username":f"SIM{tid}-03","password":tpw[2]}
+late_endpoint=tpath+"/participants/3/late-admission"
+call(applicator,tpath+"/participants/3/attendance","PUT",{"absent":True})
+assert call(applicator,tpath+"/supervision")["participants"][2]["absent"]
+call(late_student,"/api/student/login","POST",late_login,409)
+call(applicator,tpath+"/participants/3/attendance","PUT",{"absent":False})
+call(applicator,tpath+"/admission/close","POST",{})
+call(late_student,"/api/student/login","POST",late_login,401)
+reason={"justification":"Acceso tardío efectivo comprobado en integración CI"}
+call(anonymous,late_endpoint,"POST",reason,401)
+permission=call(applicator,late_endpoint,"POST",reason,201)
+snapshot=call(applicator,tpath+"/supervision")
+assert snapshot["participants"][2]["started_at"] is None
+record=next(a for a in snapshot["late_admissions"] if a["id"]==permission["id"])
+assert record["consumed_at"] is None and record["revoked_at"] is None
+assert record["justification"]==reason["justification"]
+call(late_student,"/api/student/login","POST",late_login)
+snapshot=call(applicator,tpath+"/supervision")
+late_attempt=snapshot["participants"][2]
+assert late_attempt["started_at"] and not late_attempt["absent"]
+assert abs((iso_time(late_attempt["effective_deadline"])-iso_time(late_attempt["started_at"])).total_seconds()-late_attempt["assigned_seconds"])<1
+record=next(a for a in snapshot["late_admissions"] if a["id"]==permission["id"])
+assert record["consumed_at"] and not record["revoked_at"]
+assert iso_time(record["consumed_at"])==iso_time(late_attempt["started_at"])
+call(applicator,late_endpoint,"DELETE",expected=409)
+call(applicator,late_endpoint,"POST",reason,409)
+call(applicator,tpath+"/participants/3/attendance","PUT",{"absent":True},409)
+call(applicator,tpath+"/close","POST",{},409)
+call(late_student,"/api/student/answers/"+qid2,"PUT",{"text":"Respuesta del acceso tardío CI"})
+call(late_student,"/api/student/logout","POST",{})
+call(late_student,"/api/student/login","POST",late_login)
+snapshot=call(applicator,tpath+"/supervision")
+assert snapshot["participants"][2]["effective_deadline"]==late_attempt["effective_deadline"]
+assert snapshot["participants"][2]["started_at"]==late_attempt["started_at"]
+assert call(late_student,"/api/student/exam")["answers"][qid2]["text"]=="Respuesta del acceso tardío CI"
+call(late_student,"/api/student/submit","POST",{})
 call(applicator,tpath+"/close","POST",{})
 # Capacity and concurrent authenticated traffic in independent CI fixtures.
 from concurrent.futures import ThreadPoolExecutor
