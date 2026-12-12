@@ -19,6 +19,12 @@ async function api(path="",body?:unknown){
  const r=await fetch("/api/teacher/profile-management"+path,{method:body===undefined?"GET":"POST",headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
  const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Configuración no válida ("+r.status+")");return d;
 }
+function exportProfile(version:Version){
+ const blob=new Blob([JSON.stringify(version.content,null,2)+"\n"],{type:"application/json"});
+ const url=URL.createObjectURL(blob);
+ const link=document.createElement("a");link.href=url;link.download="perfil-"+version.content.key+"-r"+version.revision+".json";
+ document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 function numbers(value:string){if(!value.trim())return [];return value.split(",").map(x=>{if(!/^\d+$/.test(x.trim()))throw Error("Introduzca números enteros separados por comas");return Number(x.trim())})}
 export default function EvaluationProfiles({userId}:{userId:number}){
  const [entries,setEntries]=useState<Entry[]>([]),[editing,setEditing]=useState<Entry|null>(null),[draft,setDraft]=useState<Profile>(initial),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[history,setHistory]=useState<{id:number;versions:Version[]}|null>(null);
@@ -28,6 +34,14 @@ export default function EvaluationProfiles({userId}:{userId:number}){
  async function act(fn:()=>Promise<void>){setBusy(true);setMessage("");try{await fn()}catch(e){setMessage(e instanceof Error?e.message:"Error")}finally{setBusy(false)}}
  function fill(p:Profile,entry:Entry|null){setEditing(entry);setDraft(structuredClone(p));setDurations(p.structure.durations.join(","));setWarnings(p.structure.warning_minutes.join(","));setRefs(p.references.join("\n"))}
  function reset(){fill(initial(),null)}
+ async function importProfile(file:File){
+  if(file.size>65536)throw Error("El archivo supera 64 KiB");
+  const raw:unknown=JSON.parse(await file.text());
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Se requiere un objeto JSON de perfil");
+  if(!window.confirm("Importar como nuevo perfil en borrador, sin conservar aprobaciones externas. ¿Continuar?"))return;
+  await api("",raw);
+  reset();setHistory(null);await load();setMessage("Perfil importado como borrador");
+ }
  function patchStructure(p:Partial<Profile["structure"]>){setDraft(d=>({...d,structure:{...d.structure,...p}}))}
  function patchPresentation(p:Partial<Profile["presentation"]>){setDraft(d=>({...d,presentation:{...d.presentation,...p}}))}
  async function save(){
@@ -57,8 +71,8 @@ export default function EvaluationProfiles({userId}:{userId:number}){
  <label><input type="checkbox" checked={draft.presentation.show_timer} onChange={e=>patchPresentation({show_timer:e.target.checked})}/> Mostrar temporizador</label>
  <label><input type="checkbox" checked={draft.presentation.show_progress} onChange={e=>patchPresentation({show_progress:e.target.checked})}/> Mostrar progreso</label></fieldset>
  <button disabled={busy}>Guardar revisión en borrador</button> <button type="button" disabled={busy} onClick={reset}>Nuevo formulario</button></form>
- <h3>Biblioteca de perfiles ({entries.length})</h3><button disabled={busy} onClick={()=>void act(load)}>Actualizar perfiles</button>
- {entries.map(entry=><article key={entry.id}><h4>{entry.content.title}</h4><p>{entry.key} · Revisión {entry.revision} · {entry.status}</p><p>{entry.content.structure.durations.join(" / ")} minutos · {entry.content.reference_kind==="synthetic_training"?"Entrenamiento sintético":"Referencia histórica"}</p>{entry.owner_id===userId&&<button disabled={busy} onClick={()=>fill(entry.content,entry)}>Crear nueva revisión</button>} <button disabled={busy} onClick={()=>void act(async()=>setHistory({id:entry.id,versions:(await api("/"+entry.id+"/versions")).versions}))}>Consultar revisiones</button>
+ <h3>Intercambio de perfiles</h3><p>El JSON contiene únicamente la configuración declarativa, sin usuarios, decisiones ni credenciales. La importación crea un borrador local; si el identificador existe, debe modificarse en el archivo antes de importarlo.</p><label>Importar perfil JSON<input type="file" accept=".json,application/json" disabled={busy} onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file)void act(()=>importProfile(file))}}/></label><h3>Biblioteca de perfiles ({entries.length})</h3><button disabled={busy} onClick={()=>void act(load)}>Actualizar perfiles</button>
+ {entries.map(entry=><article key={entry.id}><h4>{entry.content.title}</h4><p>{entry.key} · Revisión {entry.revision} · {entry.status}</p><p>{entry.content.structure.durations.join(" / ")} minutos · {entry.content.reference_kind==="synthetic_training"?"Entrenamiento sintético":"Referencia histórica"}</p>{entry.owner_id===userId&&<button disabled={busy} onClick={()=>fill(entry.content,entry)}>Crear nueva revisión</button>} <button disabled={busy} onClick={()=>void act(async()=>setHistory({id:entry.id,versions:(await api("/"+entry.id+"/versions")).versions}))}>Consultar revisiones</button> <button disabled={busy} onClick={()=>exportProfile(entry)}>Exportar JSON</button>
  <VersionActions key={entry.version_id+":"+entry.status} version={entry} owner={entry.owner_id} userId={userId} busy={busy} onError={setMessage} onChange={async()=>{await load();if(history?.id===entry.id)setHistory({id:entry.id,versions:(await api("/"+entry.id+"/versions")).versions});setMessage("Estado actualizado")}}/>
- {history?.id===entry.id&&<ol>{history.versions.map(v=><li key={v.version_id}>Revisión {v.revision} · {v.status} · {v.content.title}{entry.owner_id===userId&&<button disabled={busy} onClick={()=>fill(v.content,entry)}>Recuperar como nueva revisión</button>}{v.version_id!==entry.version_id&&<VersionActions key={v.version_id+":"+v.status} version={v} owner={entry.owner_id} userId={userId} busy={busy} onError={setMessage} onChange={async()=>{await load();setHistory({id:entry.id,versions:(await api("/"+entry.id+"/versions")).versions});setMessage("Estado actualizado")}}/>}</li>)}</ol>}</article>)}</div>
+ {history?.id===entry.id&&<ol>{history.versions.map(v=><li key={v.version_id}>Revisión {v.revision} · {v.status} · {v.content.title} <button disabled={busy} onClick={()=>exportProfile(v)}>Exportar revisión JSON</button>{entry.owner_id===userId&&<button disabled={busy} onClick={()=>fill(v.content,entry)}>Recuperar como nueva revisión</button>}{v.version_id!==entry.version_id&&<VersionActions key={v.version_id+":"+v.status} version={v} owner={entry.owner_id} userId={userId} busy={busy} onError={setMessage} onChange={async()=>{await load();setHistory({id:entry.id,versions:(await api("/"+entry.id+"/versions")).versions});setMessage("Estado actualizado")}}/>}</li>)}</ol>}</article>)}</div>
 }
