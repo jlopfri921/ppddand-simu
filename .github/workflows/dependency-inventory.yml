@@ -114,6 +114,34 @@ jobs:
           for entry in missing:
               print("MISSING_NOTICE", entry)
           PY
+      - name: Validate notice evidence and prepare portable review index
+        run: |
+          python - <<'PY'
+          import hashlib, json, pathlib
+          root = pathlib.Path("inventory/license-evidence").resolve()
+          manifest = json.loads((root / "manifest.json").read_text())
+          declared = json.loads(pathlib.Path("inventory/declared-licenses.json").read_text())
+          def norm(s):
+              return s.lower().replace("_", "-")
+          production = {(norm(r["name"]), r["version"]) for r in declared if r["inventory"] == "npm-production"}
+          entries = []
+          for record in manifest:
+              key = (norm(record["name"]), record["version"])
+              scope = "python-inventory" if record["ecosystem"] == "python" else "npm-production" if key in production else "npm-build-or-optional"
+              for file in record["files"]:
+                  path = (root / file["artifact"]).resolve()
+                  assert path.is_relative_to(root) and path.is_file(), "Missing or invalid notice path"
+                  assert hashlib.sha256(path.read_bytes()).hexdigest() == file["sha256"], "Notice integrity mismatch"
+              entries.append({"name": record["name"], "version": record["version"], "ecosystem": record["ecosystem"], "scope": scope, "files": record["files"], "review_required": not bool(record["files"])})
+          covered = {(norm(r["name"]), r["version"]) for r in entries if r["scope"] == "npm-production" and r["files"]}
+          missing = sorted(production - covered)
+          result = {"status": "provisional_evidence_not_distribution_approval", "entries": entries, "missing_npm_production_evidence": missing}
+          (root / "review-index.json").write_text(json.dumps(result, ensure_ascii=False, indent=2)+"\n")
+          print("Verified notice files:", sum(len(r["files"]) for r in entries))
+          print("Production npm entries missing evidence:", len(missing))
+          assert not missing, "Production npm notice evidence missing"
+          PY
+          (cd inventory && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
