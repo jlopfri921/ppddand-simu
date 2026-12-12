@@ -182,6 +182,7 @@ class GroupedRubricInput(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     question_version_ids:list[int]=Field(min_length=2,max_length=20)
     rubric_version_id:int=Field(gt=0)
+    competency_only:bool=False
     @model_validator(mode="after")
     def check_members(self):
         if not self.title.strip() or any(v<=0 for v in self.question_version_ids) or len(set(self.question_version_ids))!=len(self.question_version_ids):
@@ -207,8 +208,13 @@ class UnitInput(BaseModel):
         if any(k not in self.question_version_ids or not v.is_finite() or v<Decimal("0.01") or v>100 or v!=v.quantize(Decimal("0.01")) for k,v in self.points_override.items()):
             raise ValueError("Puntuaciones personalizadas no válidas")
         grouped=[v for g in self.grouped_rubrics for v in g.question_version_ids]
-        if len(set(grouped))!=len(grouped) or any(v not in self.question_version_ids or v in self.points_override for v in grouped):
-            raise ValueError("Los grupos deben ser disjuntos, pertenecer a la unidad y no tener puntuaciones individuales personalizadas")
+        if any(v not in self.question_version_ids or v in self.points_override for v in grouped):
+            raise ValueError("Los grupos deben pertenecer a la unidad y no tener puntuaciones individuales personalizadas")
+        for i,g in enumerate(self.grouped_rubrics):
+            for other in self.grouped_rubrics[:i]:
+                a,b=set(g.question_version_ids),set(other.question_version_ids)
+                if a & b and not (a==b and g.competency_only and other.competency_only and g.rubric_version_id!=other.rubric_version_id):
+                    raise ValueError("Solo se admite solapamiento completo entre rúbricas competenciales distintas")
         if not self.title.strip() or any(v<=0 for v in self.question_version_ids) or len(set(self.question_version_ids))!=len(self.question_version_ids):
             raise ValueError("Unidad o versiones de preguntas no válidas")
         return self
@@ -280,6 +286,7 @@ def compose_units(conn,body):
         if u.grouped_rubrics:
             by_version={q["bank_question_version_id"]:q for q in questions if q["unit_id"]==uid}
             groups=[]
+            competency_keys=set()
             for gindex,g in enumerate(u.grouped_rubrics,1):
                 members=[by_version[v] for v in g.question_version_ids]
                 if any(q["type"] not in ("open_text","short_text") for q in members):
@@ -289,7 +296,12 @@ def compose_units(conn,body):
                 rubric=Rubric.model_validate(rv[0])
                 maximum=sum(c.levels[-1].points for c in rubric.criteria)
                 if maximum<=0:raise HTTPException(422,"Rúbrica agrupada sin puntuación positiva")
-                groups.append({"id":f"{uid}-g{gindex}","title":g.title,"question_ids":[q["id"] for q in members],"rubric_version_id":g.rubric_version_id,"rubric":rubric.model_dump(mode="json"),"points":str(maximum)})
+                if g.competency_only:
+                    if not rubric.competency:raise HTTPException(422,"Rúbrica competencial sin competencia identificada")
+                    key=(frozenset(g.question_version_ids),rubric.competency.casefold())
+                    if key in competency_keys:raise HTTPException(422,"Competencia duplicada para las mismas respuestas")
+                    competency_keys.add(key)
+                groups.append({"id":f"{uid}-g{gindex}","title":g.title,"question_ids":[q["id"] for q in members],"rubric_version_id":g.rubric_version_id,"rubric":rubric.model_dump(mode="json",exclude_none=True),"points":str(maximum),**({"competency_only":True} if g.competency_only else {})})
             unit["grouped_rubrics"]=groups
         if u.weight is not None:
             if sum(Decimal(str(q["points"])) for q in questions if q["unit_id"]==uid)<=0:raise HTTPException(422,"Unidad ponderada sin puntuación positiva")
@@ -422,6 +434,8 @@ def publication_blockers(conn,content):
         for group in unit.get("grouped_rubrics",[]):
             gid=group.get("id")
             members=group.get("question_ids",[])
+            if group.get("competency_only"):
+                blockers.append("Bloque "+str(gid or "?")+" pendiente de integración de resultados competenciales")
             try:
                 if not gid or gid in seen_groups or not 2<=len(members)<=20 or len(set(members))!=len(members):
                     raise ValueError("Identidad o miembros del grupo inválidos")
