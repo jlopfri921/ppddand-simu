@@ -43,3 +43,16 @@
 .student-template-classic .student-summary>div{border-radius:2px}
 .student-template-classic :is(button,input,textarea,select,summary):focus-visible{outline:3px solid #a66300;outline-offset:3px}
 @media(max-width:760px){.student-template-classic .student-question{border-left:0;border-top:1px solid var(--classic-line)}}
+
+/* Classic template controls, scoped to the selected convocation. */
+.student-template-classic .classic-statistics,.student-template-classic .classic-clock{background:white;color:var(--classic-ink);border:1px solid var(--classic-line);padding:.75rem 1rem;margin:1rem 0;border-radius:2px}
+.student-template-classic :is(.classic-statistics,.classic-clock)>summary{cursor:pointer;font-weight:600;color:var(--classic-action);padding:.25rem;min-height:32px}
+.student-template-classic .classic-statistics-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin:.5rem 0}
+.student-template-classic .classic-statistics-grid label{display:block;font-size:.9rem;overflow-wrap:anywhere}
+.student-template-classic .classic-statistics-grid progress{display:block;width:100%;height:.8rem;accent-color:#397b9e;margin:.5rem 0}
+.student-template-classic .classic-statistics button{margin:.25rem .5rem .25rem 0}
+.student-template-classic .student-exam-bar{grid-template-columns:minmax(0,1fr)}
+.student-template-classic .student-step-controls{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.student-template-classic .classic-clock{text-align:center}
+.student-template-classic .classic-clock section{max-width:28rem;margin:.5rem auto;border-color:var(--classic-line)!important;text-align:center!important;background:white;color:var(--classic-ink)}
+@media(max-width:600px){.student-template-classic .classic-statistics-grid{grid-template-columns:minmax(0,1fr);gap:.25rem}}
