@@ -84,7 +84,13 @@ jobs:
             done
             command -v postgres
             command -v gosu
-            gosu --version
+            if [ "$(readlink -f "$(command -v gosu)")" = "$(command -v su-exec || true)" ]; then
+              apk info -v su-exec
+              test "$(gosu postgres id -u)" = "$(id -u postgres)"
+              test "$(gosu postgres id -g)" = "$(id -g postgres)"
+            else
+              gosu --version
+            fi
           ' > container-evidence/db-dependency-trace.txt
           cat container-evidence/db-dependency-trace.txt
 
@@ -98,7 +104,7 @@ jobs:
           trivy --version > container-evidence/trivy-version.txt
           for service in db gateway backend frontend; do
             image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"][sys.argv[2]].get("image") or d["name"]+"-"+sys.argv[2])' "$RUNNER_TEMP/compose-inventory.json" "$service")
-            trivy image --image-src docker --scanners vuln --format json --exit-code 0 --timeout 5m --output "container-evidence/$service-trivy.json" "$image"
+            trivy image --image-src docker --scanners vuln --list-all-pkgs --format json --exit-code 0 --timeout 5m --output "container-evidence/$service-trivy.json" "$image"
           done
           python - <<'PY'
           import json, pathlib, collections
@@ -107,6 +113,10 @@ jobs:
               data = json.loads(pathlib.Path(f"container-evidence/{service}-trivy.json").read_text())
               if not data.get("Results"):
                   raise RuntimeError(f"No scan results for {service}")
+              os_packages = sum(len(result.get("Packages") or []) for result in data["Results"] if result.get("Class") == "os-pkgs")
+              if not os_packages:
+                  raise RuntimeError(f"No OS package coverage for {service}")
+              print(service, "OS package count:", os_packages)
               findings = [v for result in data["Results"] for v in (result.get("Vulnerabilities") or [])]
               counts = collections.Counter(v["Severity"] for v in findings)
               print(service, "severity counts:", dict(counts))
