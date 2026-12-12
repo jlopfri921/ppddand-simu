@@ -263,6 +263,8 @@ def revise(qid:int,body:Revise,user=Depends(manager)):
         previous=conn.execute("SELECT id,content FROM bank_question_versions WHERE question_id=%s AND version=%s",(qid,current)).fetchone()
         # Provenance of digitized released resources survives every revision.
         # It is server-owned metadata, not a field supplied by the editor.
+        if previous[1].get("provenance")=="imported_unverified":
+            data["provenance"]="imported_unverified"
         if previous[1].get("released_source"):
             data["provenance"]="released_resource_revised"
             data["released_source"]=previous[1]["released_source"]
@@ -366,6 +368,41 @@ def assign_reviewer(vid:int,body:AssignReviewer,user=Depends(manager)):
         conn.execute("INSERT INTO question_review_assignments(version_id,reviewer_id,assigned_by) VALUES (%s,%s,%s) ON CONFLICT(version_id) DO UPDATE SET reviewer_id=excluded.reviewer_id,assigned_by=excluded.assigned_by,assigned_at=clock_timestamp()",(vid,body.reviewer_id,user["id"]))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"question_reviewer_assigned:{vid}:reviewer:{body.reviewer_id}:teacher:{user['id']}",))
     return {"ok":True}
+
+class PortableQuestion(Question):
+    model_config={"extra":"forbid"}
+    @model_validator(mode="after")
+    def no_local_references(self):
+        if self.image_id or any(x is not None for x in self.option_image_ids) or self.stimulus_version_id or self.rubric_version_id:
+            raise ValueError("El paquete autocontenido no admite referencias locales")
+        return self
+
+class QuestionPackage(BaseModel):
+    model_config={"extra":"forbid"}
+    schema_version:Literal[1]
+    subject_code:str=Field(min_length=1,max_length=40)
+    questions:list[PortableQuestion]=Field(min_length=1,max_length=100)
+    rights_confirmed:Literal[True]
+    @model_validator(mode="after")
+    def bounded(self):
+        if len(self.model_dump_json().encode("utf-8"))>1024*1024:
+            raise ValueError("Paquete superior a 1 MiB")
+        return self
+
+@router.post("/packages/import",status_code=201)
+def import_package(body:QuestionPackage,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        subject=conn.execute("SELECT id FROM subjects WHERE code=%s AND active",(body.subject_code,)).fetchone()
+        if not subject:raise HTTPException(422,"Materia del paquete no disponible")
+        ids=[]
+        for question in body.questions:
+            data=snapshot(conn,question,subject[0])
+            data["provenance"]="imported_unverified"
+            qid=conn.execute("INSERT INTO bank_questions(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(subject[0],user["id"])).fetchone()[0]
+            vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content,review_status) VALUES (%s,1,%s,'draft') RETURNING id",(qid,Jsonb(data))).fetchone()[0]
+            audit(conn,qid,user)
+            ids.append({"id":qid,"version_id":vid})
+    return {"imported":len(ids),"questions":ids,"status":"draft"}
 
 @router.get("/inventory")
 def inventory(response:Response,user=Depends(manager)):
