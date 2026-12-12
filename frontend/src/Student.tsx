@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {VisualView,type VisualStimulus} from "./UnitResources";
+import {VisualView,type VisualStimulus} from "./VisualView";
 import FillTable,{type PublicCell} from "./FillTable";
 import Hotspot,{type Zone} from "./Hotspot";
 import SequenceInteraction from "./SequenceInteraction";
