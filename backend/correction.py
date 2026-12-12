@@ -272,6 +272,17 @@ def aggregate_snapshot(snapshot):
         "corrected":snapshot["corrected"],"weighted":snapshot["weighted"],
         "result_scale":snapshot["result_scale"],"reference_kind":"simulator"}
 
+@router.get("/analysis/convocations")
+def analysis_catalog(response:Response,user=Depends(analyst)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        rows=conn.execute("""SELECT c.id,c.scheduled_at,s.name AS subject_name,g.name AS group_name
+            FROM convocations c JOIN subjects s ON s.id=c.subject_id
+            JOIN training_groups g ON g.id=c.group_id
+            WHERE c.status='closed' AND c.exam_version_id IS NOT NULL
+            ORDER BY c.scheduled_at DESC,c.id DESC LIMIT 200""").fetchall()
+    return {"convocations":rows,"limit":200,"reference_kind":"simulator"}
+
 @router.get("/analysis/convocations/{cid}")
 def analysis_convocation(cid:int,response:Response,user=Depends(analyst)):
     response.headers["Cache-Control"]="no-store"
