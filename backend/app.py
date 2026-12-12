@@ -35,7 +35,7 @@ def spaces():
         {"id":"corrector","name":"Corrector","description":"Pautas y rúbricas"},
         {"id":"admin","name":"Administración","description":"Centro y seguridad"},
         {"id":"analysis","name":"Análisis","description":"Indicadores y comparaciones"},
-        {"id":"results","name":"Resultados y mejora","description":"ETCP y Dirección"},
+        {"id":"results","name":"Informes","description":"Informes de evaluación y mejora por destinatario"},
         {"id":"help","name":"Formación y ayuda","description":"Guías y prácticas docentes"}
     ]}
 
