@@ -749,20 +749,24 @@ def manual_detail(cid:int,pos:int,qid:str,response:Response,user=Depends(reader)
         unit=next((u for u in content.get("units",[]) if u["id"]==q.get("unit_id")),None)
     return {"unit_title":unit["title"] if unit else None,"stimulus_text":q.get("stimulus_text") or (unit["stimulus"]["text"] if unit else content["stimulus"]["text"]),"max_score":q["points"],"prompt":q["prompt"],"answer":text,"rubric":q["rubric"],"levels":item[1],"revision":item[2]}
 
+def save_manual_levels(conn,cid,pos,qid,user,q,levels):
+    rubric=Rubric.model_validate(q["rubric"])
+    if len(levels)!=len(rubric.criteria) or any(not 0<=n<len(c.levels) for n,c in zip(levels,rubric.criteria)):raise HTTPException(422,"Niveles no válidos")
+    score=sum(c.levels[n].points for n,c in zip(levels,rubric.criteria))
+    rubric_maximum=sum(c.levels[-1].points for c in rubric.criteria)
+    maximum=Decimal(str(q["points"]))
+    status="correct" if score==rubric_maximum else "incorrect" if score==0 else "partial"
+    score=(score*maximum/rubric_maximum).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP) if rubric_maximum>0 else Decimal(0)
+    conn.execute("UPDATE correction_items SET status=%s,score=%s,manual_levels=%s,corrected_by=%s,corrected_at=now(),revision=revision+1 WHERE convocation_id=%s AND position=%s AND question_id=%s",(status,score,Jsonb(levels),user["id"],cid,pos,qid))
+    conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"manual_correction:{cid}:{pos}:{qid}:teacher:{user['id']}",))
+    return score,maximum
+
 @router.put("/convocations/{cid}/correction/{pos}/{qid}")
 def manual_save(cid:int,pos:int,qid:str,body:ManualInput,user=Depends(reader)):
     with psycopg.connect() as conn:
         q,item,_=manual_question(conn,cid,pos,qid,user)
         if item[2]!=body.expected_revision:raise HTTPException(409,"Otra corrección ha modificado la respuesta")
-        rubric=Rubric.model_validate(q["rubric"])
-        if len(body.levels)!=len(rubric.criteria) or any(not 0<=n<len(c.levels) for n,c in zip(body.levels,rubric.criteria)):raise HTTPException(422,"Niveles no válidos")
-        score=sum(c.levels[n].points for n,c in zip(body.levels,rubric.criteria))
-        rubric_maximum=sum(c.levels[-1].points for c in rubric.criteria)
-        maximum=Decimal(str(q["points"]))
-        status="correct" if score==rubric_maximum else "incorrect" if score==0 else "partial"
-        score=(score*maximum/rubric_maximum).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP) if rubric_maximum>0 else Decimal(0)
-        conn.execute("UPDATE correction_items SET status=%s,score=%s,manual_levels=%s,corrected_by=%s,corrected_at=now(),revision=revision+1 WHERE convocation_id=%s AND position=%s AND question_id=%s",(status,score,Jsonb(body.levels),user["id"],cid,pos,qid))
-        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"manual_correction:{cid}:{pos}:{qid}:teacher:{user['id']}",))
+        score,maximum=save_manual_levels(conn,cid,pos,qid,user,q,body.levels)
     return {"score":float(score),"max_score":float(maximum),"revision":item[2]+1}
 
 
@@ -816,6 +820,46 @@ def list_ai_proposals(cid:int,pos:int,qid:str,response:Response,user=Depends(cor
                 FROM ai_correction_proposals WHERE convocation_id=%s AND position=%s AND question_id=%s
                 ORDER BY id DESC LIMIT 100""",(cid,pos,qid)).fetchall()
     return {"proposals":rows}
+
+class AiReviewInput(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    decision:Literal["accepted","modified","rejected"]
+    expected_revision:int=Field(ge=0)
+    levels:list[StrictInt]|None=Field(default=None,min_length=1,max_length=20)
+
+@router.put("/convocations/{cid}/correction/{pos}/{qid}/ai-proposals/{pid}/review")
+def review_ai_proposal(cid:int,pos:int,qid:str,pid:int,body:AiReviewInput,response:Response,user=Depends(corrector)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        q,item,_=ai_assigned_question(conn,cid,pos,qid,user)
+        proposal=conn.execute("""SELECT state,source_revision,levels FROM ai_correction_proposals
+            WHERE id=%s AND convocation_id=%s AND position=%s AND question_id=%s FOR UPDATE""",(pid,cid,pos,qid)).fetchone()
+        if not proposal:raise HTTPException(404,"Propuesta no disponible")
+        if proposal[0]!="pending":raise HTTPException(409,"Propuesta ya revisada")
+        if item[2]!=body.expected_revision:raise HTTPException(409,"Otra corrección ha modificado la respuesta")
+        if body.decision=="rejected":
+            if body.levels is not None:raise HTTPException(422,"El rechazo no admite niveles")
+            score=None
+            revision=item[2]
+            reviewed_levels=None
+            result_revision=None
+        else:
+            if proposal[1]!=item[2]:raise HTTPException(409,"Propuesta desactualizada")
+            if body.decision=="accepted":
+                if body.levels is not None:raise HTTPException(422,"La aceptación usa los niveles originales")
+                levels=proposal[2]
+            else:
+                if body.levels is None or body.levels==proposal[2]:raise HTTPException(422,"Indique niveles modificados")
+                levels=body.levels
+            score,_=save_manual_levels(conn,cid,pos,qid,user,q,levels)
+            revision=item[2]+1
+            reviewed_levels=Jsonb(levels)
+            result_revision=revision
+        conn.execute("""UPDATE ai_correction_proposals SET state=%s,reviewed_by=%s,reviewed_at=now(),
+            reviewed_levels=%s,result_revision=%s WHERE id=%s""",
+            (body.decision,user["id"],reviewed_levels,result_revision,pid))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"ai_proposal_{body.decision}:{pid}:teacher:{user['id']}",))
+    return {"id":pid,"state":body.decision,"score":float(score) if score is not None else None,"revision":revision}
 
 def grouped_question(conn,cid,pos,gid,user):
     row=access(conn,cid,user)
