@@ -105,6 +105,15 @@ def score_item(q,choice,text=None,choices=None):
     if q["type"]=="multiple_choice":
         if not choices:return "omitted",Decimal(0),maximum
         selected,correct=set(choices),set(q["correct_indices"])
+        if q.get("selection_score_rules") is not None:
+            # Explicit, locally reviewed scores override proportional scoring.
+            # Unlisted nonempty combinations receive zero.
+            rules=q["selection_score_rules"]
+            matched=next((r for r in rules if set(r["indices"])==selected),None)
+            score=Decimal(str(matched["points"])) if matched else Decimal(0)
+            if not score.is_finite() or not 0<=score<=maximum:
+                raise ValueError("Invalid explicit selection score")
+            return ("correct" if score==maximum else "partial" if score>0 else "incorrect"),score,maximum
         if selected==correct:return "correct",maximum,maximum
         if q.get("scoring")!="partial":return "incorrect",Decimal(0),maximum
         hits=max(0,len(selected&correct)-len(selected-correct))
