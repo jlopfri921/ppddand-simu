@@ -122,8 +122,7 @@ jobs:
               print(service, "severity counts:", dict(counts))
               for result in data["Results"]:
                   for v in (result.get("Vulnerabilities") or []):
-                      if v["Severity"] in ("HIGH", "CRITICAL"):
-                          print("FINDING_TARGET", service, result.get("Target"), result.get("Type"), v["VulnerabilityID"], v["PkgName"])
+                      print("FINDING_DETAIL", json.dumps({"service":service,"target":result.get("Target"),"type":result.get("Type"),"id":v["VulnerabilityID"],"package":v["PkgName"],"installed":v.get("InstalledVersion"),"fixed":v.get("FixedVersion"),"severity":v["Severity"],"status":v.get("Status"),"url":v.get("PrimaryURL")}, ensure_ascii=True))
               for v in findings:
                   if v["Severity"] in ("HIGH", "CRITICAL"):
                       print(service, v["VulnerabilityID"], v["PkgName"], v["InstalledVersion"], "fixed:", v.get("FixedVersion",""), v["Severity"])
