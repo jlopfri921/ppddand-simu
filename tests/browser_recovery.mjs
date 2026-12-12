@@ -18,16 +18,18 @@ try{
  const marker="synthetic-private-render-value";
  await failing.route("**/api/public/identity",route=>route.fulfill({json:{center_name:{private:marker},official_assessment:false,version:"test"}}));
  await failing.goto(base);
- await failing.getByRole("heading",{name:"No se puede mostrar esta pantalla"}).waitFor();
- assert.equal(await failing.getByRole("alert").count(),1);
+ await failing.getByRole("heading",{name:"Simulador Pruebas de Diagnóstico Andalucía"}).waitFor();
+ await failing.getByRole("status").filter({hasText:"PostgreSQL conectado"}).waitFor();
  assert.ok(!(await failing.locator("body").innerText()).includes(marker));
- assert.ok((await failing.getByRole("alert").innerText()).includes("docente aplicador"));
- const dialogPromise=failing.waitForEvent("dialog");
- const click=failing.getByRole("button",{name:"Recargar aplicación"}).click();
- const dialog=await dialogPromise;
- assert.equal(dialog.type(),"confirm");
- await dialog.dismiss();
- await click;
- await failing.getByRole("heading",{name:"No se puede mostrar esta pantalla"}).waitFor();
- console.log("Browser recovery: blocked storage, fallback, privacy and cancelled reload verified");
+ assert.equal(await failing.getByRole("alert").count(),0);
+ await failing.close();
+
+ const broken=await browser.newPage();
+ await broken.route("**/api/spaces",route=>route.fulfill({json:{spaces:[{id:"manager",name:{private:marker},description:"test"}]}}));
+ await broken.goto(base);
+ await broken.getByRole("status").filter({hasText:"Servicio no disponible"}).waitFor();
+ assert.ok(!(await broken.locator("body").innerText()).includes(marker));
+ assert.equal(await broken.getByRole("alert").count(),0);
+ await broken.close();
+ console.log("Browser recovery: blocked storage and malformed public responses verified");
 }finally{await browser.close()}
