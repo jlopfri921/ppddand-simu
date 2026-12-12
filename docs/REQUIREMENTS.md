@@ -10,3 +10,18 @@
 - Análisis: centro, grupos, zona, ISEC similar y Andalucía; separar resultados de práctica, escenarios sintéticos y referentes oficiales. No equiparar escalas sin calibración. ETCP: informes y planes de mejora.
 - Formación: ayuda contextual, guías aplicador/corrector, prácticas e incidencias.
 - Accesibilidad, tema claro/oscuro, versión visible, pruebas de carga objetivo 250 usuarios, HTTPS, copias, conservación limitada. Contrastar manuales y pantallas oficiales antes de afirmar fidelidad.
+
+## Auditoría previa a 1.0.0 — inventario inicial (12/12/2026)
+Revisión e5f80eb. No constituye aceptación ni autoriza despliegue. Los requisitos originales anteriores siguen vigentes; las fases siguientes son una propuesta de orden de cierre, no una reducción unilateral del alcance.
+
+| Bloque | Evidencia localizada | Comprobación pendiente |
+|---|---|---|
+| Institución, roles, recuperación | backend/institution.py, security.py, teachers.py, bootstrap.py, recovery.py; tests/security_flow.py | Contrastar requisitos originales, revocación, recuperación y configuración de instalación autorizada |
+| Convocatorias y alumnado | convocations.py, student.py, timing.py, expiry.py; tests/test_timing.py, browser_grouped.mjs | Piloto completo, carga de 250 usuarios, interrupción real, accesibilidad y contraste oficial |
+| Banco, constructor y corrección | bank.py, exams.py, rubrics.py, correction.py; frontend/src/CompositeBuilder.tsx | Cierre F2.14 y revisión pedagógica de reglas y publicación |
+| Materiales y contenidos | released.py, media.py, ai_provider.py; PED_EVIDENCE_REGISTER.md; tests/test_released_* | Inventario cuantitativo de contenido validado y derechos; objetivos 1000 preguntas y 150 audios no acreditados |
+| Análisis, referentes y ETCP | Requisito original anterior; no se identifica módulo dedicado en inventario de archivos backend/frontend | Auditar rutas y funciones existentes antes de decidir alcance; no equiparar escalas sin calibración |
+| Formación y familiarización | frontend/src/ApplicatorRehearsal.tsx, CorrectorRehearsal.tsx, ExamRehearsal.tsx | Contrastar guías, recorridos y aceptación humana |
+| Instalación y operación | compose.yml, compose.https.yml, compose.ai.yml, compose.released.yml, deploy/, tools/ | Auditar scripts, ensayo instalación limpia, actualización, copia/restauración y conservación limitada |
+
+README todavía identifica 0.1.0-dev y prohíbe datos reales y exposición a Internet. Mantener advertencia hasta autorización explícita y evidencias de aceptación. DEVELOPMENT_STATUS.md es un registro histórico acumulativo: los pendientes de entradas antiguas deben contrastarse con el código actual, no copiarse como estado vigente. No se asigna porcentaje global de finalización. CI 755/756 de e5f80eb en ejecución en el momento del inventario; última revisión completamente verde conocida 0483943 (741/742). No generar release ni promover a main mediante esta auditoría.
