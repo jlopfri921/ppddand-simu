@@ -4,6 +4,7 @@ on:
   push:
     branches: [feature/initial-architecture]
     paths:
+      - .github/candidate-validation.json
       - .github/workflows/candidate-install.yml
       - tests/candidate_admin.py
       - compose.https.yml
