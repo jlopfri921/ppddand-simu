@@ -52,7 +52,7 @@ Acceso local en https://localhost:8443 tras verificar el certificado y completar
 
 ## Validación y límites
 
-La candidata interna ha superado instalación limpia con esquema 0054, actualización desde 0050, regresión funcional, restauración de PostgreSQL y simulación de 60 alumnos en dos grupos (hasta 30 trabajadores concurrentes de realización). Estas evidencias corresponden a revisiones concretas; no garantizan capacidad de producción ni equivalencia oficial. Consultar [registro de aceptación](docs/F3_02_CANDIDATE_ACCEPTANCE.md). Pendientes: Ollama real, comprobaciones manuales de accesibilidad y documentos, recuperación administrativa completa y aceptación de un SHA definitivo. No se acredita conformidad normativa ni autorización para datos reales.
+La candidata interna ha superado instalación limpia con esquema 0054, actualización desde 0050, regresión funcional, restauración de PostgreSQL y simulación de 60 alumnos en dos grupos (hasta 30 trabajadores concurrentes de realización). Estas evidencias corresponden a revisiones concretas; no garantizan capacidad de producción ni equivalencia oficial. Consultar [registro de aceptación](docs/F3_02_CANDIDATE_ACCEPTANCE.md). La recuperación administrativa mediante código de un solo uso se verificó en la candidata #36. Pendientes: Ollama real, comprobaciones manuales de accesibilidad y documentos, aceptación de un SHA definitivo. No se acredita conformidad normativa ni autorización para datos reales.
 
 ## Licencias y distribución
 
