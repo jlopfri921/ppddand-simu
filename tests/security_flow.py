@@ -1346,7 +1346,7 @@ gvids=[]
 for n in (1,2):
     item=call(teacher,bankpath,"POST",{"subject_id":subject,"title":f"Respuesta conjunta CI {n}","prompt":f"Escriba respuesta {n}","type":"open_text","rubric_version_id":rb["version_id"]},201)
     gvids.append(item["version_id"])
-explicit=call(teacher,bankpath,"POST",{"subject_id":subject,"title":"Reglas específicas CI","prompt":"Seleccione","type":"multiple_choice","options":["A","B","C"],"correct_indices":[0,2],"points":"4","selection_score_rules":[{"indices":[0,2],"points":"4"},{"indices":[0],"points":"1.25"}]},201)["version_id"]
+explicit=call(teacher,bankpath,"POST",{"subject_id":subject,"title":"Reglas específicas CI","prompt":"Seleccione","type":"multiple_choice","options":["A","B","C"],"correct_indices":[0,2],"points":"4","selection_score_rules":[{"indices":[0,2],"points":"4"},{"indices":[0],"points":"1.25"}],"response_coding":{"correct":"2","incorrect":"0","omitted":"9"}},201)["version_id"]
 gmodel=call(teacher,composite_path,"POST",{**complete,"code":"CI-GROUPED","title":"Corrección conjunta CI","result_scale":100,"units":[{"title":"Bloque escrito","question_version_ids":gvids,"weight":"60","grouped_rubrics":[{"title":"Rúbrica conjunta","question_version_ids":gvids,"rubric_version_id":rb["version_id"]}]},{"title":"Selección","question_version_ids":[explicit],"weight":"40"}]},201)
 gversion=gmodel["version_id"]
 gcontent=call(teacher,vp+str(gversion))["content"]
@@ -1415,6 +1415,9 @@ assert saved["score"]==3.5 and saved["revision"]==1
 call(corrector,detail_path,"PUT",{"levels":[2,1],"expected_revision":0},409)
 after=call(corrector,gp+"/correction")["participants"][0]
 assert after["score"]==4.75 and after["max_score"]==9
+assert after["items"][0]["status"]=="partial" and after["items"][0]["score"]==1.25
+assert after["items"][0]["response_code"] is None and after["items"][0]["response_code_missing"] is True
+assert before[1]["items"][0]["response_code"]=="9" and before[1]["items"][0]["response_code_missing"] is False
 assert [x["response_code"] for x in after["grouped_items"][0]["criterion_codes"]]==["C1","C1"]
 assert after["weighted_score"]==54.5 and after["normalized_score"]==54.5
 assert call(corrector,detail_path)["levels"]==[1,1]
