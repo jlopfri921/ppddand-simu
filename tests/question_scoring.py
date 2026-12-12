@@ -213,3 +213,32 @@ for endpoint,extension,mime in ((export_report_docx,"docx","application/vnd.open
         except HTTPException as error:assert error.status_code==404
         else:raise AssertionError("Unavailable draft exported")
 print("Report document structure, suppression and endpoint revision checks passed",flush=True)
+
+# Regression checks for editable Word presentation and the shared document content.
+from correction import render_report_content
+with ZipFile(BytesIO(report_docx(draft))) as archive:
+    root=ET.fromstring(archive.read("word/styles.xml"))
+    footer=ET.fromstring(archive.read("word/footer1.xml"))
+    document=ET.fromstring(archive.read("word/document.xml"))
+    w="{"+ns["w"]+"}"
+    styles={s.attrib[w+"styleId"]:s for s in root.findall("w:style",ns)}
+    assert styles["Normal"].attrib[w+"default"]=="1"
+    for name in ("Title","Heading2","Heading3"):
+        assert styles[name].find("w:basedOn",ns).attrib[w+"val"]=="Normal"
+        assert styles[name].find("w:pPr/w:keepNext",ns) is not None
+    assert styles["BodyText"].find("w:rPr/w:lang",ns).attrib[w+"val"]=="es-ES"
+    assert footer.find(".//w:fldSimple",ns).attrib[w+"instr"]=="PAGE"
+    page_size=document.find(".//w:pgSz",ns)
+    assert (page_size.attrib[w+"w"],page_size.attrib[w+"h"])==("11906","16838")
+    assert document.find(".//w:footerReference",ns) is not None
+    assert not any(name.startswith("word/media/") for name in archive.namelist())
+def capture_report(item):
+    lines=[]
+    render_report_content(item,lambda value,style="BodyText":lines.append(str(value)),lambda value:lines.append(str(value)),lambda label,value:lines.append(f"{label}: {value if value is not None else 'No calculable'}"))
+    return lines
+expected_lines=capture_report(draft)
+actual_word=word_text(report_docx(draft))
+assert all(line in actual_word for line in expected_lines)
+assert "987654" not in "\n".join(capture_report(hidden))
+assert "private-token-sentinel" not in "\n".join(expected_lines)
+print("Word presentation and shared report content regression checks passed",flush=True)
