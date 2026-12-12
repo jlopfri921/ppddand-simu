@@ -1731,6 +1731,26 @@ assert not call(teacher,media_path+f"/{audio_result['media_ids'][0]}/review")["e
 call(teacher,audio_export,"POST",{"media_ids":audio_result["media_ids"],"rights_confirmed":True},422)
 print("Linked, graphic and standalone audio package round trips passed",flush=True)
 
+# Reconstruct a listening unit without publishing or inheriting review decisions.
+listening_draft_path="/api/teacher/exam-drafts/listening-package"
+listening_import={"subject_id":subject,"code":"CI-PORTABLE-LISTEN","manifest":{"schema_version":1,"title":"Escucha portable CI","question_positions":[1,0],"audio_positions":[0],"mode":"collective","repetitions":2,"reading_seconds":45,"pause_seconds":15},"question_version_ids":[q["version_id"] for q in linked_result["questions"]],"media_ids":audio_result["media_ids"]}
+call(anonymous,listening_draft_path,"POST",listening_import,401)
+call(applicator,listening_draft_path,"POST",listening_import,403)
+for invalid_positions in ([0,0],[99],[-1]):
+    call(teacher,listening_draft_path,"POST",{**listening_import,"manifest":{**listening_import["manifest"],"question_positions":invalid_positions}},422)
+call(teacher,listening_draft_path,"POST",{**listening_import,"media_ids":[image_asset["id"]]},422)
+listening_result=call(teacher,listening_draft_path,"POST",listening_import,201)
+assert listening_result["status"]=="draft"
+listening_saved=call(teacher,"/api/teacher/exam-drafts/"+str(listening_result["id"]))
+assert listening_saved["revision"]==1
+assert listening_saved["payload"]["evaluation"]["mode"]=="training"
+listening_unit=listening_saved["payload"]["units"][0]
+assert listening_unit["question_version_ids"]==[listening_import["question_version_ids"][i] for i in (1,0)]
+assert listening_unit["listening"]=={"mode":"collective","repetitions":2,"reading_seconds":45,"pause_seconds":15,"media_ids":audio_result["media_ids"]}
+assert not any(m["code"]==listening_import["code"] for m in call(teacher,"/api/teacher/exam-models")["models"])
+print("Portable listening unit draft reconstruction passed",flush=True)
+
+
 
 print("Difficulty provenance and historical isolation passed",flush=True)
 print("Optional curriculum metadata, invalid mappings and immutable snapshots passed",flush=True)
