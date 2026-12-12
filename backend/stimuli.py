@@ -46,6 +46,8 @@ def revise(sid:int,body:Revise,user=Depends(manager)):
         if current!=body.expected_version:raise HTTPException(409,"Existe una versión más reciente")
         data=content(body).obj
         previous=conn.execute("SELECT id,content FROM bank_stimulus_versions WHERE stimulus_id=%s AND version=%s",(sid,current)).fetchone()
+        if previous[1].get("provenance")=="imported_unverified":
+            data.update(provenance="imported_unverified",revision_of=previous[0])
         if previous[1].get("ai_generation"):
             data.update(provenance="ai_assisted_revised",ai_generation=previous[1]["ai_generation"],revision_of=previous[0])
         vid=conn.execute("INSERT INTO bank_stimulus_versions(stimulus_id,version,content) VALUES (%s,%s,%s) RETURNING id",(sid,current+1,Jsonb(data))).fetchone()[0]
