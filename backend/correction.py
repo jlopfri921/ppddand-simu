@@ -641,6 +641,92 @@ def export_report_pdf(did:int,response:Response,expected_revision:int,user=Depen
         "Cache-Control":"no-store","X-Content-Type-Options":"nosniff",
         "Content-Disposition":f'attachment; filename="informe-{did}-r{draft["revision"]}-borrador.pdf"'})
 
+def report_docx(draft):
+    """Build a minimal editable OOXML document without external dependencies."""
+    from io import BytesIO
+    from zipfile import ZipFile, ZIP_DEFLATED
+    from xml.sax.saxutils import escape
+    import re
+    paragraphs=[]
+    def line(value,style="BodyText"):
+        value=re.sub(r"[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]", "", str(value))
+        runs="<w:br/>".join('<w:t xml:space="preserve">'+escape(part)+'</w:t>' for part in value.split("\n"))
+        paragraphs.append(f'<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr><w:r>{runs}</w:r></w:p>')
+    def heading(value):line(value,"Heading2")
+    def field(label,value):line(f"{label}: {value if value is not None else 'No calculable'}")
+    content=draft["content"]
+    report=content["report"]
+    scope=report["scope"]
+    stats=report["statistics"]
+    recipients={"direction":"Equipo directivo","etcp":"ETCP","faculty":"Claustro","department":"Departamento didáctico","other":"Otro destinatario autorizado"}
+    dimensions={"specific_competencies":"Competencias específicas","assessment_criteria":"Criterios de evaluación","basic_knowledge":"Saberes básicos","cognitive_processes":"Procesos cognitivos","skill":"Destrezas","independent_rubric":"Rúbrica independiente"}
+    line("Informe de resultados del simulador","Title")
+    line("BORRADOR — REVISIÓN HUMANA PENDIENTE","Heading2")
+    field("Documento",f'{draft["id"]} / revisión {draft["revision"]}')
+    field("Destinatario",recipients.get(report["recipient"],report["recipient"])+(" — "+report["recipient_detail"] if report["recipient_detail"] else ""))
+    field("Finalidad",report["purpose"])
+    field("Ámbito",f'{scope["subject"]} · {scope["group"]}')
+    field("Fecha de convocatoria",scope["scheduled_at"])
+    field("Convocatoria y versión",f'{scope["convocation_id"]} / {scope["exam_version_id"]}')
+    field("Generado",report["generated_at"])
+    heading("1. Resultados agregados")
+    if stats["suppressed"]:line("Datos suprimidos por privacidad.")
+    else:
+        for key,label in (("registered","Inscritos"),("submitted","Entregadas"),("evaluation_complete","Evaluaciones completas"),("global_score_eligible","Resultados válidos"),("mean_percent","Rendimiento medio (%)")):
+            field(label,stats[key])
+    heading("2. Indicadores curriculares y competenciales")
+    if not report["competencies"]["indicators"]:line("No hay indicadores curriculares disponibles.")
+    for i in report["competencies"]["indicators"]:
+        line(f'{dimensions.get(i["dimension"],i["dimension"])}: {i["label"]}',"Heading3")
+        field("Perfil y base",f'{i["profile"] or "Sin perfil"} / {i["mapping_basis"]}')
+        field("Ítems o rúbricas",i["item_count"])
+        if i["suppressed"]:line("Datos suprimidos por privacidad.")
+        else:
+            field("Resultados válidos",i["eligible"])
+            field("Media (%)",i["mean_percent"])
+    heading("3. Propuestas y plan de mejora")
+    if not content["actions"]:line("No se han incorporado actuaciones.")
+    for n,a in enumerate(content["actions"],1):
+        line(f"Actuación {n} — pendiente de aprobación","Heading3")
+        e=a.get("evidence")
+        if e and not e["suppressed"]:field("Evidencia",f'{e["label"]} · {e["mean_percent"]} % (n={e["eligible"]})')
+        else:line("Observación docente sin indicador asociado.")
+        for key,label in (("need","Necesidad"),("action","Actuación"),("responsible","Responsable"),("deadline","Fecha prevista"),("indicator","Indicador"),("target","Meta"),("review","Revisión")):
+            field(label,a.get(key) or "Pendiente")
+    heading("4. Metodología")
+    line(report["methodology"])
+    heading("5. Limitaciones")
+    for item in report["limitations"]:line(item)
+    ns="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    pkg="http://schemas.openxmlformats.org/package/2006/relationships"
+    ct="http://schemas.openxmlformats.org/package/2006/content-types"
+    declaration='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    styles=[]
+    for name,size,bold in (("Normal",22,False),("BodyText",22,False),("Title",36,True),("Heading2",28,True),("Heading3",24,True)):
+        ppr='<w:pPr><w:spacing w:after="120"/>'+('<w:keepNext/><w:outlineLvl w:val="'+("1" if name=="Heading2" else "2")+'"/>' if name in ("Heading2","Heading3") else "")+'</w:pPr>'
+        styles.append(f'<w:style w:type="paragraph" w:styleId="{name}"><w:name w:val="{name}"/>{ppr}<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="{size}"/>'+("<w:b/>" if bold else "")+'</w:rPr></w:style>')
+    parts={
+        "[Content_Types].xml":f'<Types xmlns="{ct}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>',
+        "_rels/.rels":f'<Relationships xmlns="{pkg}"><Relationship Id="rId1" Type="{rel}/officeDocument" Target="word/document.xml"/></Relationships>',
+        "word/_rels/document.xml.rels":f'<Relationships xmlns="{pkg}"><Relationship Id="rId1" Type="{rel}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="{rel}/footer" Target="footer1.xml"/></Relationships>',
+        "word/styles.xml":f'<w:styles xmlns:w="{ns}">{"".join(styles)}</w:styles>',
+        "word/footer1.xml":f'<w:ftr xmlns:w="{ns}"><w:p><w:r><w:t>SIMULADOR · BORRADOR · NO OFICIAL</w:t></w:r></w:p></w:ftr>',
+        "word/document.xml":f'<w:document xmlns:w="{ns}" xmlns:r="{rel}"><w:body>{"".join(paragraphs)}<w:sectPr><w:footerReference w:type="default" r:id="rId2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1020" w:right="1020" w:bottom="1134" w:left="1020" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>'
+    }
+    buffer=BytesIO()
+    with ZipFile(buffer,"w",compression=ZIP_DEFLATED) as archive:
+        for path,xml in parts.items():archive.writestr(path,declaration+xml)
+    return buffer.getvalue()
+
+@router.get("/reports/drafts/{did}/docx")
+def export_report_docx(did:int,response:Response,expected_revision:int,user=Depends(report_reader)):
+    draft=report_draft_detail(did,response,user)
+    if draft["revision"]!=expected_revision:raise HTTPException(409,"Revisión desactualizada. Actualice la lista de borradores.")
+    return Response(content=report_docx(draft),media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",headers={
+        "Cache-Control":"no-store","X-Content-Type-Options":"nosniff",
+        "Content-Disposition":f'attachment; filename="informe-{did}-r{draft["revision"]}-borrador.docx"'})
+
 @router.delete("/reports/drafts/{did}")
 def delete_report_draft(did:int,user=Depends(report_reader)):
     with psycopg.connect() as conn:
