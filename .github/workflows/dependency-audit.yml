@@ -61,6 +61,8 @@ jobs:
                   d = json.loads((p / (name + ".json")).read_text())
                   counts = d["metadata"]["vulnerabilities"]
                   print(name, counts)
+                  for package, finding in d.get("vulnerabilities", {}).items():
+                      print("npm finding:", package, "severity:", finding.get("severity"), "range:", finding.get("range"), "fix:", finding.get("fixAvailable"), "via:", finding.get("via"))
                   if d.get("error") or not isinstance(d.get("vulnerabilities"), dict):
                       raise ValueError("invalid audit response")
                   failed |= any(counts[k] > 0 for k in ("high", "critical"))
@@ -76,6 +78,9 @@ jobs:
                   raise ValueError("Python coverage does not match lockfile")
               findings = [(x["name"], v["id"]) for x in deps for v in x.get("vulns", [])]
               print("Python findings:", findings)
+              for dep in deps:
+                  for v in dep.get("vulns", []):
+                      print("Python advisory:", dep["name"], dep.get("version"), v["id"], "fix versions:", v.get("fix_versions"), "aliases:", v.get("aliases"))
               failed |= bool(findings)
           except Exception as e:
               print("Python audit incomplete:", e)
