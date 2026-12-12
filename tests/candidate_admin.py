@@ -96,4 +96,38 @@ for role in ("manager","applicator","corrector"):
     call(teacher,"/api/teacher/spaces/corrector",expected=403)
     call(admin,f"/api/admin/teachers/{record['id']}/permissions","PUT",{"enabled":False,"roles":["manager","applicator"]})
     call(teacher,"/api/teacher/me",expected=401)
+# A separate enabled manager and applicator prepare an original synthetic exam.
+actors = {}
+for role in ("manager", "applicator"):
+    actor = client()
+    secret = secrets.token_urlsafe(24)
+    identifier = "exam_" + role
+    record = call(admin, "/api/admin/teachers", "POST", {"idea_id":identifier,"email":identifier+"@example.invalid","roles":[role]}, 201)
+    call(actor, "/api/teacher/activate", "POST", {"code":record["activation_code"],"password":secret})
+    call(actor, "/api/teacher/login", "POST", {"idea_id":identifier,"password":secret})
+    actors[role] = (actor, record["id"])
+manager, _ = actors["manager"]
+applicator, applicator_id = actors["applicator"]
+catalog = call(manager, "/api/teacher/convocations/catalog")
+subject = catalog["subjects"][0]["id"]
+group = catalog["groups"][0]["id"]
+models = call(manager, "/api/teacher/exam-models")["models"]
+model = next(m for m in models if m["subject_id"] == subject)
+other = next(m for m in models if m["subject_id"] != subject)
+from datetime import datetime, timedelta, timezone
+payload = {"group_id":group,"subject_id":subject,"title":"Simulacro original candidata","part":"Parte 1","scheduled_at":(datetime.now(timezone.utc)+timedelta(days=1)).isoformat(),"duration_minutes":60}
+call(anon, "/api/teacher/convocations", "POST", payload, 401)
+cid = call(manager, "/api/teacher/convocations", "POST", payload, 201)["id"]
+path = f"/api/teacher/convocations/{cid}"
+call(manager, path+"/exam-version", "PUT", {"exam_version_id":other["version_id"]}, 422)
+call(manager, path+"/exam-version", "PUT", {"exam_version_id":model["version_id"]})
+call(manager, path+"/visual-template", "PUT", {"visual_template":"invalid"}, 422)
+call(manager, path+"/visual-template", "PUT", {"visual_template":"classic"})
+call(manager, path+"/open", "POST", {}, 409)
+call(manager, path+"/applicators", "PUT", {"teacher_ids":[applicator_id]})
+call(applicator, path+"/visual-template", "PUT", {"visual_template":"modern"}, 403)
+configured = next(x for x in call(manager, "/api/teacher/convocations")["convocations"] if x["id"] == cid)
+assert configured["visual_template"] == "classic"
+assert configured["exam_version_id"] == model["version_id"]
+print("Candidate exam preparation and template authorization passed")
 print("Candidate administrator bootstrap, recovery enrollment and teacher management passed")
