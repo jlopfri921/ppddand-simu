@@ -288,6 +288,7 @@ def close_convocation(cid:int,user=Depends(reader)):
         row=conn.execute("SELECT id,opened_at+duration_minutes*interval '1 minute' FROM convocations c WHERE id=%s AND status='open' AND ((%s AND created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) FOR UPDATE",(cid,"manager" in user["roles"],user["id"],"applicator" in user["roles"],user["id"])).fetchone()
         if not row: raise HTTPException(404,"Convocatoria abierta no disponible")
         closed_at=conn.execute("SELECT clock_timestamp()").fetchone()[0]
+        if conn.execute("SELECT 1 FROM participants WHERE convocation_id=%s AND resume_remaining_seconds IS NOT NULL",(cid,)).fetchone():raise HTTPException(409,"Hay participantes pendientes de reconexión autorizada")
         if conn.execute("SELECT 1 FROM participants WHERE convocation_id=%s AND paused_at IS NOT NULL AND submitted_at IS NULL",(cid,)).fetchone():raise HTTPException(409,"Resuelva las suspensiones antes del cierre")
         if conn.execute("""SELECT 1 FROM participants WHERE convocation_id=%s AND submitted_at IS NULL
             AND COALESCE(effective_deadline,%s)>%s AND (custom_duration_minutes IS NOT NULL OR extra_time_seconds>0)
@@ -349,11 +350,11 @@ def resume_one(conn,cid,position,body,user,now):
     max_compensation=0 if i[2]<=i[3] else max(0,int((i[3]-evidence).total_seconds()))
     if body.compensation_seconds>max_compensation:raise HTTPException(422,"Compensación superior al intervalo sin actividad registrada")
     due=now+timedelta(seconds=p[1]+body.compensation_seconds)
-    conn.execute("""UPDATE participants SET paused_at=NULL,paused_remaining_seconds=NULL,effective_deadline=%s
-        WHERE convocation_id=%s AND position=%s""",(due,cid,position))
-    conn.execute("""UPDATE attempt_interruptions SET resumed_by=%s,resumed_at=%s,compensated_seconds=%s,new_deadline=%s WHERE id=%s""",
-        (user["id"],now,body.compensation_seconds,due,body.interruption_id))
-    return {"ok":True,"expires_at":due,"remaining_seconds":p[1]+body.compensation_seconds}
+    conn.execute("""UPDATE participants SET paused_at=NULL,paused_remaining_seconds=NULL,effective_deadline=NULL,resume_remaining_seconds=%s
+        WHERE convocation_id=%s AND position=%s""",(p[1]+body.compensation_seconds,cid,position))
+    conn.execute("""UPDATE attempt_interruptions SET resumed_by=%s,resumed_at=%s,compensated_seconds=%s,new_deadline=NULL WHERE id=%s""",
+        (user["id"],now,body.compensation_seconds,body.interruption_id))
+    return {"ok":True,"expires_at":None,"remaining_seconds":p[1]+body.compensation_seconds,"awaiting_reconnection":True}
 
 class RecoverExpired(PauseAttempt):
     justification:str=Field(min_length=12,max_length=500)
@@ -436,7 +437,7 @@ def supervision(cid:int,response:Response,user=Depends(reader)):
             (p.last_seen>now()-interval '30 seconds' AND EXISTS (SELECT 1 FROM student_sessions s WHERE s.convocation_id=p.convocation_id AND s.position=p.position AND s.expires_at>now())) IS TRUE,
             (SELECT count(*) FROM student_answers a WHERE a.convocation_id=p.convocation_id AND a.position=p.position AND (a.choice IS NOT NULL OR cardinality(a.choices)>0 OR NULLIF(btrim(a.answer_text),\'\') IS NOT NULL))
             ,COALESCE(p.custom_duration_minutes,(SELECT duration_minutes FROM convocations WHERE id=p.convocation_id))*60+p.extra_time_seconds,
-            p.effective_deadline,p.custom_duration_minutes,p.last_seen,p.paused_at,p.paused_remaining_seconds,
+            p.effective_deadline,p.custom_duration_minutes,p.last_seen,p.paused_at,p.paused_remaining_seconds,p.resume_remaining_seconds,
             (SELECT max(updated_at) FROM student_answers a WHERE a.convocation_id=p.convocation_id AND a.position=p.position)
             FROM participants p WHERE p.convocation_id=%s ORDER BY p.position""",(cid,)).fetchall()
         total=conn.execute("SELECT jsonb_array_length(v.content->'questions') FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id WHERE c.id=%s",(cid,)).fetchone()[0]
@@ -445,7 +446,7 @@ def supervision(cid:int,response:Response,user=Depends(reader)):
         listening_units=[{"id":u["id"],"title":u["title"],"listening":{k:u["listening"][k] for k in ("mode","repetitions","reading_seconds","pause_seconds","media_ids")}} for u in exam_content.get("units",[]) if u.get("listening")]
         incidents=conn.execute("SELECT id,position,category,created_at,resolved_at FROM application_incidents WHERE convocation_id=%s ORDER BY id DESC",(cid,)).fetchall()
         interruptions=conn.execute("""SELECT id,position,reason,last_seen_at,last_answer_at,previous_deadline,paused_at,remaining_seconds,resumed_at,compensated_seconds,new_deadline,paused_by,resumed_by FROM attempt_interruptions WHERE convocation_id=%s ORDER BY id DESC""",(cid,)).fetchall()
-    return {"interruptions":[{"id":i,"position":p,"reason":r,"last_seen_at":ls,"last_answer_at":la,"previous_deadline":old,"paused_at":pa,"remaining_seconds":rem,"resumed_at":ra,"compensated_seconds":comp,"new_deadline":new,"paused_by":pb,"resumed_by":rb} for i,p,r,ls,la,old,pa,rem,ra,comp,new,pb,rb in interruptions],"individual_start":clock[5],"admission_closed_at":clock[6],"listening":listening,"listening_units":listening_units,"clock":{"title":clock[0],"duration_minutes":clock[1],"deadline":clock[2],"server_now":clock[3],"closed_at":clock[4]},"status":status,"total_questions":total,"participants":[{"position":p,"distributed":d,"locked":l,"started":s is not None,"submitted":t is not None,"finish_reason":r,"recent_activity":a,"answered":n,"assigned_seconds":assigned_seconds,"effective_deadline":due,"custom_duration_minutes":custom,"started_at":s,"last_seen_at":seen,"last_answer_at":answer,"paused_at":paused,"paused_remaining_seconds":remaining} for p,d,l,s,t,r,a,n,assigned_seconds,due,custom,seen,paused,remaining,answer in rows],"incidents":[{"id":i,"position":p,"category":c,"created_at":t,"resolved_at":r} for i,p,c,t,r in incidents]}
+    return {"interruptions":[{"id":i,"position":p,"reason":r,"last_seen_at":ls,"last_answer_at":la,"previous_deadline":old,"paused_at":pa,"remaining_seconds":rem,"resumed_at":ra,"compensated_seconds":comp,"new_deadline":new,"paused_by":pb,"resumed_by":rb} for i,p,r,ls,la,old,pa,rem,ra,comp,new,pb,rb in interruptions],"individual_start":clock[5],"admission_closed_at":clock[6],"listening":listening,"listening_units":listening_units,"clock":{"title":clock[0],"duration_minutes":clock[1],"deadline":clock[2],"server_now":clock[3],"closed_at":clock[4]},"status":status,"total_questions":total,"participants":[{"position":p,"distributed":d,"locked":l,"started":s is not None,"submitted":t is not None,"finish_reason":r,"recent_activity":a,"answered":n,"assigned_seconds":assigned_seconds,"effective_deadline":due,"custom_duration_minutes":custom,"started_at":s,"last_seen_at":seen,"last_answer_at":answer,"paused_at":paused,"paused_remaining_seconds":remaining,"resume_remaining_seconds":reserved} for p,d,l,s,t,r,a,n,assigned_seconds,due,custom,seen,paused,remaining,reserved,answer in rows],"incidents":[{"id":i,"position":p,"category":c,"created_at":t,"resolved_at":r} for i,p,c,t,r in incidents]}
 
 class LockInput(BaseModel):
     locked:bool
