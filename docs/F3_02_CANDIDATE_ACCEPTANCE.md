@@ -19,8 +19,8 @@ PR #1 borrador, feature/initial-architecture. Secret review #74 y Resource distr
 | 03 | Gestión institucional | alta admin, centro, curso, grupos, perfiles y denegaciones | Superada en #2 |
 | 04 | Preparación de prueba | preguntas, rúbricas, competencia, publicación y plantilla elegida | Superada en alcance de convocatoria y apertura #4; autoría escrita en revisión |
 | 05 | Alumnado | acceso, navegación, temporizador, guardado, entrega y aislamiento | Superada por API en #6–7 |
-| 06 | Corrección | resultados esperados, manual, automática y asistencia IA supervisada | Automática superada #8; manual en validación; asistencia IA no implementada |
-| 07 | Análisis e informes | agregación, privacidad, destinatario y exportaciones disponibles | Pendiente |
+| 06 | Corrección | resultados esperados, manual, automática y asistencia IA supervisada | Automática #8, manual #9, ponderación #19, IA determinista #18 y Chromium #1363 superadas; Ollama real pendiente |
+| 07 | Análisis e informes | agregación, privacidad, destinatario y exportaciones disponibles | Análisis #20–22 e informes #23 superados; exportaciones #24 en ejecución |
 | 08 | Usabilidad | capturas, teclado, contraste, tamaños de pantalla y errores | Pendiente |
 | 09 | Persistencia y rendimiento | reinicio, copia/restauración, actualización y carga medida | Pendiente |
 | 10 | Documentación | instalación reproducible, operación y recuperación | Pendiente |
@@ -43,3 +43,20 @@ Base de pruebas identificada: 005d4106941055ba36fa409034a2bf35a163e733. [Candida
 Candidate clean installation [#2](https://github.com/jlopfri921/ppddand-simu/actions/runs/49026510459), [#4](https://github.com/jlopfri921/ppddand-simu/actions/runs/49026747006), [#6](https://github.com/jlopfri921/ppddand-simu/actions/runs/49026877737), [#7](https://github.com/jlopfri921/ppddand-simu/actions/runs/49026971257) y [#8](https://github.com/jlopfri921/ppddand-simu/actions/runs/49027178095) superadas en sus respectivos commits. Corrección manual #9 pendiente al registrar.
 
 La revisión de ai_provider.py, correction.py y AI_SETUP.md confirma que la IA actual genera materiales, no propuestas de corrección de respuestas. La corrección manual y automática funciona independientemente de IA. No declarar asistencia IA de corrección aceptada. Propuesta de requisitos antes de implementar: uso opcional local desactivado por defecto; no enviar datos personales ni credenciales; acceso limitado al corrector asignado; entrada mínima de respuesta y rúbrica, con revisión de privacidad y tratamiento de texto no confiable; salida estructurada de niveles y justificación validada por servidor; propuesta separada de puntuación efectiva; aceptación o modificación expresa por docente con control de revisión y trazabilidad; pruebas deterministas y prueba real Ollama diferenciadas. No modificar notas automáticamente. Mantener el requisito abierto hasta implementar y validar o aprobar explícitamente su aplazamiento. No bloquear las pruebas de análisis e informes independientes de IA.
+
+## F3.02.06–07 — Consolidación de evidencias
+
+La brecha descrita anteriormente es histórica: se ha implementado asistencia de corrección opcional, con migración 0053, propuestas independientes, revisión expresa, permisos de corrector asignado y activación deshabilitada por defecto. No confundir aceptación determinista con prueba real de Ollama ni con autorización institucional de tratamiento de datos.
+
+| Evidencia | SHA | Alcance observado |
+|---|---|---|
+| [Candidata #9](https://github.com/jlopfri921/ppddand-simu/actions/runs/49027315764) | 981028a6cb9fd6d6b86401f0072dcefbcdcf4d6a | Corrección manual con rúbrica |
+| [Candidata #18](https://github.com/jlopfri921/ppddand-simu/actions/runs/49028311663) | 714e679ab570dc2bee69711e63bf31e39dd40cd0 | IA determinista, permisos HTTPS y transacciones |
+| [CI #1363](https://github.com/jlopfri921/ppddand-simu/actions/runs/49028426113) | 50118eddc376a6826f7cf286d695c50ccf24e63a | Interfaz Chromium con API simulada |
+| [Candidata #19](https://github.com/jlopfri921/ppddand-simu/actions/runs/49028923910) | ecd79277c9aae85ec0e13dd3372153cccd3ba9a5 | Ponderación y normalización |
+| [Candidata #20](https://github.com/jlopfri921/ppddand-simu/actions/runs/49029113387) | dc58935f2c033230417a76c1e64c7b3daffab0e1 | Análisis agregado |
+| [Candidata #21](https://github.com/jlopfri921/ppddand-simu/actions/runs/49029298954) | 8b188b4ef77207cd95df0d8a283c83b5900e76a3 | Indicadores curriculares |
+| [Candidata #22](https://github.com/jlopfri921/ppddand-simu/actions/runs/49029420029) | a849127236951877c383444e4b6e149dac998dea | Comparaciones y referencias |
+| [Candidata #23](https://github.com/jlopfri921/ppddand-simu/actions/runs/49029647520) | 2e47ec7669ac7271568bdb57adb76f928ea16153 | Borradores, evidencias, destinatarios y titularidad |
+
+Pendiente al registrar: [candidata #24](https://github.com/jlopfri921/ppddand-simu/actions/runs/49029765243), SHA c2fd116b049a14df84c525eba8247ae94b5bb473, exportaciones PDF y DOCX. La revisión estructural de documentos no equivale a revisión visual. No cerrar aún bloques 06 y 07 completos. Repetir pruebas en el SHA definitivo. Mantener Ollama real y revisión institucional de privacidad como pendientes explícitos; continuar usabilidad de forma independiente.
