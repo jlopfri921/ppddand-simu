@@ -73,6 +73,31 @@ def library(response:Response,subject_id:int|None=None,limit:int=Query(default=2
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
         return {"media":conn.execute("SELECT id,subject_id,owner_id,title,mime_type,sha256,octet_length(payload) AS size,description,transcript,source_note FROM bank_media WHERE (%s::integer IS NULL OR subject_id=%s) ORDER BY id DESC LIMIT %s OFFSET %s",(subject_id,subject_id,limit,offset)).fetchall()}
+@router.get("/inventory")
+def inventory(response:Response,user=Depends(manager)):
+    """Count stored media and distinct normalized payload hashes without exposing content."""
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        with conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            rows=conn.execute("""SELECT s.id AS subject_id,s.code AS subject_code,s.name AS subject_name,
+                m.mime_type,CASE WHEN EXISTS (SELECT 1 FROM released_media_transfers t WHERE t.media_id=m.id)
+                    THEN 'released_transfer' ELSE 'unclassified' END AS provenance,
+                COALESCE(r.decision,'unreviewed') AS review_status,
+                count(*) AS media_count,count(DISTINCT m.sha256) AS unique_hashes
+                FROM bank_media m JOIN subjects s ON s.id=m.subject_id
+                LEFT JOIN LATERAL (SELECT decision FROM media_reviews WHERE media_id=m.id ORDER BY id DESC LIMIT 1) r ON true
+                GROUP BY 1,2,3,4,5,6 ORDER BY 2,4,5,6""").fetchall()
+            counts=conn.execute("""SELECT count(*) AS media_count,count(DISTINCT sha256) AS unique_hashes,
+                count(*) FILTER (WHERE mime_type LIKE 'audio/%%') AS audio_count,
+                count(DISTINCT sha256) FILTER (WHERE mime_type LIKE 'audio/%%') AS unique_audio_hashes,
+                count(DISTINCT sha256) FILTER (WHERE mime_type LIKE 'audio/%%' AND r.decision='validated') AS reviewed_audio_hashes
+                FROM bank_media m LEFT JOIN LATERAL
+                (SELECT decision FROM media_reviews WHERE media_id=m.id ORDER BY id DESC LIMIT 1) r ON true""").fetchone()
+            duplicates=conn.execute("""SELECT count(*) AS duplicate_hash_groups,COALESCE(sum(n-1),0)::bigint AS duplicate_records
+                FROM (SELECT count(*) AS n FROM bank_media GROUP BY sha256 HAVING count(*)>1) d""").fetchone()
+    return {"counts":counts,"groups":rows,"duplicates":duplicates,"basis":"normalized_payload_sha256","provenance_note":"Unclassified media are not certified original; grouped unique hashes are not additive."}
+
 @router.get("/{mid}/content")
 def download(mid:int,user=Depends(manager)):
     with psycopg.connect() as conn:
