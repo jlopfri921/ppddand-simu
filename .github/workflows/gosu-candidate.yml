@@ -1,0 +1,76 @@
+name: PostgreSQL privilege-drop candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - .github/workflows/gosu-candidate.yml
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build isolated alternative
+        run: |
+          set -eu
+          mkdir -p evidence
+          cp deploy/Dockerfile.postgres "$RUNNER_TEMP/Dockerfile.candidate"
+          cat >> "$RUNNER_TEMP/Dockerfile.candidate" <<'DOCKER'
+          RUN apk add --no-cache su-exec && test -x /usr/local/bin/gosu && rm /usr/local/bin/gosu && ln -s "$(command -v su-exec)" /usr/local/bin/gosu
+          DOCKER
+          docker build --pull -f "$RUNNER_TEMP/Dockerfile.candidate" -t ppdd-db-candidate:local deploy
+          docker run --rm --entrypoint sh ppdd-db-candidate:local -ec '
+            grep -n gosu /usr/local/bin/docker-entrypoint.sh
+            apk info -v su-exec
+            test "$(gosu postgres id -u)" = "$(id -u postgres)"
+            test "$(gosu postgres id -g)" = "$(id -g postgres)"
+            test "$(gosu postgres:postgres id -g)" = "$(id -g postgres)"
+            test "$(gosu postgres id -u)" != 0
+          ' | tee evidence/privileges.txt
+      - name: Verify initialization, persistence and restart
+        run: |
+          set -eu
+          docker run -d --name ppdd-gosu-test -e POSTGRES_PASSWORD=ci-only ppdd-db-candidate:local
+          trap 'docker rm -f -v ppdd-gosu-test' EXIT
+          ready() {
+            for i in $(seq 1 60); do
+              if docker exec ppdd-gosu-test pg_isready -h 127.0.0.1 -U postgres; then return; fi
+              sleep 2
+            done
+            return 1
+          }
+          ready
+          docker exec ppdd-gosu-test psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE TABLE candidate_check (id integer primary key); INSERT INTO candidate_check VALUES (17);"
+          docker exec ppdd-gosu-test sh -ec 'test "$(awk "/^Uid:/{print \$2}" /proc/1/status)" = "$(id -u postgres)"'
+          docker restart ppdd-gosu-test
+          ready
+          test "$(docker exec ppdd-gosu-test psql -U postgres -Atc 'SELECT id FROM candidate_check')" = 17
+          docker exec ppdd-gosu-test sh -ec 'test "$(awk "/^Uid:/{print \$2}" /proc/1/status)" = "$(id -u postgres)"'
+          echo "Database initialization, non-root process and restart passed." | tee evidence/runtime.txt
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
+        with:
+          version: v0.69.3
+      - name: Scan candidate
+        run: |
+          trivy image --image-src docker --scanners vuln --format json --exit-code 0 --timeout 5m --output evidence/trivy.json ppdd-db-candidate:local
+          python - <<'PY'
+          import json, collections
+          data=json.load(open("evidence/trivy.json"))
+          assert data.get("Results")
+          findings=[v for r in data["Results"] for v in (r.get("Vulnerabilities") or [])]
+          print("Candidate severity counts:",dict(collections.Counter(v["Severity"] for v in findings)))
+          for r in data["Results"]:
+              for v in r.get("Vulnerabilities") or []:
+                  if v["Severity"] in ("HIGH","CRITICAL"):
+                      print(r.get("Target"),v["VulnerabilityID"],v["PkgName"])
+          raise SystemExit(any(v["Severity"] in ("HIGH","CRITICAL") for v in findings))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: privilege-drop-candidate
+          path: evidence/
+          retention-days: 30
