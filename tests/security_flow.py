@@ -1821,6 +1821,27 @@ def report_actor(name,role):
     return actor,account["id"]
 report_owner,report_owner_id=report_actor("ci_report_owner","results")
 report_other,_=report_actor("ci_report_other","leadership")
+report_analyst,_=report_actor("ci_report_analyst","analysis")
+# Institutional roles are separate from individual correction and draft ownership.
+analysis_path="/api/teacher/analysis/"
+for route in ("convocations",f"convocations/{short_cid}",f"convocations/{short_cid}/competencies",f"comparison?exam_version_id={short_exam_vid}","references","references/subjects"):
+    call(anonymous,analysis_path+route,expected=401)
+    for denied in (applicator,report_owner):
+        call(denied,analysis_path+route,expected=403)
+    for allowed in (report_analyst,report_other):
+        call(allowed,analysis_path+route)
+for actor in (report_analyst,report_owner,report_other):
+    call(actor,short_path+"/correction",expected=403)
+call(report_analyst,"/api/teacher/reports/drafts",expected=403)
+for actor in (report_analyst,report_other):
+    summary=call(actor,analysis_path+f"convocations/{short_cid}")
+    assert summary["suppressed"]
+    assert all(summary[k] is None for k in ("registered","submitted","evaluation_complete","global_score_eligible","mean_percent"))
+    assert not ({"participants","position","items","corrector_ids"} & summary.keys())
+    indicators=call(actor,analysis_path+f"convocations/{short_cid}/competencies")["indicators"]
+    assert all(i["suppressed"] and i["eligible"] is None and i["mean_percent"] is None for i in indicators)
+print("Institutional role separation and aggregate privacy checks passed",flush=True)
+
 rp="/api/teacher/reports/"
 body={"request":{"convocation_id":short_cid,"recipient":"etcp","purpose":"Contraste sintético de comprensión & expresión"},"actions":[{"need":"Lectura","action":"Refuerzo de comprensión","responsible":"Departamento","deadline":"2027-01-30","indicator":"Seguimiento","target":"80 %","review":"Revisión final"}]}
 call(anonymous,rp+"drafts",expected=401)
