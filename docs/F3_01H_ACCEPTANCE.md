@@ -17,7 +17,7 @@ Evidencia posterior complementaria: [Dependency inventory #6](https://github.com
 | Bloque | Estado |
 |---|---|
 | 01 Consolidación de evidencias | Completada |
-| 02 Backend | Pendiente de revisión de aceptación |
+| 02 Backend | Aceptado técnicamente en la base #1287 |
 | 03 Frontend | Pendiente |
 | 04 Persistencia y migraciones | Pendiente |
 | 05 Seguridad y autorización | Pendiente |
@@ -25,3 +25,7 @@ Evidencia posterior complementaria: [Dependency inventory #6](https://github.com
 | 07 Aceptación técnica integral | Pendiente |
 
 Consultar F3_01G_ACCEPTANCE.md, BASE_IMAGES.md, DISTRIBUTION_CHECKLIST.md y RESOURCE_RIGHTS.md. La evidencia de varios commits no constituye aceptación de una candidata única. Repetir pruebas relevantes en la candidata final y registrar resultados. No certificar instalación real en centro, inferencia real de Ollama ni ausencia absoluta de vulnerabilidades. F3.01e permanece abierta; la licencia propia, avisos completos y obligaciones de distribución no quedan resueltos por la aceptación técnica interna. No fusionar ni publicar mediante este registro.
+
+## F3.01h.02 — Backend
+
+Inspeccionado el workflow CI y los registros del job 150793845576 de CI #1287. Inventario: 26 módulos backend y 15 registros de router; 193 rutas y operaciones únicas, 181 guardas detectadas y 12 entradas públicas o de sesión. Superadas las etapas de arquitectura/empaquetado, políticas de tiempo/capacidad, inventario y pipeline de recursos privados, rechazo de manipulación, configuración de base de datos y privacidad de errores, matriz docente, consistencia OpenAPI, puntuación y contratos IA. Los logs confirman puntuación numérica, selección explícita, validación de rúbricas agrupadas, respuesta corta y persistencia de publicación. Smoke test positivo: PostgreSQL, siete espacios y frontend accesible. Seguridad HTTPS y persistencia IA determinista superadas. Aceptación técnica del backend limitada a esa base, sin inferencia externa real ni prueba exhaustiva de todas las combinaciones de entrada. Repetir en candidata final. Secret review #68 y Resource distribution review #17 positivos para 311b771; CI #1301 en ejecución al registrar este apartado.
