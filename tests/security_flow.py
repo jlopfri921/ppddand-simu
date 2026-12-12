@@ -165,6 +165,30 @@ call(applicator,f"/api/teacher/convocations/{cid}/participants",expected=404)
 call(teacher,f"/api/teacher/convocations/{cid}/applicators","PUT",{"teacher_ids":[app["id"]]})
 assert len(call(applicator,f"/api/teacher/convocations/{cid}/participants")["participants"])==33
 call(applicator,template_path,"PUT",{"visual_template":"modern"},403)
+# Mixed-role teachers must see only assigned exams in the applicator workspace.
+conv_path="/api/teacher/convocations"
+assert {c["id"] for c in call(applicator,conv_path+"?assigned_only=true")["convocations"]}=={cid}
+assert call(teacher,conv_path+"?assigned_only=true")["convocations"]==[]
+call(anonymous,conv_path+"?assigned_only=true",expected=401)
+call(applicator,"/api/teacher/spaces/manager",expected=403)
+call(applicator,"/api/teacher/spaces/corrector",expected=403)
+call(applicator,"/api/admin/teachers",expected=401)
+call(admin,"/api/teacher/me",expected=401)
+call(admin,f"/api/admin/teachers/{app['id']}/permissions","PUT",{"enabled":True,"roles":["manager","applicator"]})
+call(applicator,"/api/teacher/me",expected=401)
+call(applicator,"/api/teacher/login","POST",{"idea_id":"ci_applicator","password":app_pw})
+call(applicator,"/api/teacher/spaces/manager")
+call(applicator,"/api/teacher/spaces/applicator")
+own_unassigned=call(applicator,conv_path,"POST",{**payload,"title":"Convocatoria propia no asignada CI"},201)["id"]
+assert {c["id"] for c in call(applicator,conv_path)["convocations"]}=={cid,own_unassigned}
+assert {c["id"] for c in call(applicator,conv_path+"?assigned_only=true")["convocations"]}=={cid}
+call(applicator,conv_path+f"/{own_unassigned}/cancel","POST",{})
+call(admin,f"/api/admin/teachers/{app['id']}/permissions","PUT",{"enabled":True,"roles":["applicator"]})
+call(applicator,"/api/teacher/me",expected=401)
+call(applicator,"/api/teacher/login","POST",{"idea_id":"ci_applicator","password":app_pw})
+call(applicator,"/api/teacher/spaces/manager",expected=403)
+assert {c["id"] for c in call(applicator,conv_path)["convocations"]}=={cid}
+print("Staff profiles, mixed-role assigned-only listing and revocation passed",flush=True)
 call(applicator,f"/api/teacher/convocations/{cid}/open","POST",{})
 call(teacher,template_path,"PUT",{"visual_template":"modern"},404)
 
