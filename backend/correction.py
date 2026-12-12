@@ -789,6 +789,16 @@ def ai_assigned_question(conn,cid,pos,qid,user):
         raise HTTPException(404,"Convocatoria no disponible")
     return q,item,answer
 
+@router.get("/convocations/{cid}/correction/{pos}/{qid}/ai-proposals/configuration")
+def ai_correction_configuration(cid:int,pos:int,qid:str,response:Response,user=Depends(corrector)):
+    import os
+    from ai_provider import configuration
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        ai_assigned_question(conn,cid,pos,qid,user)
+    config=configuration() if os.getenv("SIMU_AI_CORRECTION_ENABLED","").lower() in ("1","true") else None
+    return {"enabled":bool(config),"models":config["models"] if config else [],"draft_only":True}
+
 @router.post("/convocations/{cid}/correction/{pos}/{qid}/ai-proposals",status_code=201)
 def create_ai_proposal(cid:int,pos:int,qid:str,body:AiProposalInput,response:Response,user=Depends(corrector)):
     from ai_provider import propose_correction
