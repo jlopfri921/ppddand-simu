@@ -56,3 +56,20 @@
 .student-template-classic .classic-clock{text-align:center}
 .student-template-classic .classic-clock section{max-width:28rem;margin:.5rem auto;border-color:var(--classic-line)!important;text-align:center!important;background:white;color:var(--classic-ink)}
 @media(max-width:600px){.student-template-classic .classic-statistics-grid{grid-template-columns:minmax(0,1fr);gap:.25rem}}
+
+/* Profile presentation: independent of the convocation template and theme. */
+.student-space[data-layout=stacked] .student-workspace{grid-template-columns:minmax(0,1fr)}
+.student-space[data-layout=stacked].student-template-classic .student-question{border-left:0;border-top:1px solid var(--classic-line)}
+.student-space[data-density=compact] .student-workspace>article{padding:.75rem}
+.student-space[data-density=compact] .student-navigation{padding:.65rem}
+.student-space[data-density=compact] .student-workspace{margin:.65rem 0}
+.student-space[data-palette=blue] .student-identity{background:#244e70;color:#fff;border-color:#244e70}
+.student-space[data-palette=blue] .student-question h3{color:#245779}
+:root[data-theme=dark] .student-template-modern[data-palette=blue] .student-question h3{color:#a6d4ff}
+.student-space[data-palette=high_contrast]{--panel:#fff;--line:#111;--classic-ink:#111;--classic-line:#111;--classic-action:#111;--classic-blue:#111;background:#fff;color:#111}
+.student-space[data-palette=high_contrast] :is(.student-workspace>article,.student-navigation,.student-instructions,.student-finish,.classic-clock,.classic-statistics){background:#fff;color:#111;border-color:#111}
+.student-space[data-palette=high_contrast] .student-identity{background:#111;color:#fff;border-color:#111}
+.student-space[data-palette=high_contrast] :is(button,input,textarea,select){background:#fff;color:#111;border-color:#111}
+.student-space[data-palette=high_contrast] :is(button,input,textarea,select,summary):focus-visible{outline:3px solid #005fcc;outline-offset:3px}
+.student-space[data-palette=high_contrast] :is(.student-question,.student-stimulus,.student-navigation,.student-finish) h3{color:#111}
+.student-space[data-palette=high_contrast] .student-navigation button[aria-current=step]{outline:3px solid #111}
