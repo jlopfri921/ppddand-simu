@@ -21,9 +21,11 @@ Versión visible actual: 0.1.0-dev. Sin fecha de release, etiqueta ni publicaci�
 - Candidata #35: instalación limpia, recorrido sintético, integridad SQL, persistencia, restauración y dos aulas de 30 alumnos sin errores.
 - CI #1410: regresión completa superada en e7e7b7283ff3f7a38f9552f92102c07609a8b246.
 
+- Candidata #36: recuperación administrativa mediante código de un solo uso, revocación de sesiones y cambio de contraseña comprobados con datos sintéticos.
+
 ### Pendientes antes de publicación
 
-- Aceptación de candidata única, prueba real de Ollama, recuperación administrativa completa y comprobaciones manuales visuales/accesibilidad.
+- Aceptación de candidata única, prueba real de Ollama y comprobaciones manuales visuales/accesibilidad.
 - Decisión explícita sobre licencia propia y cumplimiento de distribución de terceros.
 - Autorización institucional y revisión específica antes de cualquier tratamiento de datos reales.
 
