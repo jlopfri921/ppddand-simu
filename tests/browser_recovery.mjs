@@ -32,4 +32,32 @@ try{
  assert.equal(await broken.getByRole("alert").count(),0);
  await broken.close();
  console.log("Browser recovery: blocked storage and malformed public responses verified");
+ // Public identity and entry navigation use the actual frontend and synthetic API identity.
+ const identity=await browser.newPage();
+ const errors=[];
+ identity.on("pageerror",e=>errors.push(e.message));
+ await identity.route("**/api/public/identity",route=>route.fulfill({json:{center_name:"IES Candidata Sintetica",official_assessment:false,version:"0.1.0-test"}}));
+ await identity.goto(base);
+ await identity.getByText("IES Candidata Sintetica",{exact:true}).waitFor();
+ await identity.getByText("SIMULADOR EDUCATIVO · NO OFICIAL",{exact:true}).waitFor();
+ await identity.getByText("No es una prueba oficial de la Junta de Andalucía.",{exact:true}).waitFor();
+ await identity.getByRole("button",{name:"Abrir administración"}).click();
+ await identity.getByRole("button",{name:"Volver al inicio"}).click();
+ await identity.getByRole("button",{name:"Acceso docente"}).first().click();
+ await identity.getByRole("heading",{name:"Acceso del profesorado",exact:true}).waitFor();
+ await identity.getByRole("button",{name:"Volver al inicio"}).click();
+ await identity.getByRole("button",{name:"Acceso al simulacro"}).click();
+ await identity.getByText("IES Candidata Sintetica",{exact:true}).first().waitFor();
+ await identity.getByRole("button",{name:"Volver al inicio"}).click();
+ await identity.getByRole("button",{name:"Modo oscuro"}).click();
+ assert.equal(await identity.locator("html").getAttribute("data-theme"),"dark");
+ await identity.reload();
+ await identity.getByRole("button",{name:"Modo claro"}).waitFor();
+ assert.equal(await identity.locator("html").getAttribute("data-theme"),"dark");
+ await identity.getByRole("button",{name:"Modo claro"}).click();
+ assert.equal(await identity.locator("html").getAttribute("data-theme"),"light");
+ assert.deepEqual(errors,[]);
+ await identity.close();
+ console.log("Browser navigation, institution identity and persisted theme passed");
+
 }finally{await browser.close()}
