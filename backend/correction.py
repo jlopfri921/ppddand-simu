@@ -187,9 +187,16 @@ def results(cid:int,response:Response,user=Depends(reader)):
         g=groups.get(gid)
         if g is None:raise HTTPException(409,"Corrección agrupada incompatible con el modelo")
         grouped_by_position.setdefault(p,[]).append({"group_id":gid,"title":g["title"],"question_ids":g["question_ids"],"status":status,"score":float(score) if score is not None else None,"max_score":float(maximum),"manual":manual or status=="pending",**({"competency_only":True,"competency":g["rubric"]["competency"]} if gid in competency_group_ids else {})})
+    question_codings={q["id"]:q.get("response_coding") for q in content[0]["questions"]} if content else {}
     by_position={}
     for p,q,s,v,m,manual in items:
-        by_position.setdefault(p,[]).append({"question_id":q,"status":s,"score":float(v) if v is not None else None,"max_score":float(m),"manual":manual or s=="pending"})
+        item={"question_id":q,"status":s,"score":float(v) if v is not None else None,"max_score":float(m),"manual":manual or s=="pending"}
+        coding=question_codings.get(q)
+        if coding is not None:
+            # Codes are labels of the immutable item version, not arithmetic scores.
+            item["response_code"]=coding.get(s) if s!="pending" else None
+            item["response_code_missing"]=s!="pending" and item["response_code"] is None
+        by_position.setdefault(p,[]).append(item)
     rows=[]
     for p,submitted,reason in participants:
         records=by_position.get(p,[])
