@@ -565,6 +565,52 @@ suppressed=call(reporter,rp+"drafts","POST",{"request":{**request,"convocation_i
 assert suppressed["content"]["report"]["statistics"]["suppressed"]
 assert suppressed["content"]["report"]["statistics"]["mean_percent"] is None
 print("Candidate report drafts passed")
+# Download actual PDF and editable OOXML over authenticated HTTPS.
+from zipfile import ZipFile
+from xml.etree import ElementTree as ET
+def export_text(draft_path,revision,fmt):
+    url=draft_path+"/"+fmt+"?expected_revision="+str(revision)
+    with reporter.open(base+url,timeout=30) as result:
+        assert result.headers.get_content_type()==("application/pdf" if fmt=="pdf" else "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+        assert result.headers["Cache-Control"]=="no-store"
+        assert result.headers["X-Content-Type-Options"]=="nosniff"
+        assert f"-r{revision}-borrador.{fmt}" in result.headers["Content-Disposition"]
+        data=result.read()
+    if fmt=="pdf":
+        assert data.startswith(b"%PDF")
+        pages=PdfReader(BytesIO(data)).pages
+        for number,page in enumerate(pages,1):
+            t=page.extract_text()
+            assert "SIMULADOR" in t and "NO OFICIAL" in t and f"Página {number}" in t
+        return " ".join(" ".join(p.extract_text() for p in pages).split()),len(pages)
+    with ZipFile(BytesIO(data)) as z:
+        assert z.testzip() is None
+        for name in ("[Content_Types].xml","_rels/.rels","word/document.xml","word/styles.xml","word/footer1.xml","word/_rels/document.xml.rels"):
+            ET.fromstring(z.read(name))
+        footer=" ".join(ET.fromstring(z.read("word/footer1.xml")).itertext())
+        assert "SIMULADOR" in footer and "NO OFICIAL" in footer
+        return " ".join(" ".join(ET.fromstring(z.read("word/document.xml")).itertext()).split()),None
+for fmt in ("pdf","docx"):
+    url=dp+"/"+fmt+"?expected_revision=2"
+    call(anon,url,expected=401)
+    call(analyst,url,expected=403)
+    call(leader,url,expected=404)
+    call(reporter,dp+"/"+fmt+"?expected_revision=1",expected=409)
+    text,_=export_text(dp,2,fmt)
+    for phrase in ("ETCP","Mejora de la comprension lectora","Refuerzo lector","2027-01-30","BORRADOR","50","CE-CAND-1"):
+        assert phrase in text,(fmt,phrase)
+    assert "evidence_token" not in text and "exam_reporter" not in text
+    hidden,_=export_text(rp+"drafts/"+str(suppressed["id"]),1,fmt)
+    assert "Datos suprimidos por privacidad." in hidden and "Inscritos:" not in hidden
+long_actions=[{"need":"Necesidad sintetica "+str(n),"action":"Refuerzo lector y expresion. "*12+f" FIN-ACTUACION-{n:02d}","responsible":"Departamento","deadline":"2027-01-30"} for n in range(1,21)]
+extended=call(reporter,dp,"PUT",{"request":request,"actions":long_actions,"expected_revision":2})
+assert extended["revision"]==3
+for fmt in ("pdf","docx"):
+    text,pages=export_text(dp,3,fmt)
+    if fmt=="pdf":assert pages>1
+    assert all(f"FIN-ACTUACION-{n:02d}" in text for n in range(1,21))
+print("Candidate report exports passed")
+
 
 
 
