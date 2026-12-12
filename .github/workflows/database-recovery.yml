@@ -8,6 +8,12 @@ on:
       - 'backend/migrations/**'
       - tests/security_flow.py
       - deploy/Dockerfile.postgres
+      - backend/Dockerfile
+      - backend/requirements.lock
+      - 'compose*.yml'
+      - deploy/Dockerfile.caddy
+      - deploy/Caddyfile
+      - frontend/Dockerfile
 permissions:
   contents: read
 jobs:
