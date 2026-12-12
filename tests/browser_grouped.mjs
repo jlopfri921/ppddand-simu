@@ -219,7 +219,11 @@ try {
   }
  }
  await student.getByRole("button",{name:"Siguiente",exact:true}).click();
- await student.getByRole("radio",{name:"B",exact:true}).check();
+ const optionB=student.getByRole("radio",{name:"B",exact:true});
+ await optionB.click();
+ // The controlled radio is updated only after the asynchronous answer write.
+ await student.waitForFunction(()=>document.querySelectorAll('input[type="radio"][name="q2"]')[1]?.checked===true);
+ assert.equal(studentAnswers.q2.choice,1);
  await student.getByRole("button",{name:"Pregunta 2, respondida",exact:true}).waitFor();
  await student.getByRole("button",{name:"Entregar prueba",exact:true}).click();
  const confirm=student.getByRole("article",{name:"Confirmación de entrega"});
