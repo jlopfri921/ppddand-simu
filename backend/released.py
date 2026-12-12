@@ -117,3 +117,55 @@ def save_review(iid:int,cid:int,body:Review,response:Response,user=Depends(manag
             VALUES (%s,%s,%s,%s,%s,%s)""",(cid,user["id"],revision,body.review_status,body.rights_status,note))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"released_review:{cid}:{revision}:teacher:{user['id']}",))
     return {"revision":revision,"publication_allowed":False}
+
+@router.get("/{iid}/candidates/{cid}/preview/{reference_index}")
+def preview(iid:int,cid:int,reference_index:int,user=Depends(manager)):
+    """Render a single referenced page from a provisioned, owner-isolated private store."""
+    import os
+    import hashlib
+    import re
+    import subprocess
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    with psycopg.connect(row_factory=dict_row) as conn:
+        owned(conn,iid,user)
+        row=conn.execute("""SELECT c.evidence,i.source_sha256 FROM released_candidates c
+            JOIN released_imports i ON i.id=c.import_id WHERE c.id=%s AND i.id=%s""",(cid,iid)).fetchone()
+    if not row:raise HTTPException(404,"Candidato no disponible")
+    refs=row["evidence"]["references"]
+    if not 0<=reference_index<len(refs):raise HTTPException(404,"Referencia no disponible")
+    ref=refs[reference_index]
+    configured=os.environ.get("RELEASED_PRIVATE_ROOT")
+    if not configured:raise HTTPException(503,"Almacén privado no configurado")
+    root=Path(configured)/str(user["id"])
+    digest=ref["sha256"]
+    source=row["source_sha256"]
+    if not re.fullmatch(HASH,digest) or not re.fullmatch(HASH,source):raise HTTPException(404,"Referencia no disponible")
+    manifest=root/("manifest-"+source+".json")
+    objects=root/"objects"
+    obj=objects/digest
+    try:
+        if any(p.is_symlink() for p in (root,manifest,objects,obj)):raise ValueError()
+        if manifest.stat().st_size>16*1024*1024:raise ValueError()
+        data=json.loads(manifest.read_text(encoding="utf-8"))
+        if data.get("source_sha256")!=source or data.get("storage")!="private_local" or data.get("publication_allowed") is not False:raise ValueError()
+        if not any(e.get("archive")==ref["archive"] and e.get("path")==ref["path"] and e.get("object_id")==digest and e.get("status")=="inventoried" for e in data["entries"]):raise ValueError()
+        if not obj.is_file() or obj.stat().st_size>128*1024*1024:raise ValueError()
+        with obj.open("rb") as stream:
+            raw=stream.read(128*1024*1024+1)
+        if len(raw)>128*1024*1024 or not raw.startswith(b"%PDF-") or hashlib.sha256(raw).hexdigest()!=digest:raise ValueError()
+    except (OSError,ValueError,KeyError,TypeError):
+        raise HTTPException(404,"Original privado no disponible o no verificado")
+    page=str(ref["page"])
+    try:
+        with TemporaryDirectory() as tmp:
+            pdf=Path(tmp)/"source.pdf"
+            pdf.write_bytes(raw)
+            output=Path(tmp)/"page"
+            subprocess.run(["pdftoppm","-f",page,"-l",page,"-singlefile","-scale-to","1600","-png",str(pdf),str(output)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=20,check=True)
+            png=output.with_suffix(".png")
+            if png.stat().st_size>16*1024*1024:raise ValueError()
+            payload=png.read_bytes()
+    except (OSError,ValueError,subprocess.SubprocessError):
+        raise HTTPException(422,"No se ha podido renderizar la página")
+    return Response(content=payload,media_type="image/png",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; sandbox"})
