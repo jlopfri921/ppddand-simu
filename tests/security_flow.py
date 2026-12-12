@@ -352,6 +352,62 @@ call(written,"/api/student/logout","POST",{})
 call(written,"/api/student/login","POST",written_login)
 assert call(written,"/api/student/exam")["answers"][qid2]["text"]==text_answer
 assert call(applicator,wpath+"/supervision")["participants"][0]["answered"]==1
+# Separate fixture preserves the absent-pupil assertions of the written test.
+tid=call(teacher,"/api/teacher/convocations","POST",{**payload,"title":"Incidencias colectivas CI"},201)["id"]
+tpath=f"/api/teacher/convocations/{tid}"
+call(teacher,tpath+"/exam-version","PUT",{"exam_version_id":written_model["version_id"]})
+call(teacher,tpath+"/applicators","PUT",{"teacher_ids":[app["id"]]})
+req=urllib.request.Request(base+tpath+"/credentials",data=b'{"count":3}',method="POST",headers={"Content-Type":"application/json"})
+with teacher.open(req,timeout=15) as result:
+    tpw=re.findall(r"Clave: ([A-Za-z0-9_-]+)",PdfReader(BytesIO(result.read())).pages[0].extract_text())
+call(applicator,tpath+"/open","POST",{})
+pupils=[client(),client()]
+logins=[{"convocation":f"SIM-{tid}","username":f"SIM{tid}-{p:02d}","password":tpw[p-1]} for p in (1,2)]
+for pupil,login_data in zip(pupils,logins):
+    call(pupil,"/api/student/login","POST",login_data)
+call(pupils[0],"/api/student/answers/"+qid2,"PUT",{"text":text_answer})
+call(applicator,tpath+"/participants/pause-batch","POST",{"positions":[1,1],"reason":"connection"},422)
+call(applicator,tpath+"/participants/pause-batch","POST",{"positions":[1,999999],"reason":"connection"},404)
+assert call(applicator,tpath+"/supervision")["participants"][0]["paused_at"] is None
+# Deterministic evidence of a communication gap in the disposable database.
+ci_sql(f"UPDATE participants SET last_seen=clock_timestamp()-interval '10 seconds' WHERE convocation_id={tid} AND position=2")
+batch=call(applicator,tpath+"/participants/pause-batch","POST",{"positions":[1,2],"reason":"connection"})["participants"]
+assert len(batch)==2 and batch[0]["paused_at"]==batch[1]["paused_at"]
+for pupil in pupils:
+    call(pupil,"/api/student/exam",expected=401)
+entries=[{"position":p["position"],"interruption_id":p["interruption_id"],"compensation_seconds":0} for p in batch]
+call(applicator,tpath+"/participants/resume-batch","POST",{"entries":[entries[0],{**entries[1],"compensation_seconds":14400}]},422)
+assert all(p["paused_at"] for p in call(applicator,tpath+"/supervision")["participants"][:2])
+entries[1]["compensation_seconds"]=5
+call(applicator,tpath+"/participants/resume-batch","POST",{"entries":entries})
+call(applicator,tpath+"/participants/resume-batch","POST",{"entries":entries},409)
+stats=call(applicator,tpath+"/supervision")
+assert stats["participants"][1]["resume_remaining_seconds"]==batch[1]["remaining_seconds"]+5
+for pupil,login_data in zip(pupils,logins):
+    call(pupil,"/api/student/login","POST",login_data)
+assert call(pupils[0],"/api/student/exam")["answers"][qid2]["text"]==text_answer
+call(pupils[1],"/api/student/submit","POST",{})
+recovery={"reason":"computer","justification":"Fallo del equipo comprobado en CI","recovery_seconds":10}
+call(applicator,tpath+"/participants/2/recover-expired","POST",recovery,409)
+ci_sql(f"UPDATE participants SET effective_deadline=clock_timestamp()-interval '1 second',last_seen=clock_timestamp()-interval '120 seconds' WHERE convocation_id={tid} AND position=1")
+# Keep the admission open until the incident has been resolved.
+for _ in range(20):
+    stats=call(applicator,tpath+"/supervision")
+    if stats["participants"][0]["finish_reason"]=="timeout":break
+    time.sleep(1)
+assert stats["participants"][0]["finish_reason"]=="timeout"
+call(applicator,tpath+"/participants/1/recover-expired","POST",{**recovery,"recovery_seconds":14400},422)
+# Last saved answer can be more recent than simulated last_seen. Age both in CI.
+ci_sql(f"UPDATE student_answers SET updated_at=clock_timestamp()-interval '120 seconds' WHERE convocation_id={tid} AND position=1")
+recovered=call(applicator,tpath+"/participants/1/recover-expired","POST",recovery)
+assert recovered["remaining_seconds"]==10
+call(applicator,tpath+"/participants/1/recover-expired","POST",recovery,409)
+call(applicator,tpath+"/participants/1/resume","POST",{"interruption_id":recovered["interruption_id"],"compensation_seconds":1},422)
+call(applicator,tpath+"/participants/1/resume","POST",{"interruption_id":recovered["interruption_id"],"compensation_seconds":0})
+call(pupils[0],"/api/student/login","POST",logins[0])
+assert call(pupils[0],"/api/student/exam")["answers"][qid2]["text"]==text_answer
+call(pupils[0],"/api/student/submit","POST",{})
+call(applicator,tpath+"/close","POST",{})
 call(written,"/api/student/submit","POST",{})
 call(written,"/api/student/images/"+str(image_asset["id"])+"/content",expected=404)
 call(written,"/api/student/answers/"+qid2,"PUT",{"text":"Cambio posterior"},409)
