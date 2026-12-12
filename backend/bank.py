@@ -104,10 +104,14 @@ class Question(BaseModel):
     criterion:str=Field(default="",max_length=300)
     content_area:str=Field(default="",max_length=160)
     difficulty:Literal["basic","intermediate","advanced"]="intermediate"
+    difficulty_basis:Literal["unspecified","teacher_estimate","documented"]="unspecified"
+    difficulty_reference:str=Field(default="",max_length=1000)
     source_note:str=Field(default="Original docente",max_length=500)
     tags:list[str]=Field(default_factory=list,max_length=20)
     @model_validator(mode="after")
     def check_shape(self):
+        self.difficulty_reference=self.difficulty_reference.strip()
+        if self.difficulty_basis=="documented" and not self.difficulty_reference:raise ValueError("La dificultad documentada requiere referencia")
         if not self.title.strip() or not self.prompt.strip():raise ValueError("Título y enunciado obligatorios")
         if any(not t.strip() or len(t)>60 for t in self.tags):raise ValueError("Etiquetas no válidas")
         if self.short_text_policy is not None and (self.type!="short_text" or self.rubric_version_id is not None):raise ValueError("Corrección breve automática incompatible con tipo o rúbrica")
