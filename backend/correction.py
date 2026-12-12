@@ -276,12 +276,32 @@ def aggregate_snapshot(snapshot):
 def analysis_catalog(response:Response,user=Depends(analyst)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
-        rows=conn.execute("""SELECT c.id,c.scheduled_at,s.name AS subject_name,g.name AS group_name
+        rows=conn.execute("""SELECT c.id,c.exam_version_id,c.scheduled_at,s.name AS subject_name,g.name AS group_name
             FROM convocations c JOIN subjects s ON s.id=c.subject_id
             JOIN training_groups g ON g.id=c.group_id
             WHERE c.status='closed' AND c.exam_version_id IS NOT NULL
             ORDER BY c.scheduled_at DESC,c.id DESC LIMIT 200""").fetchall()
     return {"convocations":rows,"limit":200,"reference_kind":"simulator"}
+
+@router.get("/analysis/comparison")
+def analysis_comparison(response:Response,exam_version_id:int, user=Depends(analyst)):
+    """Compare only fixed exam versions; do not pool repeated attempts or incompatible scales."""
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        with conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            candidates=conn.execute("""SELECT c.id,c.status,c.exam_version_id,c.scheduled_at,g.name,s.name
+                FROM convocations c JOIN training_groups g ON g.id=c.group_id
+                JOIN subjects s ON s.id=c.subject_id
+                WHERE c.status='closed' AND c.exam_version_id=%s
+                ORDER BY c.scheduled_at DESC,c.id DESC LIMIT 51""",(exam_version_id,)).fetchall()
+            if not candidates:raise HTTPException(404,"Versión sin convocatorias cerradas")
+            entries=[]
+            for row in candidates[:50]:
+                stats=aggregate_snapshot(correction_snapshot(conn,row[0],row[:3]))
+                entries.append({"convocation_id":row[0],"scheduled_at":row[3],"group_name":row[4],"subject_name":row[5],"statistics":stats})
+    return {"exam_version_id":exam_version_id,"convocations":entries,"truncated":len(candidates)>50,
+        "reference_kind":"simulator","aggregation":"separate_convocations","pooled_result":None}
 
 @router.get("/analysis/convocations/{cid}")
 def analysis_convocation(cid:int,response:Response,user=Depends(analyst)):
