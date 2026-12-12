@@ -1178,6 +1178,24 @@ call(teacher,media_transfer,"POST",{**media_request,"association_confirmed":Fals
 call(teacher,media_transfer,"POST",{**media_request,"rights_confirmed":False},422)
 call(teacher,media_transfer,"POST",{**media_request,"expected_revision":3},409)
 call(teacher,media_transfer,"POST",media_request,503)
+# Revocation must block future educational applications, including already published models.
+call(teacher,released_detail+"/review","PUT",{**decision,"expected_revision":4,"rights_status":"restricted","note":"Revocación sintética posterior a la publicación CI"})
+revoked=call(teacher,released_pub)
+assert revoked["status"]=="published"
+assert any("autorización de origen no vigente" in blocker for blocker in revoked["blockers"])
+revoked_cid=call(teacher,"/api/teacher/convocations","POST",{**payload,"purpose":"simulation","title":"Recurso revocado CI"},201)["id"]
+revoked_path=f"/api/teacher/convocations/{revoked_cid}"
+call(teacher,revoked_path+"/exam-version","PUT",{"exam_version_id":released_vid})
+call(teacher,revoked_path+"/applicators","PUT",{"teacher_ids":[app["id"]]})
+req=urllib.request.Request(base+revoked_path+"/credentials",data=b'{"count":3}',method="POST",headers={"Content-Type":"application/json"})
+with teacher.open(req,timeout=15) as result:
+    assert result.read().startswith(b"%PDF")
+call(applicator,revoked_path+"/open","POST",{},409)
+assert ci_sql(f"SELECT status FROM convocations WHERE id={revoked_cid}")=="draft"
+call(teacher,revoked_path+"/cancel","POST",{})
+historical=call(corrector,rpath+"/correction")["participants"][0]
+assert historical["score"]==rr["score"] and historical["max_score"]==rr["max_score"]
+print("Released rights revocation and historical result preservation passed",flush=True)
 print("Released transfer, provenance and authorization checks passed",flush=True)
 print("Released resource review authorization and audit passed",flush=True)
 # Grouped correction integration, using only synthetic materials.
