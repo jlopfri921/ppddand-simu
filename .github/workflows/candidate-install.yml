@@ -1,0 +1,83 @@
+name: Candidate clean installation
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - .github/workflows/candidate-install.yml
+      - compose.yml
+      - backend/**
+      - frontend/**
+      - deploy/**
+permissions:
+  contents: read
+jobs:
+  clean-install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: ppdd-candidate-ci
+      BIND_HOST: 127.0.0.1
+      HTTP_PORT: '18080'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Record candidate environment
+        run: |
+          mkdir -p candidate-evidence
+          git rev-parse HEAD > candidate-evidence/commit.txt
+          docker version > candidate-evidence/docker-version.txt
+          docker compose version > candidate-evidence/compose-version.txt
+          uname -sm > candidate-evidence/host.txt
+          nproc >> candidate-evidence/host.txt
+          free -m >> candidate-evidence/host.txt
+          password=$(openssl rand -hex 32)
+          echo "::add-mask::$password"
+          echo "POSTGRES_PASSWORD=$password" >> "$GITHUB_ENV"
+      - name: Build and start with empty database
+        run: |
+          test -z "$(docker volume ls -q --filter label=com.docker.compose.project=ppdd-candidate-ci)"
+          docker compose up --build -d
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:18080/api/health > candidate-evidence/health.json; then break; fi
+            sleep 2
+          done
+          python -c 'import json; assert json.load(open("candidate-evidence/health.json"))["database"] == "postgresql"'
+      - name: Verify initial application state
+        run: |
+          curl -fsS http://127.0.0.1:18080/api/spaces | python -c 'import json,sys; assert len(json.load(sys.stdin)["spaces"]) == 7'
+          curl -fsS http://127.0.0.1:18080/api/catalog/subjects | python -c 'import json,sys; assert {x["code"] for x in json.load(sys.stdin)["subjects"]} == {"LEN","MAT","ENG","FRA"}'
+          curl -fsS http://127.0.0.1:18080/api/admin/status | python -c 'import json,sys; assert not json.load(sys.stdin)["configured"]'
+          curl -fsS http://127.0.0.1:18080/ | grep -q PPDDAND-SIMU
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/admin/me)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/teacher/me)" = 401
+          revision=$(docker compose exec -T db psql -U ppdd -d ppdd -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')
+          test "$revision" = 0052
+          printf '%s\n' "$revision" > candidate-evidence/schema.txt
+          echo "Initial state checks passed" | tee candidate-evidence/initial-state.txt
+      - name: Verify restart preserves schema and catalog
+        run: |
+          docker compose restart backend
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18080/api/catalog/subjects > candidate-evidence/catalog-after-restart.json; then break; fi
+            sleep 2
+          done
+          python -c 'import json; assert {x["code"] for x in json.load(open("candidate-evidence/catalog-after-restart.json"))["subjects"]} == {"LEN","MAT","ENG","FRA"}'
+          revision=$(docker compose exec -T db psql -U ppdd -d ppdd -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')
+          test "$revision" = 0052
+          echo "Restart checks passed" | tee candidate-evidence/restart.txt
+      - name: Remove disposable installation
+        if: always()
+        run: |
+          if [ -n "${POSTGRES_PASSWORD:-}" ]; then
+            docker compose down -v --remove-orphans
+            test -z "$(docker volume ls -q --filter label=com.docker.compose.project=ppdd-candidate-ci)"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-clean-install-evidence
+          path: candidate-evidence/
+          retention-days: 30
+          if-no-files-found: error
