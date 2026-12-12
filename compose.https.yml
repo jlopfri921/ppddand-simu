@@ -2,7 +2,7 @@ services:
   frontend:
     ports: !reset []
   gateway:
-    image: caddy:2.10-alpine
+    image: caddy:2.11-alpine
     environment:
       PPDD_SITE: ${PPDD_SITE:-localhost}
     ports:
