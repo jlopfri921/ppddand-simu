@@ -130,33 +130,76 @@ def credentials(cid:int,body:Generate,user=Depends(manager)):
     with psycopg.connect() as conn:
         _,capacity=owned_draft(conn,cid,user)
         if body.count>capacity: raise HTTPException(422,"Capacidad excedida")
-        if conn.execute("SELECT 1 FROM participants WHERE convocation_id=%s AND distributed",(cid,)).fetchone():
+        existing=conn.execute("SELECT position,distributed,custom_duration_minutes FROM participants WHERE convocation_id=%s ORDER BY position",(cid,)).fetchall()
+        if any(p[1] for p in existing):
             raise HTTPException(409,"No se pueden regenerar credenciales repartidas")
-        if conn.execute("SELECT 1 FROM participants WHERE convocation_id=%s AND custom_duration_minutes IS NOT NULL",(cid,)).fetchone() or conn.execute("SELECT 1 FROM participant_time_changes WHERE convocation_id=%s",(cid,)).fetchone():
-            raise HTTPException(409,"No regenere credenciales con adaptaciones o historial de tiempo")
-        conn.execute("DELETE FROM participants WHERE convocation_id=%s",(cid,))
+        if existing and len(existing)!=body.count:
+            if any(p[2] is not None for p in existing) or conn.execute("SELECT 1 FROM participant_time_changes WHERE convocation_id=%s",(cid,)).fetchone():
+                raise HTTPException(409,"No cambie el número de participantes con adaptaciones o historial")
+            conn.execute("DELETE FROM participants WHERE convocation_id=%s",(cid,))
+            existing=[]
+        center,subject,group,part,base=conn.execute("""SELECT i.name,s.name,g.name,c.part,c.duration_minutes
+            FROM convocations c JOIN subjects s ON s.id=c.subject_id
+            JOIN training_groups g ON g.id=c.group_id CROSS JOIN institution i
+            WHERE c.id=%s AND i.id=1""",(cid,)).fetchone()
+        durations={p[0]:p[2] for p in existing}
         buffer=BytesIO()
         pdf=canvas.Canvas(buffer,pagesize=A4)
+        from reportlab.pdfbase.pdfmetrics import stringWidth
+        def fitted(x,y,value,size=10,font="Helvetica"):
+            value=str(value).replace("\n"," ").replace("\r"," ")
+            while stringWidth(value,font,size)>230 and len(value)>1:
+                value=value[:-1]
+            pdf.setFont(font,size)
+            pdf.drawString(x,y,value)
         for p in range(1,body.count+1):
             password=secrets.token_urlsafe(16)
-            conn.execute("INSERT INTO participants(convocation_id,position,password_hash) VALUES (%s,%s,%s)",(cid,p,digest(password)))
+            conn.execute("""INSERT INTO participants(convocation_id,position,password_hash) VALUES (%s,%s,%s)
+                ON CONFLICT(convocation_id,position) DO UPDATE SET password_hash=excluded.password_hash""",(cid,p,digest(password)))
             k=(p-1)%8
             x=35+(k%2)*265
             y=640-(k//2)*180
             pdf.rect(x,y,250,155)
-            pdf.setFont("Helvetica-Bold",12)
-            pdf.drawString(x+10,y+132,"PPDDAND-SIMU | Acceso ficticio")
-            pdf.setFont("Helvetica",11)
-            pdf.drawString(x+10,y+105,f"Convocatoria: SIM-{cid}")
-            pdf.drawString(x+10,y+84,f"Usuario: SIM{cid}-{p:02d}")
-            pdf.drawString(x+10,y+63,f"Clave: {password}")
-            pdf.setFont("Helvetica",9)
-            pdf.drawString(x+10,y+36,"No usar credenciales reales de Seneca.")
-            pdf.drawString(x+10,y+20,"Material privado de entrenamiento.")
+            fitted(x+10,y+137,center or "Centro pendiente de configurar",11,"Helvetica-Bold")
+            fitted(x+10,y+122,"PPDDAND-SIMU | Simulador no oficial",10,"Helvetica-Bold")
+            fitted(x+10,y+107,f"{subject} | {part}")
+            fitted(x+10,y+92,f"Grupo: {group} | Convocatoria: SIM-{cid}")
+            fitted(x+10,y+77,f"Usuario: SIM{cid}-{p:02d}",11)
+            fitted(x+10,y+61,f"Clave: {password}",11)
+            fitted(x+10,y+44,f"Duración asignada: {durations.get(p) or base} minutos",10,"Helvetica-Bold")
+            fitted(x+10,y+28,"Válida solo para esta convocatoria.",9)
+            fitted(x+10,y+14,"No usar credenciales reales de Séneca.",9)
             if k==7: pdf.showPage()
         pdf.save()
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"credentials_generated:{cid}:teacher:{user['id']}",))
     return Response(buffer.getvalue(),media_type="application/pdf",headers={"Cache-Control":"no-store","Content-Disposition":f'attachment; filename="SIM-{cid}-tarjetas.pdf"'})
+
+@router.get("/{cid}/distribution-sheet")
+def distribution_sheet(cid:int,user=Depends(reader)):
+    with psycopg.connect() as conn:
+        accessible(conn,cid,user)
+        center,subject,group,part,base=conn.execute("""SELECT i.name,s.name,g.name,c.part,c.duration_minutes
+            FROM convocations c JOIN subjects s ON s.id=c.subject_id
+            JOIN training_groups g ON g.id=c.group_id CROSS JOIN institution i
+            WHERE c.id=%s AND i.id=1""",(cid,)).fetchone()
+        rows=conn.execute("SELECT position,distributed,COALESCE(custom_duration_minutes,%s) FROM participants WHERE convocation_id=%s ORDER BY position",(base,cid)).fetchall()
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"distribution_sheet_downloaded:{cid}:teacher:{user['id']}",))
+    from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,Table,TableStyle
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib import colors
+    from xml.sax.saxutils import escape
+    buffer=BytesIO()
+    styles=getSampleStyleSheet()
+    story=[Paragraph(escape(center or "Centro pendiente de configurar"),styles["Heading1"]),
+           Paragraph("PPDDAND-SIMU — Simulador no oficial",styles["Heading2"]),
+           Paragraph(escape(f"{subject} | {part} | {group} | SIM-{cid}"),styles["Normal"]),
+           Paragraph("Listado privado del aplicador. No contiene contraseñas ni diagnósticos.",styles["Normal"]),Spacer(1,12)]
+    data=[["Participante","Tiempo","Condición","Repartida"]]+[[f"SIM{cid}-{p:02d}",f"{m} min","Personalizado" if m!=base else "Ordinario","Sí" if d else "Pendiente"] for p,d,m in rows]
+    table=Table(data,repeatRows=1,colWidths=[155,75,115,90])
+    table.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#eeeeee")),("GRID",(0,0),(-1,-1),0.4,colors.grey),("FONTNAME",(0,0),(-1,0),"Helvetica-Bold")]))
+    story.append(table)
+    SimpleDocTemplate(buffer,pagesize=A4).build(story)
+    return Response(buffer.getvalue(),media_type="application/pdf",headers={"Cache-Control":"no-store","Content-Disposition":f'attachment; filename="SIM-{cid}-reparto.pdf"'})
 
 class PlannedTime(BaseModel):
     positions:list[int]=Field(min_length=1,max_length=1000)
