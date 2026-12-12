@@ -1,0 +1,16 @@
+import {useEffect,useState} from "react";
+type Detail={title:string;status:string;responses:{question_id:string;prompt:string;stimulus_text:string;answer:string}[];rubric:{title:string;criteria:{title:string;levels:{label:string;descriptor:string;points:string}[]}[]};levels:number[]|null;revision:number;max_score:number;score:number|null};
+export default function GroupedCorrection({cid,pos,gid,onSaved}:{cid:number;pos:number;gid:string;onSaved:()=>Promise<void>}){
+ const [detail,setDetail]=useState<Detail|null>(null),[levels,setLevels]=useState<number[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
+ const path="/api/teacher/convocations/"+cid+"/grouped-correction/"+pos+"/"+encodeURIComponent(gid);
+ async function request(method="GET",body?:unknown){
+  const r=await fetch(path,{method,cache:"no-store",headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});
+  const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Operación no disponible ("+r.status+")");return d;
+ }
+ function apply(d:Detail){setDetail(d);setLevels(d.levels??d.rubric.criteria.map(()=>-1))}
+ useEffect(()=>{let active=true;request().then(d=>{if(active)apply(d)}).catch(e=>{if(active)setMessage(e.message)});return()=>{active=false}},[path]);
+ async function reload(){setBusy(true);setMessage("");try{apply(await request())}catch(e){setMessage(e instanceof Error?e.message:"Error")}finally{setBusy(false)}}
+ async function save(){if(!detail)return;setBusy(true);setMessage("");try{await request("PUT",{levels,expected_revision:detail.revision});apply(await request());await onSaved();setMessage("Corrección conjunta guardada")}catch(e){setMessage(e instanceof Error?e.message:"Error")}finally{setBusy(false)}}
+ const complete=!!detail&&levels.length===detail.rubric.criteria.length&&levels.every((n,i)=>n>=0&&n<detail.rubric.criteria[i].levels.length);
+ return <section><h4>Corrección conjunta · Plaza {pos}</h4><p role="status">{message}</p><button disabled={busy} onClick={()=>{if(window.confirm("¿Recargar y descartar cambios sin guardar?"))void reload()}}>Recargar</button>{detail&&<><h5>{detail.title}</h5>{detail.responses.map(r=><article key={r.question_id}><strong>{r.question_id}</strong>{r.stimulus_text&&<p style={{whiteSpace:"pre-wrap"}}>{r.stimulus_text}</p>}<p style={{whiteSpace:"pre-wrap"}}>{r.prompt}</p><p style={{whiteSpace:"pre-wrap"}}>{r.answer.trim()?r.answer:"Sin respuesta"}</p></article>)}<h5>{detail.rubric.title}</h5><fieldset disabled={busy||detail.status==="omitted"}><legend>Valore conjuntamente todas las respuestas</legend>{detail.rubric.criteria.map((c,i)=><fieldset key={i}><legend>{c.title}</legend>{c.levels.map((l,j)=><label className="role-option" key={j}><input type="radio" name={"group-level-"+i} checked={levels[i]===j} onChange={()=>setLevels(old=>old.map((n,k)=>k===i?j:n))}/>{l.label} ({l.points} puntos): {l.descriptor}</label>)}</fieldset>)}</fieldset><p>Puntuación guardada: {detail.score??"Pendiente"} / {detail.max_score}</p>{detail.status==="omitted"?<p>Bloque completamente omitido.</p>:<button disabled={busy||!complete} onClick={()=>void save()}>Guardar corrección conjunta</button>}</>}</section>
+}
