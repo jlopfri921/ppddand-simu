@@ -1,0 +1,91 @@
+name: Dependency security audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - frontend/package.json
+      - frontend/package-lock.json
+      - backend/requirements.txt
+      - backend/requirements.lock
+      - .github/workflows/dependency-audit.yml
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare evidence directory
+        run: mkdir -p audit-evidence
+      - name: npm audit (all and production)
+        id: npm
+        shell: bash
+        run: |
+          set +e
+          cd frontend
+          npm audit --json > ../audit-evidence/npm-all.json
+          all=$?
+          npm audit --omit=dev --json > ../audit-evidence/npm-production.json
+          prod=$?
+          printf 'all=%s\nproduction=%s\n' "$all" "$prod" > ../audit-evidence/npm-status.txt
+          exit 0
+      - name: Python audit
+        id: python
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/audit-venv"
+          "$RUNNER_TEMP/audit-venv/bin/pip" install pip-audit
+          "$RUNNER_TEMP/audit-venv/bin/pip-audit" --version > audit-evidence/python-tool.txt
+          set +e
+          "$RUNNER_TEMP/audit-venv/bin/pip-audit" --no-deps --disable-pip -r backend/requirements.lock -f json -o audit-evidence/python.json
+          result=$?
+          printf 'python=%s\n' "$result" > audit-evidence/python-status.txt
+          exit 0
+      - name: Check audit coverage and findings
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("audit-evidence")
+          failed = False
+          for name in ("npm-all", "npm-production"):
+              try:
+                  d = json.loads((p / (name + ".json")).read_text())
+                  counts = d["metadata"]["vulnerabilities"]
+                  print(name, counts)
+                  if d.get("error") or not isinstance(d.get("vulnerabilities"), dict):
+                      raise ValueError("invalid audit response")
+                  failed |= any(counts[k] > 0 for k in ("high", "critical"))
+              except Exception as e:
+                  print(name, "audit incomplete:", e)
+                  failed = True
+          try:
+              d = json.loads((p / "python.json").read_text())
+              deps = d["dependencies"]
+              expected = {x.split("==")[0].lower().replace("_","-"):x.split("==")[1] for x in pathlib.Path("backend/requirements.lock").read_text().splitlines() if x.strip()}
+              actual = {x["name"].lower().replace("_","-"):x.get("version") for x in deps if not x.get("skip_reason")}
+              if actual != expected:
+                  raise ValueError("Python coverage does not match lockfile")
+              findings = [(x["name"], v["id"]) for x in deps for v in x.get("vulns", [])]
+              print("Python findings:", findings)
+              failed |= bool(findings)
+          except Exception as e:
+              print("Python audit incomplete:", e)
+              failed = True
+          raise SystemExit(int(failed))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-audit-evidence
+          path: audit-evidence/
+          retention-days: 30
+          if-no-files-found: error
