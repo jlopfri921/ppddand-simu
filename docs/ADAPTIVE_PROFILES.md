@@ -139,3 +139,20 @@ Las capturas muestran una variante de escritorio de un tutorial; no acreditan no
 
 ### Decisión del responsable: selección de plantilla por prueba
 La plantilla clásica (inspirada en las capturas de referencia) o moderna se seleccionará por el gestor autorizado durante la configuración de cada prueba, antes de su apertura al alumnado. No será una preferencia modificable por el estudiante ni un ajuste global obligatorio del centro. El selector debe ofrecer vista previa de ambas variantes. La selección efectiva se conservará en la configuración histórica de la prueba; una vez abierta, no podrá cambiarse para esa ejecución. La plantilla es independiente de la modalidad fiel/entrenamiento, materia, contenidos, duración, puntuaciones y corrección. Reutilizar el motor común y la identidad visible del simulador y del centro. Mantener compatibilidad histórica: pruebas sin plantilla explícita conservan su presentación anterior. La elección de tema claro/oscuro es independiente. Pendiente implementación del selector, persistencia, bloqueo tras apertura y pruebas de aislamiento histórico; este registro no acredita esas funciones.
+
+### F2.15.9e — Matriz de evidencias y límites de aceptación (12/12/2026)
+
+| ID | Evidencia | Resultado observado |
+|---|---|---|
+| P01–P02 | Contrato declarativo y migración 0049; versiones inmutables | CI 811–814 positiva, pruebas de ciclo de vida |
+| P03 | Plantillas por convocatoria, migración 0050; selector y bloqueo; Chromium | CI 791–798 positiva; parámetros adicionales 62b247f, e354649, 2334221 y matriz f67c94a pendientes de resultado |
+| P04 | Política temporal, modalidades, escucha y restricciones de perfil aprobado | CI 821–822 positiva en integración de perfiles y snapshots; no equivale a baremo oficial |
+| P05 | Procedimientos por roles existentes y transición de revisión | CI 811–814 positiva; no acredita procedimiento oficial íntegro |
+| P06 | Gestión, aprobación independiente, historial y archivado | CI 811–814 positiva; interfaz específica 9a1aac5 pendiente |
+| P07 | Snapshot de perfil en modelo de examen y rechazo de archivado para nuevos modelos | CI 821–822 positiva |
+| P08 | Exportación JSON declarativa e importación local como borrador | CI 823–824 positiva general; prueba específica 9a1aac5 pendiente |
+| P09 | Referencia integrada, perfil sintético aprobado y dos plantillas | CI 795–798 y 821–822 positiva; selector específico 79d9170 pendiente |
+
+Evidencias CI: https://github.com/jlopfri921/ppddand-simu/actions/runs/48996987561 (812), https://github.com/jlopfri921/ppddand-simu/actions/runs/48997418550 (822), https://github.com/jlopfri921/ppddand-simu/actions/runs/48997517525 (824). Regresión de empaquetado 801–810: módulos nuevos ausentes del Dockerfile; corrección ee29926 comprobada en 811–812. Al consultar, 825–835 en ejecución. No declarar cierre automatizado definitivo antes de confirmar la última revisión funcional.
+
+Límites: la plantilla clásica es una adaptación, no reproducción oficial; acceso común, inicio del reloj según política existente, sin preguntas de reserva, confirmación no modal y aceptación visual humana pendiente. La plantilla efectiva es independiente del perfil y se fija por convocatoria. La matriz CSS de 48 combinaciones usa atributos DOM en Chromium, no 48 convocatorias reales; no certifica WCAG ni contraste exhaustivo. La importación no conserva aprobaciones externas; límite de 64 KiB en cliente, validación declarativa en servidor; no equivale a copia de seguridad integral. El perfil sintético no acredita reglas oficiales de cursos futuros. No se ha verificado reinicio específico con ambas plantillas ni aplicado el selector de perfiles al editor de actividad escrita. No promover a main, publicar ni declarar aceptación institucional.
