@@ -11,7 +11,15 @@ import re
 MAX_PAGES=500
 MAX_TEXT=100000
 SHA=re.compile(r"^[0-9a-f]{64}$")
-ITEM=re.compile(r"\bRE[_-]2S[_-][A-Z]{2,5}[_-]\d{1,3}[_-]\d{1,3}\b",re.IGNORECASE)
+ITEM=re.compile(r"(?<![A-Z0-9])RE[ \t_\-–]+2[ \t]*S[ \t_\-–]+([A-Z]{2,5})[ \t_\-–]+([0-9]{1,3})[ \t_\-–]+([0-9]{1,3})(?![A-Z0-9])",re.IGNORECASE)
+PRINTED_NUMBER=re.compile(r"(?im)^[ \t]*(?:pregunta|actividad|item|ítem)[ \t]+([0-9]{1,3})(?=[ \t.:)\-]|$)")
+
+def candidate_ids(text):
+    return sorted({"RE_2S_"+ "_".join(m.groups()).upper() for m in ITEM.finditer(text)})
+
+def printed_numbers(text):
+    # Evidence only; printed numbers are not globally unique question identifiers.
+    return sorted({int(m.group(1)) for m in PRINTED_NUMBER.finditer(text) if int(m.group(1))>0})
 
 def extract(manifest):
     from pypdf import PdfReader
@@ -43,7 +51,7 @@ def extract(manifest):
                     text=page.extract_text() or ""
                     truncated=len(text)>MAX_TEXT
                     text=text[:MAX_TEXT]
-                    row["pages"].append({"page":number,"text":text,"candidate_item_ids":sorted(set(m.group(0).upper().replace("-","_") for m in ITEM.finditer(text))),"review_required":True,"text_truncated":truncated,"status":"text_candidate" if text.strip() else "visual_review_required"})
+                    row["pages"].append({"page":number,"text":text,"candidate_item_ids":candidate_ids(text),"candidate_printed_numbers":printed_numbers(text),"review_required":True,"text_truncated":truncated,"status":"text_candidate" if text.strip() else "visual_review_required"})
         except Exception as exc:
             row["status"]="quarantined"
             row["error_type"]=type(exc).__name__
