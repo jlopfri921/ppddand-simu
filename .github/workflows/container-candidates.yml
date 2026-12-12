@@ -70,7 +70,7 @@ jobs:
           docker exec ppdd-candidate-db createdb -U postgres restored
           docker exec -i ppdd-candidate-db pg_restore -U postgres -d restored --exit-on-error < evidence/sample.dump
           test "$(docker exec ppdd-candidate-db psql -U postgres -d restored -Atc 'SELECT id FROM candidate_check')" = 1
-          docker exec ppdd-candidate-db psql -U postgres -c "SHOW server_encoding; SHOW lc_collate; SHOW lc_ctype;"
+          docker exec ppdd-candidate-db psql -U postgres -c "SHOW server_encoding; SELECT datname, datlocprovider, datcollate, datctype, datcollversion FROM pg_database WHERE datname=current_database();"
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
         with:
           version: v0.69.3
