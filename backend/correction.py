@@ -119,6 +119,18 @@ def score_item(q,choice,text=None,choices=None):
         hits=max(0,len(selected&correct)-len(selected-correct))
         score=(maximum*Decimal(hits)/Decimal(len(correct))).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP)
         return ("partial" if score>0 else "incorrect"),score,maximum
+    if q["type"]=="short_text" and q.get("short_text_policy") is not None:
+        if not text or not text.strip():return "omitted",Decimal(0),maximum
+        # Validate the immutable policy before applying it; do not infer tolerances.
+        from bank import ShortTextPolicy
+        policy=ShortTextPolicy.model_validate(q["short_text_policy"])
+        def normalize(v):
+            v=unicodedata.normalize("NFC",v.strip())
+            if policy.ignore_accents:
+                v=unicodedata.normalize("NFC","".join(c for c in unicodedata.normalize("NFD",v) if unicodedata.category(c)!="Mn"))
+            return v if policy.case_sensitive else v.casefold()
+        correct=normalize(text) in {normalize(v) for v in policy.accepted_answers}
+        return ("correct",maximum,maximum) if correct else ("incorrect",Decimal(0),maximum)
     if q["type"] in ("open_text","short_text"):
         return ("pending",None,maximum) if text and text.strip() else ("omitted",Decimal(0),maximum)
     if q["type"] not in ("single_choice","true_false","hotspot"):return "pending",None,maximum
