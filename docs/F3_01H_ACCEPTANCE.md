@@ -20,7 +20,7 @@ Evidencia posterior complementaria: [Dependency inventory #6](https://github.com
 | 02 Backend | Aceptado técnicamente en la base #1287 |
 | 03 Frontend | Aceptado técnicamente en la base #1287 |
 | 04 Persistencia y migraciones | Aceptada técnicamente en las bases verificadas |
-| 05 Seguridad y autorización | Pendiente |
+| 05 Seguridad y autorización | Aceptada técnicamente en la base #1287 |
 | 06 Infraestructura | Pendiente |
 | 07 Aceptación técnica integral | Pendiente |
 
@@ -37,3 +37,7 @@ Revisados los registros del job 150793845576 de CI #1287: 53 módulos fuente, ce
 ## F3.01h.04 — Persistencia y migraciones
 
 CI #1287 (job 150793845576): revisión Alembic 0052 observada en PostgreSQL, catálogo inicial y reinicio del backend superados; persistencia de publicación, respuestas cortas, corrección, IA determinista y montaje privado de solo lectura confirmadas. [Database upgrade #3](https://github.com/jlopfri921/ppddand-simu/actions/runs/49017310414), job 150770371405: 10/10 etapas positivas, incluidas preparación y limpieza; inicialización histórica, huellas de tablas, actualización 0050 a 0052, comparación de registros y rollback mediante copia. [Database recovery #6](https://github.com/jlopfri921/ppddand-simu/actions/runs/49017304815), job 150770353524: 12/12 etapas positivas; datos sintéticos, exportación y restauración integral, comparación del esquema y todas las tablas públicas, conexión de aplicación y reapertura HTTPS con identidad institucional y guarda comprobadas. Artefacto de evidencia 16635750605. Las ejecuciones especializadas corresponden a una base anterior; repetir recuperación y actualización en la candidata final. No acredita restauración de datos reales, tiempos de recuperación ni copias externas del almacén privado. Secret review #70 y Resource distribution review #21 positivas para 7e4abbf; CI #1305 en ejecución al registrar este apartado.
+
+## F3.01h.05 — Seguridad y autorización
+
+CI #1287, job 150793845576: matriz docente con 768 comprobaciones sobre 64 combinaciones de roles más rechazo de espacio desconocido (769 comprobaciones); inventario de 181 rutas con guardas detectadas y 12 públicas o de sesión. Superadas etapas de privacidad de validación, configuración de base de datos, bloqueo inicial de administración, recuperación, protección institucional, alta docente, guardas de lectura y escritura y flujo positivo HTTPS. Los registros confirman separación de roles institucionales y privacidad agregada, permisos de inventario, revocación de acceso a informes, sesiones múltiples, desactivación de liderazgo, privacidad del alumnado y revisiones de referencias externas. Los presets y agrupación de espacios se probaron en navegador con API simulada. [Secret review #71](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025670914) y [Resource distribution review #23](https://github.com/jlopfri921/ppddand-simu/actions/runs/49025670870) positivas para cbd6363; CI #1307 en ejecución al registrar este apartado. Aceptación técnica limitada a la base probada: no certifica RGPD, auditoría de penetración, permisos exhaustivos por objeto ni despliegue real. Repetir pruebas relevantes en candidata final.
