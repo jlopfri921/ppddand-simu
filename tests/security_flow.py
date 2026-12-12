@@ -1082,6 +1082,17 @@ assert detail["candidate"]["evidence"]["references"]==[released_ref]
 assert [h["revision"] for h in detail["history"]]==[3,2]
 assert all(h["teacher_id"]==teacher_id for h in detail["history"])
 assert detail["publication_allowed"] is False
+# Preview endpoints must enforce ownership before touching the private filesystem.
+for suffix in ("/preview/0","/media","/media/images/"+("a"*64),"/media/audio/"+("a"*64)):
+    call(anonymous,released_detail+suffix,expected=401)
+    call(applicator,released_detail+suffix,expected=403)
+    call(other_manager,released_detail+suffix,expected=404)
+call(teacher,released_detail+"/preview/-1",expected=404)
+call(teacher,released_detail+"/preview/1",expected=404)
+# Default deployment intentionally has no private mount.
+call(teacher,released_detail+"/preview/0",expected=503)
+call(teacher,released_detail+"/media",expected=503)
+print("Private preview access and unconfigured storage checks passed",flush=True)
 print("Released resource review authorization and audit passed",flush=True)
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
