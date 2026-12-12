@@ -11,7 +11,7 @@ permissions:
 jobs:
   policy:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     env:
       POSTGRES_PASSWORD: ci-only
     steps:
@@ -53,6 +53,38 @@ jobs:
                   assert str(services["backend"]["environment"]["SIMU_AI_ENABLED"]).lower()=="false"
               print(mode+": default port and privilege configuration verified")
           PY
+      - name: Validate clean installation and effective backend privileges
+        run: |
+          set -eu
+          docker compose up --build -d
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8080/api/health > evidence/health.json; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/api/health > evidence/health.json
+          python -c 'import json; assert json.load(open("evidence/health.json"))["database"]=="postgresql"'
+          docker compose exec -T backend cat /proc/1/status > evidence/backend-process-status.txt
+          python - <<'PY'
+          from pathlib import Path
+          status=dict(line.split(":",1) for line in Path("evidence/backend-process-status.txt").read_text().splitlines() if ":" in line)
+          assert status["Uid"].split()==["10001"]*4
+          assert status["NoNewPrivs"].strip()=="1"
+          for key in ("CapEff","CapPrm","CapBnd","CapAmb"):
+              assert int(status[key].strip(),16)==0, key
+          print("Effective backend UID, capabilities and NoNewPrivs verified")
+          PY
+          docker compose exec -T db psql -U ppdd -d ppdd -v ON_ERROR_STOP=1 -c "SELECT version_num FROM alembic_version;" > evidence/migration-head.txt
+          docker compose exec -T backend alembic current --check-heads
+          docker compose exec -T db sh -ec 'test "$(awk "/^Uid:/{print \$2}" /proc/1/status)" = "$(id -u postgres)"'
+          for service in db backend; do
+            cid=$(docker compose ps -q "$service")
+            test -n "$cid"
+            docker inspect "$cid" --format '{{json .HostConfig.PortBindings}}' | python -c 'import json,sys; assert not json.load(sys.stdin)'
+          done
+          curl -fsS http://127.0.0.1:8080/api/catalog/subjects | python -c 'import json,sys; assert {x["code"] for x in json.load(sys.stdin)["subjects"]}=={"LEN","MAT","ENG","FRA"}'
+      - name: Clean up disposable installation
+        if: always()
+        run: docker compose down -v --remove-orphans
       - uses: actions/upload-artifact@v4
         if: always()
         with:
