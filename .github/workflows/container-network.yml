@@ -9,6 +9,10 @@ on:
       - deploy/Dockerfile.caddy
       - backend/Dockerfile
       - frontend/Dockerfile
+      - frontend/.dockerignore
+      - 'frontend/scripts/**'
+      - frontend/package.json
+      - frontend/tsconfig.json
       - .github/workflows/container-network.yml
 permissions:
   contents: read
