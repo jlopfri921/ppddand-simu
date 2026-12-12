@@ -41,6 +41,7 @@ class Question(BaseModel):
     stimulus_version_id:int|None=Field(default=None,gt=0)
     type:Literal["single_choice","multiple_choice","matching","ordering","cloze","numeric","hotspot","table_fill","true_false","open_text","short_text"]
     options:list[str]=Field(default_factory=list,max_length=8)
+    option_image_ids:list[int|None]=Field(default_factory=list,max_length=8)
     table_headers:list[str]=Field(default_factory=list,max_length=8)
     table_rows:list[list[TableCell]]=Field(default_factory=list,max_length=12)
     image_id:int|None=Field(default=None,gt=0)
@@ -67,6 +68,10 @@ class Question(BaseModel):
         if not self.title.strip() or not self.prompt.strip():raise ValueError("Título y enunciado obligatorios")
         if any(not t.strip() or len(t)>60 for t in self.tags):raise ValueError("Etiquetas no válidas")
         if self.type!="multiple_choice" and self.selection_score_rules is not None:raise ValueError("Reglas explícitas solo para selección múltiple")
+        if self.option_image_ids:
+            if self.type not in ("single_choice","multiple_choice") or len(self.option_image_ids)!=len(self.options):raise ValueError("Imágenes de alternativas incompatibles")
+            ids=[i for i in self.option_image_ids if i is not None]
+            if not ids or any(i<=0 for i in ids) or len(set(ids))!=len(ids):raise ValueError("Imágenes de alternativas no válidas")
         if self.type!="table_fill" and (self.table_headers or self.table_rows):raise ValueError("Tabla incompatible")
         if self.type!="hotspot" and (self.image_id is not None or self.zones):raise ValueError("Zonas incompatibles")
         if self.type!="numeric" and (self.numeric_value is not None or self.numeric_tolerance!=0):raise ValueError("Configuración numérica incompatible")
@@ -128,6 +133,15 @@ def snapshot(conn,body,subject):
         img=conn.execute("SELECT description FROM bank_media WHERE id=%s AND subject_id=%s AND mime_type IN ('image/png','image/jpeg')",(body.image_id,subject)).fetchone()
         if not img or not img[0].strip():raise HTTPException(422,"Imagen compatible con descripción requerida")
         data["image_alt"]=img[0]
+    if body.option_image_ids:
+        data["option_images"]=[]
+        for mid in body.option_image_ids:
+            if mid is None:
+                data["option_images"].append(None)
+                continue
+            img=conn.execute("SELECT description FROM bank_media WHERE id=%s AND subject_id=%s AND mime_type IN ('image/png','image/jpeg')",(mid,subject)).fetchone()
+            if not img or not img[0].strip():raise HTTPException(422,"Imagen de alternativa compatible con descripción requerida")
+            data["option_images"].append({"id":mid,"alt":img[0]})
     if body.stimulus_version_id:
         row=conn.execute("SELECT v.content FROM bank_stimulus_versions v JOIN bank_stimuli s ON s.id=v.stimulus_id WHERE v.id=%s AND s.subject_id=%s",(body.stimulus_version_id,subject)).fetchone()
         if not row:raise HTTPException(422,"Estímulo incompatible con materia")
@@ -251,7 +265,7 @@ def transition_review(vid:int,body:ReviewTransition,user=Depends(manager)):
             if set(checks)!=set(REVIEW_CRITERIA) or "fail" in checks.values():raise HTTPException(422,"Complete favorablemente todas las comprobaciones")
             content=conn.execute("SELECT content FROM bank_question_versions WHERE id=%s",(vid,)).fetchone()[0]
             if content.get("type") in ("short_text","open_text") and checks["rubric"]!="pass":raise HTTPException(422,"Debe comprobar la rúbrica")
-            if content.get("image_id") and checks["media"]!="pass":raise HTTPException(422,"Debe comprobar el recurso visual")
+            if (content.get("image_id") or content.get("option_images")) and checks["media"]!="pass":raise HTTPException(422,"Debe comprobar el recurso visual")
         elif next_status!="draft" and checks:raise HTTPException(422,"Lista reservada a decisiones de revisión")
         conn.execute("UPDATE bank_question_versions SET review_status=%s WHERE id=%s",(next_status,vid))
         conn.execute("INSERT INTO question_review_events(version_id,actor_id,previous_status,next_status,note,checklist) VALUES (%s,%s,%s,%s,%s,%s)",(vid,user["id"],status,next_status,note,Jsonb(checks)))
