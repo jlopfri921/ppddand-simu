@@ -59,7 +59,6 @@ def spaces():
 
 @app.get("/api/public/identity")
 def public_identity():
-    from fastapi.responses import JSONResponse
     try:
         with psycopg.connect(connect_timeout=3) as conn:
             row=conn.execute("SELECT name FROM institution WHERE id=1").fetchone()
