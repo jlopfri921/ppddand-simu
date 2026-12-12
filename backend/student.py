@@ -136,6 +136,8 @@ def exam(request:Request,response:Response):
         # Explicit allowlist: never send answer keys, scores or teacher metadata.
         questions=[{"id":q["id"],"type":q["type"],"prompt":q["prompt"],"options":q.get("options",[])} for q in content["questions"]]
         for public,source in zip(questions,content["questions"]):
+            if source["type"] in ("single_choice","multiple_choice") and source.get("option_images"):
+                public["option_images"]=[{"id":i["id"],"alt":i["alt"]} if i is not None else None for i in source["option_images"]]
             if source["type"]=="hotspot":
                 public["image_id"]=source["image_id"]
                 public["image_alt"]=source["image_alt"]
@@ -266,6 +268,7 @@ def stimulus_image(mid:int,request:Request):
         cid,pos,submitted,content=active_attempt(conn,request)
         allowed={i["id"] for i in content["stimulus"].get("images",[])}|{q["image_id"] for q in content["questions"] if q["type"]=="hotspot"}
         allowed.update(i["id"] for u in content.get("units",[]) for i in u["stimulus"].get("images",[]))
+        allowed.update(i["id"] for q in content["questions"] if q["type"] in ("single_choice","multiple_choice") for i in q.get("option_images",[]) if i is not None)
         if submitted or mid not in allowed:
             raise HTTPException(404,"Imagen no disponible")
         row=conn.execute("SELECT mime_type,payload FROM bank_media WHERE id=%s AND mime_type IN ('image/png','image/jpeg')",(mid,)).fetchone()
