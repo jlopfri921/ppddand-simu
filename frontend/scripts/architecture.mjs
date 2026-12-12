@@ -9,7 +9,7 @@ if(config.error) throw Error("Unreadable tsconfig");
 const parsed=ts.parseJsonConfigFileContent(config.config,ts.sys,path.dirname(configPath));
 if(parsed.errors.length || !parsed.options.strict) throw Error("Invalid or non-strict TypeScript configuration");
 const program=ts.createProgram(parsed.fileNames,parsed.options);
-const files=program.getSourceFiles().filter(f=>!f.isDeclarationFile&&f.fileName.startsWith(root+path.sep));
+const files=program.getSourceFiles().filter(f=>!f.isDeclarationFile&&path.resolve(f.fileName).startsWith(root+path.sep));
 const relative=f=>path.relative(root,f).replaceAll(path.sep,"/");
 const graph=new Map();
 const inventory=[];
@@ -22,7 +22,7 @@ for(const file of files){
     if(spec&&ts.isStringLiteral(spec)&&spec.text.startsWith(".")&&!spec.text.endsWith(".css")){
       const resolved=ts.resolveModuleName(spec.text,file.fileName,parsed.options,ts.sys).resolvedModule;
       if(!resolved) throw Error("Unresolved local import: "+relative(file.fileName)+" -> "+spec.text);
-      if(resolved.resolvedFileName.startsWith(root+path.sep)) imports.add(relative(resolved.resolvedFileName));
+      if(path.resolve(resolved.resolvedFileName).startsWith(root+path.sep)) imports.add(relative(resolved.resolvedFileName));
     }
     ts.forEachChild(node,visit);
   }
