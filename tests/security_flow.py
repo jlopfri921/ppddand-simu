@@ -1044,6 +1044,29 @@ call(next30,"/api/student/login","POST",short_login(1,1))
 assert call(next30,"/api/student/exam")["answers"]=={}
 assert call(applicator,short_fixtures[1][1]+"/supervision")["participants"][0]["assigned_seconds"]==1800
 call(next30,"/api/student/submit","POST",{})
+# A disconnected adapted participant keeps the deadline until an authorized pause.
+question30=call(adapted30,"/api/student/exam")["questions"][0]["id"]
+call(adapted30,"/api/student/answers/"+question30,"PUT",{"text":"Respuesta conservada tras incidencia temporal CI"})
+ci_sql(f"UPDATE participants SET last_seen=clock_timestamp()-interval '45 seconds' WHERE convocation_id={first30} AND position=2")
+offline30=call(applicator,path30+"/supervision")["participants"][1]
+assert not offline30["recent_activity"] and offline30["paused_at"] is None
+assert offline30["effective_deadline"]==stats30[1]["effective_deadline"]
+call(adapted30,"/api/student/heartbeat","POST",{})
+assert call(applicator,path30+"/supervision")["participants"][1]["effective_deadline"]==offline30["effective_deadline"]
+paused30=call(applicator,path30+"/participants/2/pause","POST",{"reason":"connection"})
+assert 0<paused30["remaining_seconds"]<=2700
+call(adapted30,"/api/student/exam",expected=401)
+call(adapted30,"/api/student/login","POST",short_login(0,2),409)
+resume30={"interruption_id":paused30["interruption_id"],"compensation_seconds":0}
+resumed30=call(applicator,path30+"/participants/2/resume","POST",resume30)
+assert resumed30["awaiting_reconnection"] and resumed30["expires_at"] is None
+assert call(applicator,path30+"/supervision")["participants"][1]["resume_remaining_seconds"]==paused30["remaining_seconds"]
+call(adapted30,"/api/student/login","POST",short_login(0,2))
+reconnected30=call(applicator,path30+"/supervision")["participants"][1]
+assert reconnected30["started_at"]==stats30[1]["started_at"]
+assert reconnected30["resume_remaining_seconds"] is None
+assert reconnected30["assigned_seconds"]==2700
+assert call(adapted30,"/api/student/exam")["answers"][question30]["text"]=="Respuesta conservada tras incidencia temporal CI"
 call(adapted30,"/api/student/submit","POST",{})
 for _,path,_ in short_fixtures:
     call(applicator,path+"/close","POST",{})
