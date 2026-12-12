@@ -4,6 +4,7 @@ on:
   push:
     branches: [feature/initial-architecture]
     paths:
+      - deploy/Dockerfile.postgres
       - backend/Dockerfile
       - frontend/Dockerfile
       - compose.yml
@@ -24,8 +25,8 @@ jobs:
           set -eu
           mkdir -p image-lock
           {
-            awk 'toupper($1)=="FROM" {print $2}' backend/Dockerfile frontend/Dockerfile
-            docker compose -f compose.yml -f compose.https.yml config --format json | python -c 'import json,sys; print("\n".join(s["image"] for s in json.load(sys.stdin)["services"].values() if s.get("image")))'
+            awk 'toupper($1)=="FROM" {print $2}' backend/Dockerfile frontend/Dockerfile deploy/Dockerfile.postgres
+            docker compose -f compose.yml -f compose.https.yml config --format json | python -c 'import json,sys; print("\n".join(s["image"] for s in json.load(sys.stdin)["services"].values() if s.get("image") and not s.get("build")))'
           } | sort -u > image-lock/references.txt
           while IFS= read -r ref; do
             name=$(printf '%s' "$ref" | tr '/:@' '___')
