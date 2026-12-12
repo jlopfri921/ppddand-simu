@@ -4,6 +4,7 @@ on:
   push:
     branches: [feature/initial-architecture]
     paths:
+      - deploy/Dockerfile.caddy
       - deploy/Dockerfile.postgres
       - backend/Dockerfile
       - frontend/Dockerfile
@@ -27,8 +28,7 @@ jobs:
           mkdir -p container-evidence
           docker compose -f compose.yml -f compose.https.yml config --images > container-evidence/images.txt
           docker compose -f compose.yml -f compose.https.yml config --format json > "$RUNNER_TEMP/compose-inventory.json"
-          docker compose -f compose.yml -f compose.https.yml pull gateway
-          docker compose build --pull db backend frontend
+          docker compose -f compose.yml -f compose.https.yml build --pull db backend frontend gateway
       - name: Record actual images and package inventories
         run: |
           set -eu
@@ -51,6 +51,21 @@ jobs:
             ' > "container-evidence/$service-license-paths.txt"
             echo "$service: $(wc -l < "container-evidence/$service-packages.txt") package inventory lines"
           done
+      - name: Trace vulnerable backend package dependencies
+        run: |
+          image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"]["backend"].get("image") or d["name"]+"-backend")' "$RUNNER_TEMP/compose-inventory.json")
+          docker run --rm --entrypoint sh "$image" -ec '
+            for package in libmbedcrypto16 libxml2; do
+              echo "=== $package ==="
+              dpkg-query -W "$package"
+              apt-cache rdepends --installed "$package"
+              dpkg-query -W -f="\${Package}\t\${Depends}\t\${Pre-Depends}\n"
+            done
+            echo "=== FFmpeg and Poppler shared libraries ==="
+            ldd "$(command -v ffmpeg)"
+            ldd "$(command -v pdftoppm)"
+          ' > container-evidence/backend-dependency-trace.txt
+          head -n 25 container-evidence/backend-dependency-trace.txt
       - name: Install Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
