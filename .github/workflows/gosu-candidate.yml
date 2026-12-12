@@ -81,6 +81,35 @@ jobs:
               if r.get("Type")=="gobinary":
                   print("Effective Go binary:",r.get("Target"))
           PY
+      - name: Compare baseline and candidate scanner coverage
+        run: |
+          set -eu
+          docker build --pull -f deploy/Dockerfile.postgres -t ppdd-db-baseline:local deploy
+          for variant in baseline candidate; do
+            cid=$(docker create "ppdd-db-$variant:local")
+            mkdir -p "$RUNNER_TEMP/rootfs-$variant"
+            docker export "$cid" | tar -xf - -C "$RUNNER_TEMP/rootfs-$variant"
+            docker rm -v "$cid"
+            trivy --cache-dir "$RUNNER_TEMP/trivy-$variant" rootfs --scanners vuln --list-all-pkgs --format json --exit-code 0 --timeout 5m --output "evidence/$variant-rootfs.json" "$RUNNER_TEMP/rootfs-$variant"
+            trivy --cache-dir "$RUNNER_TEMP/trivy-$variant" image --image-src docker --scanners vuln --list-all-pkgs --format json --exit-code 0 --timeout 5m --output "evidence/$variant-image.json" "ppdd-db-$variant:local"
+          done
+          python - <<'PY'
+          import json, collections
+          for variant in ("baseline","candidate"):
+              for mode in ("rootfs","image"):
+                  data=json.load(open(f"evidence/{variant}-{mode}.json"))
+                  results=data.get("Results") or []
+                  assert results, (variant,mode,"no targets")
+                  os_results=[r for r in results if r.get("Class")=="os-pkgs"]
+                  assert any(r.get("Packages") for r in os_results), (variant,mode,"missing OS inventory")
+                  findings=[v for r in results for v in r.get("Vulnerabilities") or []]
+                  print(variant,mode,"OS package count",sum(len(r.get("Packages") or []) for r in os_results),"severity",dict(collections.Counter(v["Severity"] for v in findings)))
+                  for r in results:
+                      if r.get("Type")=="gobinary":
+                          print(variant,mode,"Go target",r.get("Target"),"packages",len(r.get("Packages") or []))
+                  if variant=="baseline":
+                      assert any("gosu" in str(r.get("Target")) and r.get("Type")=="gobinary" for r in results), (mode,"baseline Go positive control missing")
+          PY
       - name: Scan candidate
         run: |
           trivy image --image-src docker --scanners vuln --format json --exit-code 0 --timeout 5m --output evidence/trivy.json ppdd-db-candidate:local
