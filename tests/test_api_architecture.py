@@ -69,6 +69,9 @@ for route in routes:
     if require_admin in calls or "require_admin" in direct: guards.append("admin")
     if require_teacher in calls or "require_teacher" in direct: guards.append("teacher")
     if "active_attempt" in direct: guards.append("student_attempt")
+    if route.endpoint.__module__=="student" and route.endpoint.__name__=="me":
+        # This endpoint has its own persisted-session query, not active_attempt.
+        guards.append("student_session_manual")
     for method in sorted(route.methods):
         key=(method,route.path)
         inventory.append({"method":method,"path":route.path,"endpoint":route.endpoint.__module__+"."+route.endpoint.__name__,"classification":"public_or_session_entry" if key in public else "guard_detected" if guards else "manual_review","guards":guards})
