@@ -1811,6 +1811,58 @@ print("Approved profile selection and historical exam snapshot passed",flush=Tru
 assert [x["status"] for x in call(teacher,vp+"/events")["events"]]==["draft","in_review","draft","in_review","approved","archived"]
 print("Declarative profile lifecycle and independent approval passed",flush=True)
 
+# Report exports over authenticated HTTPS, with two distinct owners.
+def report_actor(name,role):
+    actor=client()
+    account=call(admin,"/api/admin/teachers","POST",{"idea_id":name,"email":name+"@example.invalid","roles":[role]},201)
+    secret=secrets.token_urlsafe(24)
+    call(actor,"/api/teacher/activate","POST",{"code":account["activation_code"],"password":secret})
+    call(actor,"/api/teacher/login","POST",{"idea_id":name,"password":secret})
+    return actor,account["id"]
+report_owner,report_owner_id=report_actor("ci_report_owner","results")
+report_other,_=report_actor("ci_report_other","leadership")
+rp="/api/teacher/reports/"
+body={"request":{"convocation_id":short_cid,"recipient":"etcp","purpose":"Contraste sintético de comprensión & expresión"},"actions":[{"need":"Lectura","action":"Refuerzo de comprensión","responsible":"Departamento","deadline":"2027-01-30","indicator":"Seguimiento","target":"80 %","review":"Revisión final"}]}
+call(anonymous,rp+"drafts",expected=401)
+call(applicator,rp+"drafts",expected=403)
+saved_report=call(report_owner,rp+"drafts","POST",body,201)
+assert saved_report["revision"]==1 and saved_report["content"]["report"]["statistics"]["suppressed"]
+dp=rp+"drafts/"+str(saved_report["id"])
+assert call(report_other,rp+"drafts")["drafts"]==[]
+call(report_other,dp,expected=404)
+from zipfile import ZipFile
+from xml.etree import ElementTree as ET
+for fmt,mime in (("pdf","application/pdf"),("docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document")):
+    url=dp+"/"+fmt+"?expected_revision=1"
+    call(anonymous,url,expected=401)
+    call(applicator,url,expected=403)
+    call(report_other,url,expected=404)
+    call(report_owner,dp+"/"+fmt+"?expected_revision=2",expected=409)
+    with report_owner.open(base+url,timeout=15) as result:
+        assert result.headers.get_content_type()==mime
+        assert result.headers["Cache-Control"]=="no-store"
+        data=result.read()
+    if fmt=="pdf":
+        text=" ".join(page.extract_text() for page in PdfReader(BytesIO(data)).pages)
+    else:
+        with ZipFile(BytesIO(data)) as z:
+            assert z.testzip() is None
+            text=" ".join(ET.fromstring(z.read("word/document.xml")).itertext())
+    text=" ".join(text.split())
+    for phrase in ("Contraste sintético de comprensión & expresión","Datos suprimidos por privacidad.","Refuerzo de comprensión","ETCP","2027-01-30"):
+        assert phrase in text,(fmt,phrase)
+    assert "evidence_token" not in text
+    assert "Inscritos:" not in text
+call(report_other,dp,"PUT",{**body,"expected_revision":1},404)
+call(report_other,dp,"DELETE",expected=404)
+updated=call(report_owner,dp,"PUT",{**body,"expected_revision":1})
+assert updated["revision"]==2
+for fmt in ("pdf","docx"):
+    call(report_owner,dp+"/"+fmt+"?expected_revision=1",expected=409)
+call(report_owner,dp,"DELETE")
+call(report_owner,dp,expected=404)
+print("Authenticated report export, ownership, revision and suppression checks passed",flush=True)
+
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)
