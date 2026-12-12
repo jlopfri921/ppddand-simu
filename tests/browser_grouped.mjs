@@ -8,6 +8,11 @@ try {
  const subject={id:1,name:"Francés"};
  const rubric={id:5,version:2,version_id:10,subject_id:1,content:{title:"Rúbrica sintética",criteria:[{levels:[{points:"0"},{points:"3"}]}]}};
  const questions=[1,2].map(id=>({id,version_id:id,version:1,review_status:"validated",content:{title:"Pregunta escrita "+id,prompt:"Respuesta "+id,type:"open_text",points:"3",stimulus:""}}));
+ questions[0].content.curriculum={profile:"Perfil A",specific_competencies:["CE1","CE2"],assessment_criteria:["CR1"],basic_knowledge:["SB1"],cognitive_processes:["Inferencia"],skill:"Comprensión"};
+ questions[0].content.difficulty="advanced";
+ questions[0].content.difficulty_basis="documented";
+ questions[1].content.curriculum={profile:"Perfil B",specific_competencies:["CE1"]};
+ questions[1].content.difficulty="intermediate";
  let saved;
  const oldRubric={id:9,version:1,content:{title:"Rúbrica histórica",criteria:[{levels:[{points:"0"},{points:"6"}]}]}};
  const oldQuestions=[101,102].map((version_id,i)=>({id:i+1,version_id,subject_id:1,version:1,review_status:"validated",content:{title:"Pregunta histórica "+(i+1),prompt:"Texto histórico",type:"open_text",points:"5",stimulus:""}}));
@@ -55,6 +60,21 @@ try {
  assert.equal(await minutes.inputValue(),"60");
  await minutes.selectOption("30");
  for(const q of questions)await page.locator("article").filter({has:page.getByText(q.content.title,{exact:true})}).getByRole("button",{name:"Añadir a unidad",exact:true}).click();
+ const unitCoverage=page.locator("details").filter({has:page.locator("summary").getByText("Cobertura curricular de la unidad",{exact:true})});
+ const examCoverage=page.locator("details").filter({has:page.locator("summary").getByText("Cobertura curricular del examen",{exact:true})});
+ for(const panel of [unitCoverage,examCoverage]){
+  await panel.locator("summary").click();
+  await panel.getByText("2 preguntas seleccionadas · 2 con clasificación avanzada · 0 sin clasificación avanzada · 0 pendientes de recuperar.",{exact:true}).waitFor();
+  await panel.getByText("Competencias específicas (2): CE1 · CE2",{exact:true}).waitFor();
+  await panel.getByText("Advertencia: perfiles curriculares diferentes.",{exact:true}).waitFor();
+  await panel.getByText("Dificultad: básica 0 · intermedia 0 · avanzada 1 · no determinada 1.",{exact:true}).waitFor();
+ }
+ await page.getByRole("button",{name:"Quitar",exact:true}).last().click();
+ await examCoverage.getByText("1 preguntas seleccionadas · 1 con clasificación avanzada · 0 sin clasificación avanzada · 0 pendientes de recuperar.",{exact:true}).waitFor();
+ assert.equal(await examCoverage.getByText("Advertencia: perfiles curriculares diferentes.",{exact:true}).count(),0);
+ await page.locator("article").filter({has:page.getByText(questions[1].content.title,{exact:true})}).getByRole("button",{name:"Añadir a unidad",exact:true}).click();
+ await examCoverage.getByText("2 preguntas seleccionadas · 2 con clasificación avanzada · 0 sin clasificación avanzada · 0 pendientes de recuperar.",{exact:true}).waitFor();
+ console.log("Curricular coverage counts, mixed profiles and unknown difficulty passed (mock API)");
  await page.getByRole("button",{name:"Añadir rúbrica agrupada"}).click();
  await page.getByRole("combobox",{name:/^Rúbrica/}).selectOption("10");
  await page.getByRole("checkbox",{name:"Pregunta escrita 1",exact:true}).check();
@@ -79,6 +99,8 @@ try {
  assert.equal(await page.getByRole("combobox",{name:/^Rúbrica/}).inputValue(),"9");
  assert.equal(await minutes.inputValue(),"60");
  assert.ok(historicalReads>=2&&rubricReads>=1);
+ assert.match(await examCoverage.textContent(),/2 preguntas seleccionadas · 0 con clasificación avanzada · 2 sin clasificación avanzada · 0 pendientes de recuperar/);
+ assert.match(await examCoverage.textContent(),/no determinada 2/);
  await page.getByRole("button",{name:"Guardar modelo completo"}).click();
  await page.getByText("Modelo guardado: versión 99",{exact:false}).waitFor();
  assert.deepEqual(saved.units[0].question_version_ids,[101,102]);
