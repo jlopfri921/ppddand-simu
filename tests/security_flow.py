@@ -427,8 +427,14 @@ assert stats["participants"][0]["finish_reason"]=="timeout"
 call(applicator,tpath+"/participants/1/recover-expired","POST",{**recovery,"recovery_seconds":14400},422)
 # Last saved answer can be more recent than simulated last_seen. Age both in CI.
 ci_sql(f"UPDATE student_answers SET updated_at=clock_timestamp()-interval '120 seconds' WHERE convocation_id={tid} AND position=1")
+# Regression for varchar(100) audit truncation: retain a full 500-character explanation.
+recovery["justification"]=("Incidencia técnica acreditada por el aplicador. "*20)[:500]
 recovered=call(applicator,tpath+"/participants/1/recover-expired","POST",recovery)
 assert recovered["remaining_seconds"]==10
+history=call(applicator,tpath+"/supervision")["interruptions"]
+event=next(i for i in history if i["id"]==recovered["interruption_id"])
+assert event["justification"]==recovery["justification"].strip()
+assert len(event["justification"])>100
 call(applicator,tpath+"/participants/1/recover-expired","POST",recovery,409)
 call(applicator,tpath+"/participants/1/resume","POST",{"interruption_id":recovered["interruption_id"],"compensation_seconds":1},422)
 call(applicator,tpath+"/participants/1/resume","POST",{"interruption_id":recovered["interruption_id"],"compensation_seconds":0})
