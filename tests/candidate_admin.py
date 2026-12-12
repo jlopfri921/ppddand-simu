@@ -148,5 +148,43 @@ assert call(applicator,path+"/supervision")["status"]=="open"
 call(manager,path+"/visual-template","PUT",{"visual_template":"modern"},404)
 assert next(x for x in call(manager,"/api/teacher/convocations")["convocations"] if x["id"]==cid)["visual_template"]=="classic"
 print("Candidate credentials, participant preparation and opening passed")
+# Exercise real pupil sessions with credentials extracted only in memory.
+from io import BytesIO
+from pypdf import PdfReader
+import re
+reader = PdfReader(BytesIO(pdf))
+assert len(reader.pages)==5
+card_text = reader.pages[0].extract_text()
+passwords = re.findall(r"Clave: ([A-Za-z0-9_-]+)", card_text)
+assert len(passwords)>=2
+student, second = client(), client()
+def pupil_login(position):
+    return {"convocation":f"SIM-{cid}","username":f"SIM{cid}-{position:02d}","password":passwords[position-1]}
+call(anon,"/api/student/login","POST",{**pupil_login(1),"password":"invalid-credential-123"},401)
+call(anon,"/api/student/me",expected=401)
+call(student,"/api/student/login","POST",pupil_login(1))
+assert call(student,"/api/student/me")["visual_template"]=="classic"
+exam=call(student,"/api/student/exam")
+assert len(exam["questions"])==2
+assert all(set(q)=={"id","type","prompt","options"} for q in exam["questions"])
+qid=exam["questions"][0]["id"]
+call(student,"/api/student/answers/"+qid,"PUT",{"choice":0,"review":True})
+call(student,"/api/student/answers/"+qid,"PUT",{"choice":99,"review":False},422)
+call(student,"/api/student/heartbeat","POST",{})
+call(second,"/api/student/login","POST",pupil_login(2))
+assert qid not in call(second,"/api/student/exam")["answers"]
+call(applicator,path+"/participants/1/lock","PUT",{"locked":True})
+call(student,"/api/student/exam",expected=401)
+call(applicator,path+"/participants/1/lock","PUT",{"locked":False})
+call(student,"/api/student/login","POST",pupil_login(1))
+assert call(student,"/api/student/exam")["answers"][qid]=={"choice":0,"review":True}
+stats=call(applicator,path+"/supervision")["participants"][0]
+assert stats["started_at"] and stats["effective_deadline"]
+assert abs((datetime.fromisoformat(stats["effective_deadline"].replace("Z","+00:00"))-datetime.fromisoformat(stats["started_at"].replace("Z","+00:00"))).total_seconds()-stats["assigned_seconds"])<1
+call(student,"/api/student/submit","POST",{})
+call(student,"/api/student/answers/"+qid,"PUT",{"choice":1},409)
+assert call(applicator,path+"/supervision")["participants"][0]["finish_reason"]=="voluntary"
+print("Candidate pupil session passed")
+
 
 print("Candidate administrator bootstrap, recovery enrollment and teacher management passed")
