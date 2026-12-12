@@ -47,7 +47,7 @@ jobs:
         run: |
           set -eu
           docker compose run --rm --no-deps -T backend alembic upgrade head
-          test "$(docker compose exec -T db psql -X -U ppdd -d ppdd -Atc 'SELECT version_num FROM alembic_version')" = 0053
+          test "$(docker compose exec -T db psql -X -U ppdd -d ppdd -Atc 'SELECT version_num FROM alembic_version')" = 0054
           docker compose exec -T db psql -X -U ppdd -d ppdd -At -v ON_ERROR_STOP=1 <<'SQL' > "$RUNNER_TEMP/after.txt"
           SET timezone TO 'UTC';
           SELECT format('SELECT %L, count(*), md5(coalesce(string_agg(md5(to_jsonb(t)::text), '''' ORDER BY md5(to_jsonb(t)::text)), '''')) FROM %I.%I t;',tablename,schemaname,tablename) FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('alembic_version','analysis_references','report_drafts','ai_correction_proposals') ORDER BY tablename;
@@ -55,7 +55,7 @@ jobs:
           SQL
           diff -u "$RUNNER_TEMP/before.txt" "$RUNNER_TEMP/after.txt"
           docker compose exec -T db psql -X -U ppdd -d ppdd -At -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.analysis_references'),to_regclass('public.report_drafts');" | grep -Fx 'analysis_references|report_drafts'
-          echo '0050 to 0053: existing table fingerprints match' | tee evidence/upgrade.txt
+          echo '0050 to 0054: existing table fingerprints match' | tee evidence/upgrade.txt
       - name: Verify upgraded application and backup rollback
         run: |
           set -eu
