@@ -1,12 +1,10 @@
 import {useEffect,useState} from "react";
-import DataTables,{type DataTable,TableView} from "./DataTables";
-import DataCharts,{type DataChart,ChartView} from "./DataCharts";
-import MathResources,{type Geometry,type MathExpression,GeometryView,ExpressionView} from "./MathResources";
-export type VisualResources={geometries?:Geometry[];expressions?:MathExpression[];charts?:DataChart[];tables?:DataTable[];image_ids?:number[]};
-export type VisualStimulus=Omit<VisualResources,"image_ids">&{text?:string;images?:{id:number;alt:string}[]};
-export function VisualView({stimulus,student=false}:{stimulus:VisualStimulus;student?:boolean}){
-return <>{stimulus.images?.map(i=><img key={i.id} src={(student?"/api/student/images/":"/api/teacher/bank/media/")+i.id+"/content"} alt={i.alt} style={{display:"block",maxWidth:"100%",height:"auto"}}/>)}{stimulus.tables?.map((t,i)=><TableView key={i} table={t}/>)}{stimulus.charts?.map((c,i)=><ChartView key={i} chart={c}/>)}{stimulus.geometries?.map((g,i)=><GeometryView key={i} g={g}/>)}{stimulus.expressions?.map((e,i)=><ExpressionView key={i} e={e}/>)}</>
-}
+import DataTables,{type DataTable} from "./DataTables";
+import DataCharts,{type DataChart} from "./DataCharts";
+import MathResources,{type Geometry,type MathExpression} from "./MathResources";
+import type {VisualResources} from "./VisualView";
+export type {VisualResources,VisualStimulus} from "./VisualView";
+export {VisualView} from "./VisualView";
 export default function UnitResources({subject,value,onChange}:{subject:number;value:VisualResources;onChange:(v:VisualResources)=>void}){
 const [media,setMedia]=useState<{id:number;title:string;description:string;mime_type:string}[]>([]),[offset,setOffset]=useState(0),[message,setMessage]=useState("");
 useEffect(()=>{let active=true;fetch("/api/teacher/bank/media?subject_id="+subject+"&limit=50&offset="+offset,{cache:"no-store"}).then(async r=>{if(!r.ok)throw Error("Biblioteca no disponible");return r.json()}).then(d=>{if(active)setMedia(d.media)}).catch(e=>{if(active)setMessage(e.message)});return()=>{active=false}},[subject,offset]);
