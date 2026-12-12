@@ -50,6 +50,34 @@ jobs:
             ' > "container-evidence/$service-license-paths.txt"
             echo "$service: $(wc -l < "container-evidence/$service-packages.txt") package inventory lines"
           done
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@v0.2.4
+        with:
+          version: v0.69.3
+      - name: Scan runtime images
+        run: |
+          set -eu
+          trivy --version > container-evidence/trivy-version.txt
+          for service in db gateway backend frontend; do
+            image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"][sys.argv[2]].get("image") or d["name"]+"-"+sys.argv[2])' "$RUNNER_TEMP/compose-inventory.json" "$service")
+            trivy image --image-src docker --scanners vuln --format json --exit-code 0 --timeout 5m --output "container-evidence/$service-trivy.json" "$image"
+          done
+          python - <<'PY'
+          import json, pathlib, collections
+          failed = False
+          for service in ("db", "gateway", "backend", "frontend"):
+              data = json.loads(pathlib.Path(f"container-evidence/{service}-trivy.json").read_text())
+              if not data.get("Results"):
+                  raise RuntimeError(f"No scan results for {service}")
+              findings = [v for result in data["Results"] for v in (result.get("Vulnerabilities") or [])]
+              counts = collections.Counter(v["Severity"] for v in findings)
+              print(service, "severity counts:", dict(counts))
+              for v in findings:
+                  if v["Severity"] in ("HIGH", "CRITICAL"):
+                      print(service, v["VulnerabilityID"], v["PkgName"], v["InstalledVersion"], "fixed:", v.get("FixedVersion",""), v["Severity"])
+                      failed = True
+          raise SystemExit(int(failed))
+          PY
       - name: Record evidence integrity
         if: always()
         run: |
