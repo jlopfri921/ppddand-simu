@@ -38,3 +38,41 @@ for invalid in ("NaN","Infinity","1e3","1/2","1.000,25","abc"):
     except ValueError:pass
     else:raise AssertionError(invalid)
 print("Question scoring and numeric parsing checks passed")
+
+# Explicit rules must differ from the legacy proportional formula.
+from bank import Question
+from pydantic import ValidationError
+rules=[{"indices":[0,2],"points":"4"},{"indices":[0],"points":"1.25"},{"indices":[2],"points":"0.50"}]
+for selected,status,points in [([2,0],"correct",4),([0],"partial",1.25),([2],"partial",0.5),([0,1],"incorrect",0),([0,1,2],"incorrect",0),([],"omitted",0)]:
+    check("multiple_choice",(status,points),choices=selected,correct_indices=[0,2],selection_score_rules=rules)
+base={"title":"Synthetic rules","prompt":"Select","type":"multiple_choice","options":["A","B","C","D"],"correct_indices":[0,2],"points":"4","selection_score_rules":rules}
+q=Question.model_validate(base)
+assert Question.model_validate(q.model_dump(mode="json")).selection_score_rules==q.selection_score_rules
+for changes in [
+    {"selection_score_rules":[]},
+    {"selection_score_rules":rules[1:]},
+    {"selection_score_rules":rules+[{"indices":[2,0],"points":"1"}]},
+    {"selection_score_rules":rules+[{"indices":[8],"points":"1"}]},
+    {"selection_score_rules":rules+[{"indices":[1,1],"points":"1"}]},
+    {"selection_score_rules":rules+[{"indices":[1],"points":"-1"}]},
+    {"selection_score_rules":rules+[{"indices":[1],"points":"5"}]},
+    {"selection_score_rules":rules+[{"indices":[1],"points":"4"}]},
+    {"scoring":"partial"},
+    {"points":"3"},
+]:
+    try:Question.model_validate({**base,**changes})
+    except ValidationError:pass
+    else:raise AssertionError(changes)
+from exams import UnitInput
+unit={"title":"Synthetic group","question_version_ids":[1,2,3],"grouped_rubrics":[{"title":"Written block","question_version_ids":[1,2],"rubric_version_id":1}]}
+assert UnitInput.model_validate(unit).grouped_rubrics[0].question_version_ids==[1,2]
+for changes in [
+    {"grouped_rubrics":[{"title":"Invalid","question_version_ids":[1,4],"rubric_version_id":1}]},
+    {"grouped_rubrics":[{"title":"Invalid","question_version_ids":[1,1],"rubric_version_id":1}]},
+    {"grouped_rubrics":unit["grouped_rubrics"]+[{"title":"Overlap","question_version_ids":[2,3],"rubric_version_id":1}]},
+    {"points_override":{1:"2"}},
+]:
+    try:UnitInput.model_validate({**unit,**changes})
+    except ValidationError:pass
+    else:raise AssertionError(changes)
+print("Explicit selection scoring and grouped rubric input validation passed")
