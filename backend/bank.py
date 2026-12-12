@@ -51,6 +51,27 @@ class ShortTextPolicy(BaseModel):
             raise ValueError("Respuestas breves vacías, duplicadas o demasiado largas")
         return self
 
+class CurriculumMetadata(BaseModel):
+    """Optional local mapping; a documentary reference does not certify equivalence."""
+    profile:str=Field(default="",max_length=160)
+    specific_competencies:list[str]=Field(default_factory=list,max_length=20)
+    assessment_criteria:list[str]=Field(default_factory=list,max_length=20)
+    basic_knowledge:list[str]=Field(default_factory=list,max_length=30)
+    mapping_basis:Literal["unspecified","teacher_estimate","documented"]="unspecified"
+    reference:str=Field(default="",max_length=1000)
+    @model_validator(mode="after")
+    def check_mapping(self):
+        for key in ("specific_competencies","assessment_criteria","basic_knowledge"):
+            values=[unicodedata.normalize("NFC",v.strip()) for v in getattr(self,key)]
+            if any(not v or len(v)>300 for v in values) or len({v.casefold() for v in values})!=len(values):
+                raise ValueError("Referencias curriculares vacías, duplicadas o demasiado largas")
+            setattr(self,key,values)
+        self.profile=self.profile.strip()
+        self.reference=self.reference.strip()
+        if self.mapping_basis=="documented" and (not self.reference or not self.profile):
+            raise ValueError("La clasificación documentada requiere perfil y referencia")
+        return self
+
 class Question(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     prompt:str=Field(min_length=1,max_length=4000)
@@ -75,6 +96,7 @@ class Question(BaseModel):
     correct_index:int|None=Field(default=None,ge=0)
     points:Decimal=Field(default=Decimal("1"),gt=0,le=100,decimal_places=2)
     rubric_version_id:int|None=Field(default=None,gt=0)
+    curriculum:CurriculumMetadata|None=None
     competency:str=Field(default="",max_length=160)
     criterion:str=Field(default="",max_length=300)
     content_area:str=Field(default="",max_length=160)
