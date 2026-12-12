@@ -1,0 +1,79 @@
+# Instalación y primer arranque
+
+Guía de la candidata interna, todavía identificada como 0.1.0-dev. No es autorización de publicación ni de tratamiento de datos reales. Utilizar únicamente datos ficticios en un equipo autorizado.
+
+## 1. Requisitos
+
+Docker Engine o Docker Desktop operativo con Docker Compose v2 compatible con la etiqueta YAML `!reset` (Compose 2.24.4 o posterior como referencia). Git si se obtiene el código por clonación. Espacio suficiente para construir imágenes, almacenar PostgreSQL y realizar copias independientes. Conectividad a los registros de imágenes y dependencias durante la construcción. No se ha certificado un mínimo de CPU, RAM o disco para producción.
+
+Comprobar:
+
+```sh
+docker version
+docker compose version
+```
+
+En Windows se puede usar Docker Desktop con contenedores Linux. Ejecutar los comandos desde la raíz de la copia autorizada del repositorio. Registrar el SHA exacto con `git rev-parse HEAD`. La rama de pruebas es feature/initial-architecture; no confundirla con una versión publicada.
+
+## 2. Configuración inicial
+
+Copiar .env.example a .env (PowerShell: `Copy-Item .env.example .env`; Linux/macOS: `cp .env.example .env`). Editar el archivo local y reemplazar POSTGRES_PASSWORD por un secreto aleatorio largo y exclusivo. Nunca versionar .env. Mantener BIND_HOST=127.0.0.1, HTTP_PORT=8080, HTTPS_PORT=8443 y PPDD_SITE=localhost para la prueba local. No usar credenciales reales de Séneca ni IdEA.
+
+## 3. Arranque HTTPS local
+
+```sh
+docker compose -f compose.yml -f compose.https.yml up --build -d
+docker compose -f compose.yml -f compose.https.yml ps
+docker compose -f compose.yml -f compose.https.yml logs --tail=100 backend
+```
+
+El backend aplica las migraciones Alembic antes de arrancar. PostgreSQL y el backend no publican puertos propios; el perfil HTTPS elimina la exposición HTTP directa del frontend. La CA interna de Caddy necesita confianza explícita en los clientes de prueba.
+
+Extraer únicamente el certificado raíz público de esta instalación:
+
+```sh
+docker compose -f compose.yml -f compose.https.yml cp gateway:/data/caddy/pki/authorities/local/root.crt ./ppdd-local-root.crt
+```
+
+Verificar su procedencia y huella antes de confiar en él. Importarlo solo en un cliente de pruebas autorizado según su sistema operativo. No copiar la clave privada ni desactivar la validación TLS. Acceder a https://localhost:8443. En PowerShell usar curl.exe si se quiere invocar curl:
+
+```sh
+curl --cacert ppdd-local-root.crt https://localhost:8443/api/health
+```
+
+Esperar database=postgresql. La interfaz debe mostrar SIMULADOR EDUCATIVO · NO OFICIAL.
+
+## 4. Inicialización administrativa
+
+Desde consola privada del servidor:
+
+```sh
+docker compose exec backend python bootstrap.py
+docker compose exec backend python recovery.py enroll --pdf /tmp/ppdd-recovery.pdf
+docker compose cp backend:/tmp/ppdd-recovery.pdf ./ppdd-recovery.pdf
+```
+
+Seguir los mensajes interactivos. El acceso web administrativo permanece bloqueado hasta configurar la recuperación. Elegir contraseña exclusiva y custodiar la respuesta secreta y los códigos fuera del servidor, con acceso limitado. Tras verificar la copia privada del PDF, eliminar el original temporal:
+
+```sh
+docker compose exec backend rm /tmp/ppdd-recovery.pdf
+```
+
+No publicar ni adjuntar la matriz a tickets o repositorios. No usar admin/admin como credencial web. Entrar en Administración, configurar centro ficticio, curso activo, grupos, materias y cuentas de profesorado. Entregar códigos de activación por canal privado. Separar perfiles según necesidad; comprobar que un docente no accede al panel admin.
+
+## 5. Recursos e IA opcionales
+
+La instalación básica no incluye materiales oficiales y no activa IA. Consultar RESOURCE_RIGHTS.md y AI_SETUP.md. El montaje privado de recursos requiere una ruta absoluta existente y autorización de derechos; añadir compose.released.yml al conjunto de archivos Compose de forma consistente. El montaje es de solo lectura y no forma parte del volumen PostgreSQL. No colocar materiales en el repositorio. La IA requiere compose.ai.yml y configuración explícita de proveedor y modelos; la corrección IA tiene un segundo indicador de activación, deshabilitado por defecto. No enviar datos personales ni activar corrección real hasta completar la validación y autorización.
+
+## 6. Verificación y operación
+
+- Confirmar nombre de centro y carácter no oficial, acceso por perfiles, selección de plantilla antes de abrir convocatoria y sesión ficticia.
+- Comprobar esquema actual: `docker compose exec -T db psql -U ppdd -d ppdd -Atc "SELECT version_num FROM alembic_version"` debe devolver 0054 en esta base documental.
+- Detener conservando datos: `docker compose -f compose.yml -f compose.https.yml stop`.
+- Reanudar con los mismos archivos y entorno: `docker compose -f compose.yml -f compose.https.yml up -d`.
+- No utilizar `down -v` en una instalación que deba conservarse: elimina volúmenes, incluidos datos y CA interna.
+- Antes de actualizar, respaldar PostgreSQL, configuración y recursos externos autorizados, comprobar restauración y conservar la referencia de código anterior. No ejecutar migraciones sobre la única copia de datos.
+
+## 7. Alcance y límites
+
+Validaciones internas: instalación y regresión #35, actualización #8, recuperación HTTPS #30, cargas #31–32. Véase F3_02_CANDIDATE_ACCEPTANCE.md. No garantizan rendimiento en otro hardware ni conformidad normativa. La instalación en red de un centro requiere aprobación institucional, DNS y TLS adecuados, segmentación, control de acceso, procedimiento de copias y privacidad. No cambiar BIND_HOST ni abrir puertos a Internet siguiendo esta guía local. La licencia propia y distribución permanecen pendientes; consultar DISTRIBUTION_CHECKLIST.md. No se ha publicado 1.0.0.
