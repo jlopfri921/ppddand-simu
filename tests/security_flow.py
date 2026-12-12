@@ -1177,6 +1177,59 @@ call(teacher,media_transfer,"POST",{**media_request,"expected_revision":3},409)
 call(teacher,media_transfer,"POST",media_request,503)
 print("Released transfer, provenance and authorization checks passed",flush=True)
 print("Released resource review authorization and audit passed",flush=True)
+# Grouped correction integration, using only synthetic materials.
+gvids=[]
+for n in (1,2):
+    item=call(teacher,bankpath,"POST",{"subject_id":subject,"title":f"Respuesta conjunta CI {n}","prompt":f"Escriba respuesta {n}","type":"open_text","rubric_version_id":rb["version_id"]},201)
+    gvids.append(item["version_id"])
+explicit=call(teacher,bankpath,"POST",{"subject_id":subject,"title":"Reglas específicas CI","prompt":"Seleccione","type":"multiple_choice","options":["A","B","C"],"correct_indices":[0,2],"points":"4","selection_score_rules":[{"indices":[0,2],"points":"4"},{"indices":[0],"points":"1.25"}]},201)["version_id"]
+gmodel=call(teacher,composite_path,"POST",{**complete,"code":"CI-GROUPED","title":"Corrección conjunta CI","result_scale":100,"units":[{"title":"Bloque escrito","question_version_ids":gvids,"weight":"60","grouped_rubrics":[{"title":"Rúbrica conjunta","question_version_ids":gvids,"rubric_version_id":rb["version_id"]}]},{"title":"Selección","question_version_ids":[explicit],"weight":"40"}]},201)
+gversion=gmodel["version_id"]
+gcontent=call(teacher,vp+str(gversion))["content"]
+gid=gcontent["units"][0]["grouped_rubrics"][0]["id"]
+assert call(teacher,vp+str(gversion)+"/publication")["blockers"]
+gcid=call(teacher,"/api/teacher/convocations","POST",{**payload,"title":"Corrección conjunta sintética CI"},201)["id"]
+gp=f"/api/teacher/convocations/{gcid}"
+call(teacher,gp+"/exam-version","PUT",{"exam_version_id":gversion})
+call(teacher,gp+"/applicators","PUT",{"teacher_ids":[app["id"]]})
+call(teacher,gp+"/correctors","PUT",{"teacher_ids":[cor["id"]]})
+req=urllib.request.Request(base+gp+"/credentials",data=b'{"count":3}',method="POST",headers={"Content-Type":"application/json"})
+with teacher.open(req,timeout=15) as result:
+    gkeys=re.findall(r"Clave: ([A-Za-z0-9_-]+)","\n".join(p.extract_text() for p in PdfReader(BytesIO(result.read())).pages))
+call(applicator,gp+"/open","POST",{})
+for pos in (1,2):
+    pupil=client()
+    call(pupil,"/api/student/login","POST",{"convocation":f"SIM-{gcid}","username":f"SIM{gcid}-{pos:02d}","password":gkeys[pos-1]})
+    exam=call(pupil,"/api/student/exam")
+    serialized=json.dumps(exam)
+    assert all(key not in serialized for key in ('"selection_score_rules"','"grouped_rubrics"','"correct_indices"','"rubric"'))
+    if pos==1:
+        call(pupil,"/api/student/answers/"+exam["questions"][0]["id"],"PUT",{"text":"Respuesta sintética"})
+        call(pupil,"/api/student/answers/"+exam["questions"][2]["id"],"PUT",{"choices":[0]})
+    call(pupil,"/api/student/submit","POST",{})
+call(applicator,gp+"/close","POST",{})
+call(corrector,gp+"/correction/run","POST",{})
+call(corrector,gp+"/correction/run","POST",{})
+detail_path=gp+f"/grouped-correction/1/{gid}"
+call(anonymous,detail_path,expected=401)
+call(applicator,detail_path,expected=403)
+call(other_manager,detail_path,expected=404)
+gd=call(corrector,detail_path)
+assert len(gd["responses"])==2 and gd["responses"][1]["answer"]=="" and gd["status"]=="pending"
+before=call(corrector,gp+"/correction")["participants"]
+assert before[0]["score"] is None and before[0]["max_score"]==9 and len(before[0]["items"])==1
+assert before[1]["score"]==0 and before[1]["grouped_items"][0]["status"]=="omitted"
+call(corrector,detail_path,"PUT",{"levels":[99,1],"expected_revision":0},422)
+saved=call(corrector,detail_path,"PUT",{"levels":[1,1],"expected_revision":0})
+assert saved["score"]==3.5 and saved["revision"]==1
+call(corrector,detail_path,"PUT",{"levels":[2,1],"expected_revision":0},409)
+after=call(corrector,gp+"/correction")["participants"][0]
+assert after["score"]==4.75 and after["max_score"]==9
+assert after["weighted_score"]==54.5 and after["normalized_score"]==54.5
+assert call(corrector,detail_path)["levels"]==[1,1]
+assert ci_sql(f"SELECT count(*) FROM grouped_correction_items WHERE convocation_id={gcid}")== "2"
+assert ci_sql(f"SELECT count(*) FROM correction_items WHERE convocation_id={gcid}")== "2"
+print("Grouped rubric and explicit scoring integration passed",flush=True)
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)
