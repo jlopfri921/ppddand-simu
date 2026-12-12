@@ -4,6 +4,7 @@ on:
   push:
     branches: [feature/initial-architecture]
     paths:
+      - deploy/Dockerfile.postgres
       - backend/Dockerfile
       - frontend/Dockerfile
       - backend/requirements.lock
@@ -26,8 +27,8 @@ jobs:
           mkdir -p container-evidence
           docker compose -f compose.yml -f compose.https.yml config --images > container-evidence/images.txt
           docker compose -f compose.yml -f compose.https.yml config --format json > "$RUNNER_TEMP/compose-inventory.json"
-          docker compose -f compose.yml -f compose.https.yml pull db gateway
-          docker compose build --pull backend frontend
+          docker compose -f compose.yml -f compose.https.yml pull gateway
+          docker compose build --pull db backend frontend
       - name: Record actual images and package inventories
         run: |
           set -eu
