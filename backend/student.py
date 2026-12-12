@@ -88,7 +88,7 @@ def me(request:Request,response:Response):
     token=request.cookies.get(COOKIE)
     if not token or len(token)>128: raise HTTPException(401,"Sesión requerida")
     with psycopg.connect(row_factory=dict_row) as conn:
-        row=conn.execute("SELECT s.convocation_id,s.position,s.expires_at,c.title,c.part,COALESCE(p.custom_duration_minutes,c.duration_minutes)+p.extra_time_seconds/60.0 AS duration_minutes FROM student_sessions s JOIN convocations c ON c.id=s.convocation_id JOIN participants p ON p.convocation_id=s.convocation_id AND p.position=s.position WHERE s.token_hash=%s AND s.expires_at>now() AND c.status='open' AND p.paused_at IS NULL AND NOT p.locked",(digest(token),)).fetchone()
+        row=conn.execute("SELECT s.convocation_id,s.position,s.expires_at,c.title,c.part,c.purpose,c.individual_start,(SELECT name FROM institution WHERE id=1) AS center_name,COALESCE(p.custom_duration_minutes,c.duration_minutes)+p.extra_time_seconds/60.0 AS duration_minutes FROM student_sessions s JOIN convocations c ON c.id=s.convocation_id JOIN participants p ON p.convocation_id=s.convocation_id AND p.position=s.position WHERE s.token_hash=%s AND s.expires_at>now() AND c.status='open' AND p.paused_at IS NULL AND NOT p.locked",(digest(token),)).fetchone()
     if not row: raise HTTPException(401,"Sesión no disponible")
     response.headers["Cache-Control"]="no-store"
     return row
