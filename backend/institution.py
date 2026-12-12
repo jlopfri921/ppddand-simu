@@ -3,6 +3,8 @@ from pydantic import BaseModel, Field
 from psycopg.rows import dict_row
 from psycopg.errors import UniqueViolation, ForeignKeyViolation
 import psycopg
+from typing import Literal
+from timing import authorize_capacity
 from security import require_admin
 
 router=APIRouter(prefix="/api/admin/institution", dependencies=[Depends(require_admin)])
@@ -25,7 +27,24 @@ class SubjectInput(BaseModel):
 class GroupInput(BaseModel):
     year_id: int
     name: str = Field(min_length=1,max_length=100)
-    capacity: int = Field(default=33,ge=1,le=33)
+    capacity: int | None = Field(default=None,ge=1,le=2147483647)
+    capacity_reason: Literal['administrative','force_majeure','singularity'] | None = None
+
+class CapacityPolicy(BaseModel):
+    ordinary_capacity: int = Field(ge=1,le=2147483647)
+    administrative_capacity: int = Field(ge=1,le=2147483647)
+
+class GroupCapacity(BaseModel):
+    capacity: int = Field(ge=1,le=2147483647)
+    capacity_reason: Literal['administrative','force_majeure','singularity'] | None = None
+
+def capacity_values(conn,capacity,reason):
+    ordinary,administrative=conn.execute('SELECT ordinary_capacity,administrative_capacity FROM institution WHERE id=1 FOR UPDATE').fetchone()
+    count=ordinary if capacity is None else capacity
+    exceptional=reason in ('force_majeure','singularity')
+    try:category=authorize_capacity(count,count,exceptional_authorized=exceptional,ordinary=ordinary,administrative=administrative)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+    return count,category=='exceptional',reason if category=='exceptional' else 'administrative' if category=='administrative' else None
 
 def audit(conn,event):
     conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(event,))
@@ -33,7 +52,7 @@ def audit(conn,event):
 @router.get("")
 def get_config():
     with psycopg.connect(row_factory=dict_row) as conn:
-        return {"institution":conn.execute("SELECT name,code,locality,province,contact_email FROM institution WHERE id=1").fetchone(),
+        return {"institution":conn.execute("SELECT name,code,locality,province,contact_email,ordinary_capacity,administrative_capacity FROM institution WHERE id=1").fetchone(),
                 "years":conn.execute("SELECT * FROM academic_years ORDER BY start_year DESC").fetchall(),
                 "subjects":conn.execute("SELECT * FROM subjects ORDER BY id").fetchall(),
                 "groups":conn.execute("SELECT * FROM training_groups ORDER BY year_id,name").fetchall()}
@@ -87,10 +106,36 @@ def add_group(body:GroupInput):
         raise HTTPException(422,"Nombre obligatorio")
     try:
         with psycopg.connect() as conn:
-            row=conn.execute("INSERT INTO training_groups(year_id,name,capacity) VALUES (%s,%s,%s) RETURNING id",(body.year_id,body.name.strip(),body.capacity)).fetchone()
-            audit(conn,"training_group_created")
+            capacity,exceptional,reason=capacity_values(conn,body.capacity,body.capacity_reason)
+            row=conn.execute("INSERT INTO training_groups(year_id,name,capacity,exceptional_authorized,capacity_reason) VALUES (%s,%s,%s,%s,%s) RETURNING id",(body.year_id,body.name.strip(),capacity,exceptional,reason)).fetchone()
+            audit(conn,f"training_group_created:{row[0]}:capacity:{capacity}:reason:{reason}")
         return {"id":row[0]}
     except UniqueViolation:
         raise HTTPException(409,"Grupo existente en ese curso")
     except ForeignKeyViolation:
         raise HTTPException(404,"Curso inexistente")
+
+@router.put("/capacity-policy")
+def update_capacity_policy(body:CapacityPolicy):
+    if body.administrative_capacity<body.ordinary_capacity:
+        raise HTTPException(422,"La capacidad administrativa debe cubrir la ordinaria")
+    with psycopg.connect() as conn:
+        conn.execute("SELECT id FROM institution WHERE id=1 FOR UPDATE")
+        if conn.execute("SELECT 1 FROM training_groups WHERE capacity>%s AND NOT exceptional_authorized LIMIT 1",(body.administrative_capacity,)).fetchone():
+            raise HTTPException(409,"Existen grupos sin autorización excepcional por encima del nuevo umbral")
+        conn.execute("UPDATE institution SET ordinary_capacity=%s,administrative_capacity=%s WHERE id=1",(body.ordinary_capacity,body.administrative_capacity))
+        audit(conn,f"capacity_policy_updated:{body.ordinary_capacity}:{body.administrative_capacity}")
+    return {"ok":True}
+
+@router.put("/groups/{group_id}/capacity")
+def update_group_capacity(group_id:int,body:GroupCapacity):
+    with psycopg.connect() as conn:
+        capacity,exceptional,reason=capacity_values(conn,body.capacity,body.capacity_reason)
+        old=conn.execute("SELECT capacity FROM training_groups WHERE id=%s FOR UPDATE",(group_id,)).fetchone()
+        if not old:raise HTTPException(404,"Grupo inexistente")
+        if conn.execute("""SELECT 1 FROM convocations c JOIN participants p ON p.convocation_id=c.id
+            WHERE c.group_id=%s AND c.status IN ('draft','open') AND p.position>%s LIMIT 1""",(group_id,capacity)).fetchone():
+            raise HTTPException(409,"La capacidad no puede reducirse por debajo de las plazas existentes")
+        conn.execute("UPDATE training_groups SET capacity=%s,exceptional_authorized=%s,capacity_reason=%s WHERE id=%s",(capacity,exceptional,reason,group_id))
+        audit(conn,f"group_capacity_updated:{group_id}:{old[0]}:{capacity}:{reason}")
+    return {"ok":True}
