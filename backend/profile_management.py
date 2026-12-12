@@ -1,3 +1,4 @@
+from typing import Literal
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -61,3 +62,38 @@ def revise(pid:int,body:RevisionInput,user=Depends(manager)):
         current=conn.execute("SELECT max(revision) FROM evaluation_profile_versions WHERE profile_id=%s",(pid,)).fetchone()[0]
         if current!=body.expected_revision: raise HTTPException(409,"Existe una revisión más reciente")
         return add_version(conn,pid,current+1,body.profile,user["id"])
+
+class StatusInput(StrictProfileModel):
+    expected_status: Literal["draft","in_review","approved","archived"]
+    status: Literal["in_review","approved","archived","draft"]
+    note: str = Field(min_length=1,max_length=2000)
+
+@router.get("/versions/{vid}/events")
+def events(vid:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        rows=conn.execute("SELECT id,status,actor_id,note,created_at FROM evaluation_profile_events WHERE version_id=%s ORDER BY id",(vid,)).fetchall()
+        if not rows: raise HTTPException(404,"Versión no disponible")
+        return {"events":rows}
+
+@router.post("/versions/{vid}/status")
+def transition(vid:int,body:StatusInput,user=Depends(manager)):
+    actor=user["id"]
+    with psycopg.connect() as conn:
+        row=conn.execute("""SELECT p.owner_id,v.created_by FROM evaluation_profile_versions v
+            JOIN evaluation_profiles p ON p.id=v.profile_id WHERE v.id=%s FOR UPDATE OF p,v""",(vid,)).fetchone()
+        if not row: raise HTTPException(404,"Versión no disponible")
+        owner,author=row
+        current=conn.execute("SELECT status FROM evaluation_profile_events WHERE version_id=%s ORDER BY id DESC LIMIT 1",(vid,)).fetchone()[0]
+        if current!=body.expected_status: raise HTTPException(409,"El estado ha cambiado")
+        allowed={("draft","in_review"),("in_review","approved"),("in_review","draft"),("draft","archived"),("approved","archived")}
+        if (current,body.status) not in allowed: raise HTTPException(409,"Transición no permitida")
+        if body.status=="approved":
+            if actor in (owner,author): raise HTTPException(403,"La aprobación requiere otro gestor")
+        elif current=="in_review" and body.status=="draft":
+            if actor in (owner,author): raise HTTPException(403,"La devolución requiere otro gestor")
+        elif actor!=owner:
+            raise HTTPException(403,"Operación reservada al propietario")
+        conn.execute("INSERT INTO evaluation_profile_events(version_id,status,actor_id,note) VALUES (%s,%s,%s,%s)",(vid,body.status,actor,body.note))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"evaluation_profile_status:{vid}:{body.status}:teacher:{actor}",))
+    return {"version_id":vid,"status":body.status}
