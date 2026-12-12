@@ -45,7 +45,8 @@ jobs:
           set -eu
           printf 'services:\n  backend:\n    image: ppdd-backend-runtime:local\n    build: !reset null\n' > "$RUNNER_TEMP/runtime.yml"
           compose() { docker compose -f compose.yml -f "$RUNNER_TEMP/runtime.yml" "$@"; }
-          trap 'compose down -v --remove-orphans' EXIT
+          trap 'compose logs --no-color > evidence/compose.log 2>&1 || true; compose down -v --remove-orphans' EXIT
+          compose build --pull db
           compose up -d --no-build db backend
           compose up -d --build --no-deps frontend
           for i in $(seq 1 90); do
