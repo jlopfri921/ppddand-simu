@@ -37,6 +37,7 @@ try {
   else if(path==="/api/teacher/bank/questions/versions/101/detail"||path==="/api/teacher/bank/questions/versions/102/detail"){historicalReads++;data=oldQuestions.find(q=>q.version_id===Number(path.split("/").at(-2)));}
   else if(path==="/api/teacher/bank/questions"){if(method==="POST"){savedQuestion=route.request().postDataJSON();data={id:90,version_id:91,version:1};}else data={questions:questions.map(q=>({...q,subject_id:1,content:{...q.content,tags:[]}})),user_id:1};}
   else if(path==="/api/teacher/ai/configuration")data={enabled:false,models:[]};
+  else if(path==="/api/teacher/ai/batches")data={batches:[]};
   else if(/^\/api\/teacher\/bank\/questions\/versions\/\d+\/review$/.test(path)){await route.fulfill({status:404,json:{detail:"Sin revisión sintética"}});return;}
   else if(path==="/api/teacher/bank/stimuli")data={stimuli:[]};
   else if(path==="/api/teacher/bank/media")data={media:[]};
