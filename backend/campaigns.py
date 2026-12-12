@@ -133,6 +133,59 @@ def diagnostic_series_detail(series_id:int,response:Response,user=Depends(manage
             part["convocations"]=[c for c in convocations if c["campaign_id"]==part["campaign_id"]]
         return {"series":series,"parts":parts}
 
+class RosterInput(BaseModel):
+    count:int=Field(ge=1,le=1000)
+
+@router.put("/diagnostic-series/{series_id}/groups/{group_id}/roster")
+def prepare_roster(series_id:int,group_id:int,body:RosterInput,user=Depends(manager)):
+    import secrets
+    from timing import authorize_capacity
+    with psycopg.connect() as conn:
+        group=conn.execute("""SELECT g.capacity,i.ordinary_capacity,i.administrative_capacity,g.exceptional_authorized
+            FROM training_groups g CROSS JOIN institution i
+            WHERE g.id=%s AND i.id=1 FOR SHARE OF g,i""",(group_id,)).fetchone()
+        series=conn.execute("SELECT id FROM diagnostic_series WHERE id=%s AND owner_id=%s FOR UPDATE",(series_id,user["id"])).fetchone()
+        if not series or not group or not conn.execute("""SELECT 1 FROM convocations c JOIN evaluation_campaigns e ON e.id=c.campaign_id
+            WHERE e.series_id=%s AND c.group_id=%s""",(series_id,group_id)).fetchone():
+            raise HTTPException(404,"Grupo de la serie no disponible")
+        try:authorize_capacity(body.count,group[0],ordinary=group[1],administrative=group[2],exceptional_authorized=group[3])
+        except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+        existing=conn.execute("SELECT count(*) FROM diagnostic_roster WHERE series_id=%s AND group_id=%s",(series_id,group_id)).fetchone()[0]
+        if existing:
+            if existing!=body.count:raise HTTPException(409,"Censo establecido; no renumere participantes")
+            return {"count":existing,"created":False}
+        if conn.execute("""SELECT 1 FROM convocations c JOIN evaluation_campaigns e ON e.id=c.campaign_id
+            WHERE e.series_id=%s AND c.group_id=%s AND (c.status<>'draft' OR EXISTS(SELECT 1 FROM participants p WHERE p.convocation_id=c.id))""",(series_id,group_id)).fetchone():
+            raise HTTPException(409,"El censo debe prepararse antes de distribuir credenciales")
+        for pos in range(1,body.count+1):
+            conn.execute("INSERT INTO diagnostic_roster(series_id,group_id,position,pseudonym) VALUES (%s,%s,%s,%s)",(series_id,group_id,pos,secrets.token_hex(16)))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"roster_created:{series_id}:{group_id}:teacher:{user['id']}",))
+    return {"count":body.count,"created":True}
+
+@router.get("/diagnostic-series/{series_id}/groups/{group_id}/roster")
+def roster_matrix(series_id:int,group_id:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        if not conn.execute("""SELECT 1 FROM diagnostic_series d JOIN evaluation_campaigns e ON e.series_id=d.id
+            JOIN convocations c ON c.campaign_id=e.id WHERE d.id=%s AND d.owner_id=%s AND c.group_id=%s""",(series_id,user["id"],group_id)).fetchone():
+            raise HTTPException(404,"Grupo de la serie no disponible")
+        parts=conn.execute("""SELECT c.id,e.day_number,e.part_number,s.code AS subject_code,c.status
+            FROM convocations c JOIN evaluation_campaigns e ON e.id=c.campaign_id JOIN subjects s ON s.id=e.subject_id
+            WHERE e.series_id=%s AND c.group_id=%s ORDER BY e.day_number,e.part_number""",(series_id,group_id)).fetchall()
+        rows=conn.execute("""SELECT r.position,c.id AS convocation_id,
+            CASE WHEN p.position IS NULL THEN 'not_prepared'
+                 WHEN p.submitted_at IS NOT NULL THEN COALESCE(p.finish_reason,'submitted')
+                 WHEN p.paused_at IS NOT NULL THEN 'paused'
+                 WHEN p.resume_remaining_seconds IS NOT NULL THEN 'awaiting_reconnection'
+                 WHEN p.started_at IS NOT NULL THEN 'started'
+                 WHEN c.status='closed' THEN 'not_started_closed'
+                 ELSE 'not_started' END AS attendance
+            FROM diagnostic_roster r JOIN evaluation_campaigns e ON e.series_id=r.series_id
+            JOIN convocations c ON c.campaign_id=e.id AND c.group_id=r.group_id
+            LEFT JOIN participants p ON p.convocation_id=c.id AND p.roster_pseudonym=r.pseudonym
+            WHERE r.series_id=%s AND r.group_id=%s ORDER BY r.position,e.day_number,e.part_number""",(series_id,group_id)).fetchall()
+        return {"parts":parts,"attendance":rows}
+
 @router.get("/{campaign_id}")
 def detail(campaign_id:int,response:Response,user=Depends(manager)):
     response.headers["Cache-Control"]="no-store"
