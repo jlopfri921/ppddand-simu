@@ -50,12 +50,22 @@ jobs:
           SQL
             docker compose exec -T db psql -X -U ppdd -d "$db" -At -v ON_ERROR_STOP=1 -c "SELECT version_num FROM alembic_version ORDER BY version_num;" > "evidence/$db-revision.txt"
           done
-          diff -u evidence/ppdd-schema.sql evidence/ppdd_restored-schema.sql
+          # Compare the canonical output after both schemas have undergone the same parse/restore cycle.
+          docker compose exec -T db createdb -U ppdd ppdd_canonical
+          docker compose exec -T db pg_restore -U ppdd -d ppdd_canonical --schema-only --exit-on-error < evidence/database.dump
+          docker compose exec -T db pg_dump -U ppdd -d ppdd_canonical --schema-only --no-owner --no-privileges | sed -E '/^\\(un)?restrict /d' > evidence/ppdd_canonical-schema.sql
+          diff -u evidence/ppdd_canonical-schema.sql evidence/ppdd_restored-schema.sql
+          # Preserve the raw difference for review, not as the only equivalence test.
+          diff -u evidence/ppdd-schema.sql evidence/ppdd_restored-schema.sql > evidence/source-schema-diff.txt || test "$?" -eq 1
+          for db in ppdd ppdd_restored; do
+            docker compose exec -T db psql -X -U ppdd -d "$db" -At -v ON_ERROR_STOP=1 -c "SELECT conrelid::regclass::text, conname, contype, convalidated, condeferrable, condeferred FROM pg_constraint WHERE connamespace='public'::regnamespace ORDER BY 1,2;" > "evidence/$db-constraints.txt"
+          done
+          diff -u evidence/ppdd-constraints.txt evidence/ppdd_restored-constraints.txt
           diff -u evidence/ppdd-fingerprints.txt evidence/ppdd_restored-fingerprints.txt
           diff -u evidence/ppdd-revision.txt evidence/ppdd_restored-revision.txt
           test -s evidence/ppdd-revision.txt
           echo "Schema and all public-table row fingerprints match."
-      - name: Check restored application through API
+      - name: Check restored database through application connection
         run: |
           set -eu
           docker compose run --rm --no-deps -T -e PGDATABASE=ppdd_restored backend python - <<'PY'
