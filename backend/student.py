@@ -38,7 +38,11 @@ def login(body:Login,response:Response):
             raise HTTPException(409,"Intento suspendido por el aplicador")
         now=conn.execute("SELECT clock_timestamp()").fetchone()[0]
         if p[4] is None and c[1] is not None:
-            raise HTTPException(401,"Admisión cerrada")
+            permission=conn.execute("""SELECT id FROM late_admissions WHERE convocation_id=%s AND position=%s
+                AND consumed_at IS NULL AND revoked_at IS NULL FOR UPDATE""",(cid,pos)).fetchone()
+            if not c[0] or not permission:
+                raise HTTPException(401,"Admisión cerrada")
+            conn.execute("UPDATE late_admissions SET consumed_at=%s WHERE id=%s",(now,permission[0]))
         from datetime import timedelta
         from timing import effective_duration_seconds
         if p[8] is not None:
