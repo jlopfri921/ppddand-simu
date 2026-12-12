@@ -40,6 +40,18 @@ jobs:
           curl -fsS http://127.0.0.1:8080/api/health | python -c 'import json,sys; assert json.load(sys.stdin)["database"]=="postgresql"'
           curl -fsS http://127.0.0.1:8080/api/spaces | python -c 'import json,sys; assert len(json.load(sys.stdin)["spaces"])==7'
           curl -fsS http://127.0.0.1:8080/ | grep PPDDAND-SIMU
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Chromium browser test dependencies
+        run: |
+          npm install --prefix tests --no-save --package-lock=false playwright@1.58.2
+          tests/node_modules/.bin/playwright install --with-deps chromium
+      - name: Verify grouped rubric builder in Chromium
+        timeout-minutes: 5
+        env:
+          BROWSER_BASE_URL: http://127.0.0.1:8080
+        run: node tests/browser_grouped.mjs
       - name: Verify migrations and seed
         env:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
