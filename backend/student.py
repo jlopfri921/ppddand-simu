@@ -24,16 +24,31 @@ def login(body:Login,response:Response):
         raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
     token=secrets.token_urlsafe(32)
     with psycopg.connect() as conn:
-        c=conn.execute("SELECT id FROM convocations WHERE id=%s AND status='open' FOR UPDATE",(cid,)).fetchone()
+        c=conn.execute("SELECT individual_start,admission_closed_at,opened_at,duration_minutes FROM convocations WHERE id=%s AND status='open' FOR UPDATE",(cid,)).fetchone()
         if not c:
             raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
-        p=conn.execute("SELECT p.password_hash,p.locked,COALESCE(p.effective_deadline,c.opened_at+c.duration_minutes*interval '1 minute'),p.submitted_at,clock_timestamp() FROM participants p JOIN convocations c ON c.id=p.convocation_id WHERE p.convocation_id=%s AND p.position=%s FOR UPDATE OF p",(cid,pos)).fetchone()
-        if not p or p[1] or p[2]<=p[4] or p[3] is not None or not hmac.compare_digest(p[0],digest(body.password)):
+        p=conn.execute("""SELECT password_hash,locked,effective_deadline,submitted_at,started_at,
+            custom_duration_minutes,extra_time_seconds,paused_at FROM participants
+            WHERE convocation_id=%s AND position=%s FOR UPDATE""",(cid,pos)).fetchone()
+        if not p or p[1] or p[3] is not None or not hmac.compare_digest(p[0],digest(body.password)):
             raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
-        conn.execute("UPDATE participants SET started_at=COALESCE(started_at,now()),last_seen=now() WHERE convocation_id=%s AND position=%s",(cid,pos))
+        if p[7] is not None:
+            raise HTTPException(409,"Intento suspendido por el aplicador")
+        now=conn.execute("SELECT clock_timestamp()").fetchone()[0]
+        if p[4] is None and c[1] is not None:
+            raise HTTPException(401,"Admisión cerrada")
+        from datetime import timedelta
+        from timing import effective_duration_seconds
+        if c[0] and p[4] is None:
+            due=now+timedelta(seconds=effective_duration_seconds(c[3],p[5],p[6]))
+        else:
+            due=p[2] or c[2]+timedelta(minutes=c[3])
+        if due<=now:
+            raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
+        conn.execute("UPDATE participants SET started_at=COALESCE(started_at,%s),last_seen=%s,effective_deadline=%s WHERE convocation_id=%s AND position=%s",(now,now,due,cid,pos))
         conn.execute("DELETE FROM student_sessions WHERE convocation_id=%s AND position=%s",(cid,pos))
-        conn.execute("INSERT INTO student_sessions(token_hash,convocation_id,position,expires_at) VALUES (%s,%s,%s,%s)",(digest(token),cid,pos,p[2]))
-    response.set_cookie(COOKIE,token,httponly=True,secure=True,samesite="strict",path="/api/student",expires=p[2].astimezone(timezone.utc))
+        conn.execute("INSERT INTO student_sessions(token_hash,convocation_id,position,expires_at) VALUES (%s,%s,%s,%s)",(digest(token),cid,pos,due))
+    response.set_cookie(COOKIE,token,httponly=True,secure=True,samesite="strict",path="/api/student",expires=due.astimezone(timezone.utc))
     response.headers["Cache-Control"]="no-store"
     return {"authenticated":True}
 
@@ -42,7 +57,7 @@ def me(request:Request,response:Response):
     token=request.cookies.get(COOKIE)
     if not token or len(token)>128: raise HTTPException(401,"Sesión requerida")
     with psycopg.connect(row_factory=dict_row) as conn:
-        row=conn.execute("SELECT s.convocation_id,s.position,s.expires_at,c.title,c.part,COALESCE(p.custom_duration_minutes,c.duration_minutes)+p.extra_time_seconds/60.0 AS duration_minutes FROM student_sessions s JOIN convocations c ON c.id=s.convocation_id JOIN participants p ON p.convocation_id=s.convocation_id AND p.position=s.position WHERE s.token_hash=%s AND s.expires_at>now() AND c.status='open'",(digest(token),)).fetchone()
+        row=conn.execute("SELECT s.convocation_id,s.position,s.expires_at,c.title,c.part,COALESCE(p.custom_duration_minutes,c.duration_minutes)+p.extra_time_seconds/60.0 AS duration_minutes FROM student_sessions s JOIN convocations c ON c.id=s.convocation_id JOIN participants p ON p.convocation_id=s.convocation_id AND p.position=s.position WHERE s.token_hash=%s AND s.expires_at>now() AND c.status='open' AND p.paused_at IS NULL AND NOT p.locked",(digest(token),)).fetchone()
     if not row: raise HTTPException(401,"Sesión no disponible")
     response.headers["Cache-Control"]="no-store"
     return row
@@ -68,7 +83,7 @@ def active_attempt(conn,request):
     if not c: raise HTTPException(401,"Prueba no disponible")
     if not conn.execute("SELECT 1 FROM student_sessions WHERE token_hash=%s AND expires_at>clock_timestamp()",(digest(token),)).fetchone():
         raise HTTPException(401,"Sesión no disponible")
-    p=conn.execute("SELECT p.submitted_at,p.locked,COALESCE(p.effective_deadline,c.opened_at+c.duration_minutes*interval '1 minute')>clock_timestamp() FROM participants p JOIN convocations c ON c.id=p.convocation_id WHERE p.convocation_id=%s AND p.position=%s FOR UPDATE OF p",(cid,pos)).fetchone()
+    p=conn.execute("SELECT p.submitted_at,(p.locked OR p.paused_at IS NOT NULL),COALESCE(p.effective_deadline,c.opened_at+c.duration_minutes*interval '1 minute')>clock_timestamp() FROM participants p JOIN convocations c ON c.id=p.convocation_id WHERE p.convocation_id=%s AND p.position=%s FOR UPDATE OF p",(cid,pos)).fetchone()
     if not p or p[1] or not p[2]: raise HTTPException(401,"Participante no disponible")
     conn.execute("UPDATE participants SET last_seen=now() WHERE convocation_id=%s AND position=%s",(cid,pos))
     content=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(c[0],)).fetchone()[0]
