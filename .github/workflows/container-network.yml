@@ -74,7 +74,19 @@ jobs:
           print("Effective backend UID, capabilities and NoNewPrivs verified")
           PY
           docker compose exec -T db psql -U ppdd -d ppdd -v ON_ERROR_STOP=1 -c "SELECT version_num FROM alembic_version;" > evidence/migration-head.txt
-          docker compose exec -T backend alembic current --check-heads
+          docker compose exec -T backend python - <<'PY'
+          from alembic.config import Config
+          from alembic.script import ScriptDirectory
+          from alembic.runtime.migration import MigrationContext
+          from db import engine
+          expected=set(ScriptDirectory.from_config(Config("alembic.ini")).get_heads())
+          db_engine=engine()
+          with db_engine.connect() as conn:
+              actual=set(MigrationContext.configure(conn).get_current_heads())
+          db_engine.dispose()
+          assert expected and actual==expected, (actual,expected)
+          print("Database migration heads verified:", sorted(actual))
+          PY
           docker compose exec -T db sh -ec 'test "$(awk "/^Uid:/{print \$2}" /proc/1/status)" = "$(id -u postgres)"'
           for service in db backend; do
             cid=$(docker compose ps -q "$service")
