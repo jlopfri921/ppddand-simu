@@ -641,6 +641,22 @@ for service in ("backend","frontend","db"):
     call(leader,dp,expected=404)
     print("Candidate persistence after restart:",service,flush=True)
 print("Candidate full service restart persistence passed")
+# Exercise database-level rejection independently of API validation.
+console("""import psycopg
+from psycopg.errors import CheckViolation
+with psycopg.connect() as conn:
+    proposal=conn.execute("SELECT id FROM ai_correction_proposals WHERE state IN ('accepted','modified') LIMIT 1").fetchone()
+    assert proposal is not None
+    try:
+        with conn.transaction():
+            conn.execute("UPDATE ai_correction_proposals SET result_revision=NULL WHERE id=%s",proposal)
+    except CheckViolation as error:
+        assert error.diag.constraint_name=="ai_proposal_review_consistency"
+    else:
+        raise AssertionError("Invalid reviewed proposal was accepted")
+""")
+print("Candidate AI review database integrity passed",flush=True)
+
 # Back up the entire populated candidate, including new AI and report records.
 # Keep the dump only in memory; never upload database contents as CI artifacts.
 compose=["docker","compose","-f","compose.yml","-f","compose.https.yml"]
@@ -663,7 +679,7 @@ SELECT format('SELECT %L, count(*), md5(coalesce(string_agg(md5(to_jsonb(t)::tex
     assert b"ai_correction_proposals|" in source and b"report_drafts|" in source
     for table in ("ai_correction_proposals","report_drafts"):
         assert int(db_command("psql","-X","-U","ppdd","-d","ppdd_candidate_restored","-At","-c","SELECT count(*) FROM "+table))>0
-    assert db_command("psql","-X","-U","ppdd","-d","ppdd_candidate_restored","-At","-c","SELECT version_num FROM alembic_version").strip()==b"0053"
+    assert db_command("psql","-X","-U","ppdd","-d","ppdd_candidate_restored","-At","-c","SELECT version_num FROM alembic_version").strip()==b"0054"
     print("Candidate complete database backup and restore fingerprints passed",flush=True)
     # Reopen the real HTTPS application against the restored database.
     import tempfile
