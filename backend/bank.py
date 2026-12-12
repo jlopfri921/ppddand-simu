@@ -160,7 +160,20 @@ def revise(qid:int,body:Revise,user=Depends(manager)):
         if current!=body.expected_version:raise HTTPException(409,"Existe una versión más reciente")
         data=snapshot(conn,body,row[0])
         previous=conn.execute("SELECT id,content FROM bank_question_versions WHERE question_id=%s AND version=%s",(qid,current)).fetchone()
-        if previous[1].get("ai_generation"):
+        # Provenance of digitized released resources survives every revision.
+        # It is server-owned metadata, not a field supplied by the editor.
+        if previous[1].get("released_source"):
+            data["provenance"]="released_resource_revised"
+            data["released_source"]=previous[1]["released_source"]
+            data["official_assessment"]=False
+            data["revision_of"]=previous[0]
+            if previous[1].get("reference_answer"):
+                data["previous_reference_answer"]=previous[1]["reference_answer"]
+                data["reference_requires_review"]=True
+            elif previous[1].get("previous_reference_answer"):
+                data["previous_reference_answer"]=previous[1]["previous_reference_answer"]
+                data["reference_requires_review"]=True
+        elif previous[1].get("ai_generation"):
             data["provenance"]="ai_assisted_revised"
             data["ai_generation"]=previous[1]["ai_generation"]
             data["revision_of"]=previous[0]
