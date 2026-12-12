@@ -389,6 +389,42 @@ class QuestionPackage(BaseModel):
             raise ValueError("Paquete superior a 1 MiB")
         return self
 
+class PackageExport(BaseModel):
+    model_config={"extra":"forbid"}
+    version_ids:list[int]=Field(min_length=1,max_length=100)
+    rights_confirmed:Literal[True]
+    @model_validator(mode="after")
+    def unique_versions(self):
+        if any(v<=0 for v in self.version_ids) or len(set(self.version_ids))!=len(self.version_ids):
+            raise ValueError("Identificadores de versión no válidos")
+        return self
+
+@router.post("/packages/export")
+def export_package(body:PackageExport,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        rows=conn.execute("""SELECT v.id,v.question_id,v.content,v.review_status,s.code FROM bank_question_versions v
+            JOIN bank_questions q ON q.id=v.question_id JOIN subjects s ON s.id=q.subject_id
+            WHERE v.id=ANY(%s)""",(body.version_ids,)).fetchall()
+        by_id={row["id"]:row for row in rows}
+        if len(rows)!=len(body.version_ids):
+            raise HTTPException(422,"Alguna versión no existe")
+        if len({row["code"] for row in rows})!=1 or len({row["question_id"] for row in rows})!=len(rows):
+            raise HTTPException(422,"Seleccione una sola materia y una revisión por pregunta")
+        questions=[]
+        from pydantic import ValidationError
+        try:
+            for vid in body.version_ids:
+                row=by_id[vid]
+                content=row["content"]
+                if row["review_status"]!="validated" or content.get("provenance")!="teacher_original":
+                    raise HTTPException(422,"Solo se exportan originales docentes validados")
+                questions.append(PortableQuestion.model_validate({k:v for k,v in content.items() if k in Question.model_fields}))
+            package=QuestionPackage(schema_version=1,subject_code=rows[0]["code"],questions=questions,rights_confirmed=True)
+        except ValidationError:
+            raise HTTPException(422,"Contenido no autocontenido o paquete superior al límite")
+    return package.model_dump(mode="json")
+
 @router.post("/packages/import",status_code=201)
 def import_package(body:QuestionPackage,user=Depends(manager)):
     with psycopg.connect() as conn:
