@@ -44,11 +44,14 @@ jobs:
           def services(name): return json.loads((root/(name+".json")).read_text())["services"]
           base=services("base")
           assert set(base)=={"db","backend","frontend"}
+          assert not base["db"].get("ports") and not base["backend"].get("ports")
+          assert base["frontend"]["ports"][0]["host_ip"]=="127.0.0.1"
           assert base["db"]["environment"]["POSTGRES_PASSWORD"]==base["backend"]["environment"]["PGPASSWORD"]==os.environ["POSTGRES_PASSWORD"]
           assert "SIMU_AI_ENABLED" not in base["backend"]["environment"]
           opt=services("optional")
           assert str(opt["backend"]["environment"]["SIMU_AI_ENABLED"]).lower()=="false"
           assert not opt["frontend"].get("ports")
+          assert not opt["db"].get("ports") and not opt["backend"].get("ports")
           assert opt["gateway"]["ports"][0]["host_ip"]=="127.0.0.1"
           mount=next(v for v in opt["gateway"]["volumes"] if v["target"]=="/etc/caddy/Caddyfile")
           assert mount["read_only"]
