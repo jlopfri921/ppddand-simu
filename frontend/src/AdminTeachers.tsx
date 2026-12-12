@@ -1,5 +1,6 @@
 import {useEffect,useState} from "react";
-const roles=[["manager","Gestor"],["applicator","Aplicador"],["corrector","Corrector"],["analysis","Analista"],["results","ETCP y mejora"],["leadership","Dirección"]];
+const presets=[{label:"Gestión de pruebas",roles:["manager"]},{label:"Equipo directivo (gestión, análisis e informes)",roles:["manager","leadership"]},{label:"Profesorado aplicador",roles:["applicator"]},{label:"Aplicador y corrector",roles:["applicator","corrector"]}];
+const roles=[["manager","Gestor"],["applicator","Aplicador"],["corrector","Corrector"],["analysis","Analista"],["results","Informes"],["leadership","Dirección"]];
 type Teacher={id:number;idea_id:string;email:string;roles:string[];enabled:boolean;activated:boolean};
 type Draft={roles:string[];enabled:boolean};
 async function api(path:string,method="GET",body?:unknown){
@@ -7,7 +8,7 @@ async function api(path:string,method="GET",body?:unknown){
  const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Operación no disponible ("+r.status+")");return d;
 }
 function Roles({value,onChange,disabled}:{value:string[];onChange:(v:string[])=>void;disabled:boolean}){
- return <fieldset disabled={disabled}><legend>Perfiles autorizados</legend>{roles.map(([id,label])=><label key={id} className="role-option"><input type="checkbox" checked={value.includes(id)} onChange={e=>onChange(e.target.checked?[...value,id]:value.filter(x=>x!==id))}/>{label}</label>)}</fieldset>
+ return <fieldset disabled={disabled}><legend>Permisos autorizados</legend><label>Configuración predefinida<select value="" onChange={e=>{const preset=presets[Number(e.target.value)];if(preset&&e.target.value!=="")onChange([...preset.roles])}}><option value="">Seleccionar configuración (opcional)</option>{presets.map((p,i)=><option key={p.label} value={i}>{p.label}</option>)}</select></label><p>La configuración sustituye la selección de permisos actual, sin guardar automáticamente. Revise las casillas antes de confirmar. La administración técnica utiliza una cuenta independiente.</p>{roles.map(([id,label])=><label key={id} className="role-option"><input type="checkbox" checked={value.includes(id)} onChange={e=>onChange(e.target.checked?[...value,id]:value.filter(x=>x!==id))}/>{label}</label>)}</fieldset>
 }
 export default function AdminTeachers(){
  const [list,setList]=useState<Teacher[]>([]),[drafts,setDrafts]=useState<Record<number,Draft>>({}),[idea,setIdea]=useState(""),[email,setEmail]=useState(""),[selected,setSelected]=useState<string[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[code,setCode]=useState<{activation_code:string;expires_at:string}|null>(null);
