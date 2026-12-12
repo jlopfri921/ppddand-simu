@@ -33,7 +33,7 @@ try {
  await page.getByLabel("Materia",{exact:true}).selectOption("1");
  await page.getByLabel("Código",{exact:true}).fill("CI-BROWSER");
  await page.getByLabel("Título",{exact:true}).fill("Modelo de prueba");
- for(let i=0;i<2;i++)await page.getByRole("button",{name:"Añadir a unidad"}).filter({visible:true}).first().click({timeout:5000}).catch(async()=>{await page.getByRole("button",{name:"Añadir a unidad"}).nth(i).click()});
+ for(const q of questions)await page.locator("article").filter({has:page.getByText(q.content.title,{exact:true})}).getByRole("button",{name:"Añadir a unidad",exact:true}).click();
  await page.getByRole("button",{name:"Añadir rúbrica agrupada"}).click();
  await page.getByLabel("Rúbrica",{exact:true}).selectOption("10");
  await page.getByRole("checkbox",{name:"Pregunta escrita 1",exact:true}).check();
@@ -41,6 +41,7 @@ try {
  assert.equal(await page.getByRole("button",{name:"Quitar",exact:true}).first().isDisabled(),true);
  await page.getByRole("button",{name:"Guardar modelo completo"}).click();
  await page.getByText("Modelo guardado: versión 99",{exact:false}).waitFor();
+ assert.deepEqual(saved.units[0].question_version_ids,[1,2]);
  assert.deepEqual(saved.units[0].grouped_rubrics[0].question_version_ids,[1,2]);
  assert.equal(saved.units[0].grouped_rubrics[0].rubric_version_id,10);
  assert.deepEqual(failures,[]);
