@@ -295,6 +295,57 @@ assert call(corrector,ai_path)["proposals"]==[]
 assert call(corrector,detail_path)["revision"]==2
 assert call(corrector,wpath+"/correction")["participants"][0]["score"]==5
 print("Candidate AI correction authorization passed")
+# Exercise actual persistence and review transactions inside the disposable
+# backend. Only model inference is substituted; no external model is called.
+console("""import json,sys,os
+from unittest.mock import patch
+from fastapi import Response,HTTPException
+import psycopg
+import correction as cor
+import ai_provider as ai
+cid,pos,qid,tid=json.load(sys.stdin)
+user={"id":tid,"roles":["corrector"]}
+def reject(code,fn):
+    try:fn()
+    except HTTPException as e:assert e.status_code==code,(e.status_code,code)
+    else:raise AssertionError("Expected rejection")
+def current():
+    with psycopg.connect() as conn:
+        return conn.execute("SELECT score,revision FROM correction_items WHERE convocation_id=%s AND position=%s AND question_id=%s",(cid,pos,qid)).fetchone()
+def generate(rev):
+    return cor.create_ai_proposal(cid,pos,qid,cor.AiProposalInput(model="ci-fake",reviewed_answer="Respuesta sintetica",privacy_reviewed=True,expected_revision=rev),Response(),user)
+def review(pid,decision,rev,levels=None):
+    return cor.review_ai_proposal(cid,pos,qid,pid,cor.AiReviewInput(decision=decision,expected_revision=rev,levels=levels),Response(),user)
+def history():
+    return cor.list_ai_proposals(cid,pos,qid,Response(),user)["proposals"]
+start=current()
+with patch.dict(os.environ,{"SIMU_AI_CORRECTION_ENABLED":"true"}),patch.object(ai,"generate_json",return_value={"levels":[1,1],"justification":"Propuesta sintetica"}):
+    p=generate(start[1])
+    assert p["suggested_score"]==3.5 and current()==start
+    assert len(history())==1
+    assert review(p["id"],"rejected",start[1])["state"]=="rejected"
+    assert current()==start
+    reject(409,lambda:review(p["id"],"accepted",start[1]))
+    p=generate(start[1])
+    stale=generate(start[1])
+    result=review(p["id"],"accepted",start[1])
+    assert result["score"]==3.5 and current()==(3.5,start[1]+1)
+    reject(409,lambda:review(stale["id"],"accepted",start[1]+1))
+    review(stale["id"],"rejected",start[1]+1)
+    p=generate(start[1]+1)
+    reject(422,lambda:review(p["id"],"modified",start[1]+1,[99,1]))
+    assert current()==(3.5,start[1]+1)
+    result=review(p["id"],"modified",start[1]+1,[2,1])
+    assert result["score"]==5 and current()==(5,start[1]+2)
+    row=next(x for x in history() if x["id"]==p["id"])
+    assert row["levels"]==[1,1] and row["reviewed_levels"]==[2,1]
+    assert row["state"]=="modified" and row["result_revision"]==start[1]+2
+""",wid,1,wqid,cor["id"])
+assert call(corrector,detail_path)["revision"]==4
+assert call(corrector,wpath+"/correction")["participants"][0]["score"]==5
+assert len(call(corrector,ai_path)["proposals"])==4
+print("Candidate AI correction persistence and review passed")
+
 
 
 
