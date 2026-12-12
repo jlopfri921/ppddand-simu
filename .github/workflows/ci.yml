@@ -9,6 +9,12 @@ jobs:
         run: python3 tests/test_timing.py
       - name: Released resource inventory security
         run: python3 tests/test_released_inventory.py
+      - name: Install private resource pipeline test dependencies
+        run: |
+          python3 -m pip install pypdf==5.4.0 Pillow==11.3.0
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Verify private released resource pipeline
+        run: python3 tests/test_released_pipeline.py
       - name: Build and start
         env:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
