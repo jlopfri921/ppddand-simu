@@ -22,9 +22,13 @@ class Criterion(BaseModel):
         return self
 class Rubric(BaseModel):
     title:str=Field(min_length=1,max_length=160)
+    competency:str|None=Field(default=None,min_length=1,max_length=160)
     criteria:list[Criterion]=Field(min_length=1,max_length=20)
     @model_validator(mode="after")
     def check_total(self):
+        if self.competency is not None:
+            self.competency=self.competency.strip()
+            if not self.competency:raise ValueError("Competencia de rúbrica no válida")
         if sum(c.levels[-1].points for c in self.criteria)>100:
             raise ValueError("La puntuación máxima total no puede superar 100")
         return self
@@ -33,7 +37,7 @@ class Create(Rubric):
 class Revise(Rubric):
     expected_version:int=Field(gt=0)
 def content(body):
-    return body.model_dump(mode="json",include={"title","criteria"})
+    return body.model_dump(mode="json",include={"title","criteria","competency"},exclude_none=True)
 def audit(conn,rid,user):
     conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"rubric_version_created:{rid}:teacher:{user['id']}",))
 @router.get("")
