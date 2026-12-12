@@ -641,6 +641,33 @@ for service in ("backend","frontend","db"):
     call(leader,dp,expected=404)
     print("Candidate persistence after restart:",service,flush=True)
 print("Candidate full service restart persistence passed")
+# Back up the entire populated candidate, including new AI and report records.
+# Keep the dump only in memory; never upload database contents as CI artifacts.
+compose=["docker","compose","-f","compose.yml","-f","compose.https.yml"]
+def db_command(*args, data=None):
+    return subprocess.run(compose+["exec","-T","db",*args],input=data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=120).stdout
+subprocess.run(compose+["stop","backend"],check=True,timeout=60,capture_output=True)
+try:
+    dump=db_command("pg_dump","-U","ppdd","-d","ppdd","-Fc")
+    assert dump.startswith(b"PGDMP")
+    db_command("createdb","-U","ppdd","ppdd_candidate_restored")
+    db_command("pg_restore","-U","ppdd","-d","ppdd_candidate_restored","--exit-on-error","--single-transaction",data=dump)
+    fingerprint_sql="""SET timezone TO 'UTC';
+SELECT format('SELECT %L, count(*), md5(coalesce(string_agg(md5(to_jsonb(t)::text), '''' ORDER BY md5(to_jsonb(t)::text)), '''')) FROM %I.%I t;',tablename,schemaname,tablename) FROM pg_tables WHERE schemaname='public' ORDER BY tablename;
+\\gexec
+"""
+    def fingerprint(database):
+        return db_command("psql","-X","-U","ppdd","-d",database,"-At","-v","ON_ERROR_STOP=1",data=fingerprint_sql.encode())
+    source=fingerprint("ppdd")
+    assert source==fingerprint("ppdd_candidate_restored")
+    assert b"ai_correction_proposals|" in source and b"report_drafts|" in source
+    for table in ("ai_correction_proposals","report_drafts"):
+        assert int(db_command("psql","-X","-U","ppdd","-d","ppdd_candidate_restored","-At","-c","SELECT count(*) FROM "+table))>0
+    assert db_command("psql","-X","-U","ppdd","-d","ppdd_candidate_restored","-At","-c","SELECT version_num FROM alembic_version").strip()==b"0053"
+    print("Candidate complete database backup and restore fingerprints passed",flush=True)
+finally:
+    subprocess.run(compose+["start","backend"],check=True,timeout=60,capture_output=True)
+
 
 
 
