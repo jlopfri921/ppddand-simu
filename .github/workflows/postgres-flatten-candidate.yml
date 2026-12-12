@@ -29,7 +29,7 @@ jobs:
           lines=["FROM ppdd-db-replacement:local AS replacement","FROM scratch","COPY --from=replacement / /"]
           for env in c.get("Env") or []:
               k,v=env.split("=",1)
-              lines.append("ENV "+k+"="+json.dumps(v.replace("$","\\$")))
+              lines.append("ENV "+k+'="'+v.replace("\\","\\\\").replace('"','\\"').replace("$","\\$")+'"')
           for k,v in (c.get("Labels") or {}).items():
               lines.append("LABEL "+k+"="+json.dumps(v))
           for port in c.get("ExposedPorts") or {}:
