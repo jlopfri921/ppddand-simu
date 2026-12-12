@@ -28,7 +28,7 @@ jobs:
           {
             awk 'toupper($1)=="FROM" {print $2}' backend/Dockerfile frontend/Dockerfile deploy/Dockerfile.postgres deploy/Dockerfile.caddy
             docker compose -f compose.yml -f compose.https.yml config --format json | python -c 'import json,sys; print("\n".join(s["image"] for s in json.load(sys.stdin)["services"].values() if s.get("image") and not s.get("build")))'
-          } | awk 'NF' | sort -u > image-lock/references.txt
+          } | awk 'NF && tolower($0)!="scratch"' | sort -u > image-lock/references.txt
           while IFS= read -r ref; do
             echo "Resolving $ref"
             name=$(printf '%s' "$ref" | tr '/:@' '___')
