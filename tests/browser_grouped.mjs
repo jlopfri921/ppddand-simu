@@ -143,7 +143,7 @@ try {
   else if(path==="/api/teacher/me")data={id:2,idea_id:"ci_corrector",roles:["corrector"]};
   else if(path==="/api/teacher/spaces/corrector")data={message:"Corrector"};
   else if(path==="/api/teacher/correction/convocations")data={convocations:[{id:41,title:"Convocatoria sintética",group_name:"2 ESO",subject_name:"Francés"}]};
-  else if(path===resultPath)data={corrected:true,corrector_ids:[2],participants:[{position:1,submitted:true,finish_reason:"submitted",items:[],grouped_items:[{group_id:"u1-g1",title:"Bloque escrito",question_ids:["q1","q2"],status:score===null?"pending":"partial",score,max_score:6,manual:true}],score,max_score:6}]};
+  else if(path===resultPath)data={corrected:true,corrector_ids:[2],participants:[{position:1,submitted:true,finish_reason:"submitted",items:[],grouped_items:[{group_id:"u1-g1",title:"Bloque escrito",question_ids:["q1","q2"],status:score===null?"pending":"partial",score,max_score:6,manual:true,criterion_codes:levels? [{criterion_index:0,title:"Adecuación",level_index:1,label:"Completo",response_code:"C1"},{criterion_index:1,title:"Claridad",level_index:0,label:"Inicial",response_code:"C0"}]:[]}],score,max_score:6}]};
   else if(path===detailPath&&method==="GET")data={title:"Bloque escrito",status:score===null?"pending":"partial",responses:[{question_id:"q1",prompt:"Primera pregunta",stimulus_text:"Texto sintético",answer:"Respuesta de prueba"},{question_id:"q2",prompt:"Segunda pregunta",stimulus_text:"",answer:""}],rubric:{title:"Rúbrica sintética",criteria:[criterion("Adecuación"),criterion("Claridad")]},levels,revision,max_score:6,score};
   else if(path===detailPath&&method==="PUT"){
    const body=route.request().postDataJSON();
@@ -168,6 +168,8 @@ try {
  await correction.getByRole("group",{name:"Claridad",exact:true}).getByRole("radio",{name:/Inicial/}).check();
  await save.click();
  await correction.getByText("Corrección conjunta guardada",{exact:true}).waitFor();
+ await correction.getByText("[Adecuación: C1 (Completo)]",{exact:true}).waitFor();
+ await correction.getByText("[Claridad: C0 (Inicial)]",{exact:true}).waitFor();
  await correction.getByText("Puntuación guardada: 3 / 6",{exact:true}).waitFor();
  assert.equal(writes,1);
  conflict=true;
