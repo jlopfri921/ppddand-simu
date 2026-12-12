@@ -1,5 +1,6 @@
 """Original reusable questions. Metadata are local training classifications, not official mappings."""
 from decimal import Decimal
+import unicodedata
 from typing import Literal
 import psycopg
 from psycopg.rows import dict_row
@@ -34,6 +35,22 @@ class TableCell(BaseModel):
 class SelectionScoreRule(BaseModel):
     indices:list[int]=Field(min_length=1,max_length=8)
     points:Decimal=Field(ge=0,le=100,decimal_places=2)
+class ShortTextPolicy(BaseModel):
+    accepted_answers:list[str]=Field(min_length=1,max_length=20)
+    case_sensitive:bool=True
+    ignore_accents:bool=False
+    @model_validator(mode="after")
+    def check_answers(self):
+        def normalize(v):
+            v=unicodedata.normalize("NFC",v.strip())
+            if self.ignore_accents:
+                v=unicodedata.normalize("NFC","".join(c for c in unicodedata.normalize("NFD",v) if unicodedata.category(c)!="Mn"))
+            return v if self.case_sensitive else v.casefold()
+        normalized=[normalize(v) for v in self.accepted_answers]
+        if any(not v or len(v)>200 for v in self.accepted_answers) or any(not v for v in normalized) or len(set(normalized))!=len(normalized):
+            raise ValueError("Respuestas breves vacías, duplicadas o demasiado largas")
+        return self
+
 class Question(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     prompt:str=Field(min_length=1,max_length=4000)
@@ -41,6 +58,7 @@ class Question(BaseModel):
     stimulus_version_id:int|None=Field(default=None,gt=0)
     type:Literal["single_choice","multiple_choice","matching","ordering","cloze","numeric","hotspot","table_fill","true_false","open_text","short_text"]
     options:list[str]=Field(default_factory=list,max_length=8)
+    short_text_policy:ShortTextPolicy|None=None
     option_image_ids:list[int|None]=Field(default_factory=list,max_length=8)
     table_headers:list[str]=Field(default_factory=list,max_length=8)
     table_rows:list[list[TableCell]]=Field(default_factory=list,max_length=12)
@@ -67,6 +85,7 @@ class Question(BaseModel):
     def check_shape(self):
         if not self.title.strip() or not self.prompt.strip():raise ValueError("Título y enunciado obligatorios")
         if any(not t.strip() or len(t)>60 for t in self.tags):raise ValueError("Etiquetas no válidas")
+        if self.short_text_policy is not None and (self.type!="short_text" or self.rubric_version_id is not None):raise ValueError("Corrección breve automática incompatible con tipo o rúbrica")
         if self.type!="multiple_choice" and self.selection_score_rules is not None:raise ValueError("Reglas explícitas solo para selección múltiple")
         if self.option_image_ids:
             if self.type not in ("single_choice","multiple_choice") or len(self.option_image_ids)!=len(self.options):raise ValueError("Imágenes de alternativas incompatibles")
@@ -119,7 +138,7 @@ class Question(BaseModel):
             self.options=["Verdadero","Falso"]
         elif self.type=="single_choice":
             if not 2<=len(self.options)<=8 or any(not o.strip() or len(o)>1000 for o in self.options) or len({o.strip().casefold() for o in self.options})!=len(self.options) or self.correct_index is None or self.correct_index>=len(self.options) or self.rubric_version_id is not None:raise ValueError("Opciones y solución no válidas")
-        elif self.options or self.correct_index is not None or not self.rubric_version_id:raise ValueError("Respuesta escrita requiere rúbrica")
+        elif self.options or self.correct_index is not None or (not self.rubric_version_id and self.short_text_policy is None):raise ValueError("Respuesta escrita requiere rúbrica o política breve explícita")
         return self
 class Create(Question):
     subject_id:int=Field(gt=0)
@@ -264,7 +283,7 @@ def transition_review(vid:int,body:ReviewTransition,user=Depends(manager)):
         if next_status=="validated":
             if set(checks)!=set(REVIEW_CRITERIA) or "fail" in checks.values():raise HTTPException(422,"Complete favorablemente todas las comprobaciones")
             content=conn.execute("SELECT content FROM bank_question_versions WHERE id=%s",(vid,)).fetchone()[0]
-            if content.get("type") in ("short_text","open_text") and checks["rubric"]!="pass":raise HTTPException(422,"Debe comprobar la rúbrica")
+            if content.get("type") in ("short_text","open_text") and not content.get("short_text_policy") and checks["rubric"]!="pass":raise HTTPException(422,"Debe comprobar la rúbrica")
             if (content.get("image_id") or content.get("option_images")) and checks["media"]!="pass":raise HTTPException(422,"Debe comprobar el recurso visual")
         elif next_status!="draft" and checks:raise HTTPException(422,"Lista reservada a decisiones de revisión")
         conn.execute("UPDATE bank_question_versions SET review_status=%s WHERE id=%s",(next_status,vid))
