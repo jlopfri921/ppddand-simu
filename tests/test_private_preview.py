@@ -66,6 +66,45 @@ with tempfile.TemporaryDirectory() as tmp:
         assert result.media_type=="audio/mpeg" and len(result.body)>100
         assert result.headers["cache-control"]=="no-store"
         reject(lambda:released.private_media_preview(1,1,"audio","b"*64,user),404)
+        # Exercise the actual transfer service and normalizer with synthetic files.
+        # Database writes are captured here; real transaction/constraint coverage belongs to CI integration.
+        from fastapi import Response
+        transfers={}
+        assets={}
+        class TransferConnection:
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def execute(self,query,args):
+                self.row=None
+                if "FROM released_imports" in query and "JOIN" not in query:self.row=(1,)
+                elif "SELECT revision,review_status" in query:self.row=(2,"reviewed","permitted","ordinary")
+                elif "SELECT 1 FROM released_media_transfers" in query:self.row=(1,) if tuple(args) in transfers else None
+                elif "SELECT 1 FROM subjects" in query:self.row=(1,)
+                elif "INSERT INTO bank_media" in query:
+                    mid=len(assets)+1;assets[mid]=args;self.row=(mid,)
+                elif "INSERT INTO released_media_transfers" in query:
+                    transfers[(args[0],args[3],args[4])]=args
+                elif "INSERT INTO security_audit" in query:pass
+                else:raise AssertionError(query)
+                return self
+            def fetchone(self):return self.row
+        with patch.object(released,"private_media_index",return_value=(root,index)),patch.object(released.psycopg,"connect",side_effect=lambda **kw:TransferConnection()),patch.object(released,"owned",return_value=None):
+            request=released.MediaTransfer(expected_revision=2,subject_id=1,title="Fixture",description="Descripción accesible",justification="Autorización sintética para CI",association_confirmed=True,rights_confirmed=True)
+            result=released.transfer_media(1,1,"images",im,request,Response(),user)
+            assert result["mime_type"]=="image/png" and result["source_sha256"]==im
+            assert result["review_required"] and result["publication_allowed"] is False
+            assert sha(assets[result["id"]][5])==result["sha256"]
+            reject(lambda:released.transfer_media(1,1,"images",im,request,Response(),user),409)
+            reject(lambda:released.transfer_media(1,1,"audio",au,request,Response(),user),422)
+            audio_request=request.model_copy(update={"transcript":"Silencio de prueba"})
+            result=released.transfer_media(1,1,"audio",au,audio_request,Response(),user)
+            assert result["mime_type"]=="audio/wav" and result["source_sha256"]==au
+            assert assets[result["id"]][7]=="Silencio de prueba"
+            assert len(transfers)==len(assets)==2
+            reject(lambda:released.transfer_media(1,1,"audio",au,audio_request,Response(),user),409)
+            reject(lambda:released.transfer_media(1,1,"audio","b"*64,audio_request,Response(),user),404)
+            assert (derived/im).read_bytes()==png and (objects/au).read_bytes()==audio
+        print("Private media transfer and normalization checks passed")
         (objects/pd).write_bytes(b"tampered")
         reject(lambda:released.preview(1,1,0,user),404)
         (derived/im).write_bytes(b"tampered")
