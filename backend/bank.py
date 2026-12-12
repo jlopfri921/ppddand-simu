@@ -483,6 +483,52 @@ class LinkedQuestionPackage(BaseModel):
             Question.model_validate({**data,"stimulus_version_id":1 if item.stimulus_key else None,"rubric_version_id":1 if item.rubric_key else None})
         return self
 
+@router.post("/packages/export-linked")
+def export_linked_package(body:PackageExport,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        with conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            rows=conn.execute("""SELECT v.id,v.question_id,v.content,v.review_status,q.subject_id,s.code
+                FROM bank_question_versions v JOIN bank_questions q ON q.id=v.question_id
+                JOIN subjects s ON s.id=q.subject_id WHERE v.id=ANY(%s)""",(body.version_ids,)).fetchall()
+            by_id={row["id"]:row for row in rows}
+            if len(rows)!=len(body.version_ids) or len({r["subject_id"] for r in rows})!=1 or len({r["question_id"] for r in rows})!=len(rows):
+                raise HTTPException(422,"Seleccione versiones existentes de una materia y una por pregunta")
+            stimuli={}
+            rubrics={}
+            questions=[]
+            from pydantic import ValidationError
+            try:
+                for vid in body.version_ids:
+                    row=by_id[vid]
+                    content=row["content"]
+                    if row["review_status"]!="validated" or content.get("provenance")!="teacher_original":
+                        raise HTTPException(422,"Solo se exportan originales docentes validados")
+                    if content.get("image_id") or any(x is not None for x in content.get("option_image_ids",[])):
+                        raise HTTPException(422,"El formato textual no admite imágenes")
+                    stimulus_key=rubric_key=None
+                    if content.get("stimulus_version_id"):
+                        dependency=conn.execute("""SELECT v.content FROM bank_stimulus_versions v JOIN bank_stimuli s ON s.id=v.stimulus_id
+                            WHERE v.id=%s AND s.subject_id=%s""",(content["stimulus_version_id"],row["subject_id"])).fetchone()
+                        if not dependency or dependency["content"].get("provenance")!="teacher_original":
+                            raise HTTPException(422,"Estímulo sin procedencia original acreditada")
+                        stimulus_key="s"+str(list(dict.fromkeys(r["content"].get("stimulus_version_id") for r in rows if r["content"].get("stimulus_version_id"))).index(content["stimulus_version_id"])+1)
+                        stimuli[stimulus_key]=PackageStimulus.model_validate({k:v for k,v in dependency["content"].items() if k in Stimulus.model_fields})
+                    if content.get("rubric_version_id"):
+                        dependency=conn.execute("""SELECT v.content FROM rubric_versions v JOIN rubrics r ON r.id=v.rubric_id
+                            WHERE v.id=%s AND r.subject_id=%s""",(content["rubric_version_id"],row["subject_id"])).fetchone()
+                        if not dependency or dependency["content"].get("provenance","teacher_original")!="teacher_original" or dependency["content"].get("ai_generation"):
+                            raise HTTPException(422,"Rúbrica de procedencia incompatible")
+                        rubric_key="r"+str(list(dict.fromkeys(r["content"].get("rubric_version_id") for r in rows if r["content"].get("rubric_version_id"))).index(content["rubric_version_id"])+1)
+                        rubrics[rubric_key]=PackageRubric.model_validate({k:v for k,v in dependency["content"].items() if k in Rubric.model_fields})
+                    data={k:v for k,v in content.items() if k in Question.model_fields and k not in ("stimulus_version_id","rubric_version_id","image_id","option_image_ids")}
+                    questions.append(LinkedPackageQuestion(question=data,stimulus_key=stimulus_key,rubric_key=rubric_key))
+                package=LinkedQuestionPackage(schema_version=2,subject_code=rows[0]["code"],rights_confirmed=True,stimuli=stimuli,rubrics=rubrics,questions=questions)
+            except ValidationError:
+                raise HTTPException(422,"Dependencias incompatibles o paquete superior al límite")
+    return package.model_dump(mode="json")
+
 @router.post("/packages/import-linked",status_code=201)
 def import_linked_package(body:LinkedQuestionPackage,user=Depends(manager)):
     with psycopg.connect() as conn:
