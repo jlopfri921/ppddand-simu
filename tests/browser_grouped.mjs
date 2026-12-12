@@ -336,7 +336,7 @@ try {
   else if(path==="/api/student/me"&&!studentAuthenticated){await route.fulfill({status:401,json:{detail:"Sin sesión"}});return;}
   else if(path==="/api/student/login"){studentAuthenticated=true;data={};}
   else if(path==="/api/student/me")data={visual_template:template,center_name:"Centro sintético",purpose:"technical",individual_start:true,title:"Prueba temporal",part:"Parte 1",expires_at:new Date(deadline).toISOString(),position:1,duration_minutes:30};
-  else if(path==="/api/student/exam"){examReads++;data={stimulus:{text:"Texto sintético"},questions:[{id:"q1",type:"open_text",prompt:"Pregunta",options:[]},{id:"q2",type:"single_choice",prompt:"Segunda pregunta",options:["A","B"]}],answers:studentAnswers,submitted:studentSubmitted,server_now:new Date().toISOString()};}
+  else if(path==="/api/student/exam"){examReads++;data={presentation:{layout:template==="classic"?"stacked":"columns",density:template==="classic"?"compact":"comfortable",palette:template==="classic"?"high_contrast":"blue"},stimulus:{text:"Texto sintético"},questions:[{id:"q1",type:"open_text",prompt:"Pregunta",options:[]},{id:"q2",type:"single_choice",prompt:"Segunda pregunta",options:["A","B"]}],answers:studentAnswers,submitted:studentSubmitted,server_now:new Date().toISOString()};}
   else if(path.startsWith("/api/student/answers/")&&route.request().method()==="PUT"){studentAnswers[path.split("/").at(-1)]=route.request().postDataJSON();studentWrites++;data={};}
   else if(path==="/api/student/submit"){studentSubmitted=true;data={submitted:true};}
   else if(path==="/api/student/heartbeat")data={expires_at:new Date(deadline).toISOString(),duration_minutes:30,server_now:new Date().toISOString()};
@@ -370,6 +370,9 @@ try {
  await timer.waitFor();
  await student.waitForFunction(()=>document.querySelector('[role="timer"]')?.textContent!=="00:00");
  assert.equal(await student.locator(".student-space").getAttribute("data-template"),template);
+ assert.equal(await student.locator(".student-space").getAttribute("data-layout"),template==="classic"?"stacked":"columns");
+ assert.equal(await student.locator(".student-space").getAttribute("data-density"),template==="classic"?"compact":"comfortable");
+ assert.equal(await student.locator(".student-space").getAttribute("data-palette"),template==="classic"?"high_contrast":"blue");
  assert.equal(await student.locator(".classic-clock").count(),template==="classic"?1:0);
  const initial=toSeconds(await timer.innerText());
  assert.ok(initial<=1800&&initial>=1790);
@@ -413,9 +416,24 @@ try {
    await student.evaluate(t=>{document.documentElement.dataset.theme=t},theme);
    assert.ok(await student.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2));
    const columns=await student.locator(".student-workspace").evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length);
-   assert.equal(columns,width<=760?1:2);
+   assert.equal(columns,width<=760||template==="classic"?1:2);
   }
  }
+ // Exercise all CSS combinations independently of API mapping, then restore the assigned presentation.
+ const space=student.locator(".student-space");
+ const assigned=await space.evaluate(el=>({layout:el.dataset.layout,density:el.dataset.density,palette:el.dataset.palette}));
+ await student.setViewportSize({width:1366,height:768});
+ for(const layout of ["columns","stacked"])for(const density of ["comfortable","compact"])for(const palette of ["neutral","blue","high_contrast"]){
+  await space.evaluate((el,p)=>Object.assign(el.dataset,p),{layout,density,palette});
+  for(const theme of ["light","dark"]){
+   await student.evaluate(t=>{document.documentElement.dataset.theme=t},theme);
+   assert.equal(await student.locator(".student-workspace").evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length),layout==="stacked"?1:2);
+   if(density==="compact")assert.equal(await student.locator(".student-question").evaluate(el=>getComputedStyle(el).paddingTop),"12px");
+   if(palette==="high_contrast")assert.equal(await student.locator(".student-identity").evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(17, 17, 17)");
+   assert.ok(await student.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2));
+  }
+ }
+ await space.evaluate((el,p)=>Object.assign(el.dataset,p),assigned);
  await student.getByRole("button",{name:"Siguiente",exact:true}).click();
  const optionB=student.getByRole("radio",{name:"B",exact:true});
  await optionB.click();
