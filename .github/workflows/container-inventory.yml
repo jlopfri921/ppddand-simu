@@ -1,0 +1,61 @@
+name: Container inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - backend/Dockerfile
+      - frontend/Dockerfile
+      - backend/requirements.lock
+      - frontend/package-lock.json
+      - compose.yml
+      - compose.https.yml
+      - .github/workflows/container-inventory.yml
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      POSTGRES_PASSWORD: inventory-only-not-for-production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and resolve runtime images
+        run: |
+          mkdir -p container-evidence
+          docker compose -f compose.yml -f compose.https.yml config --images > container-evidence/images.txt
+          docker compose -f compose.yml -f compose.https.yml pull db gateway
+          docker compose build --pull backend frontend
+      - name: Record actual images and package inventories
+        run: |
+          set -eu
+          for service in db gateway backend frontend; do
+            image=$(docker compose -f compose.yml -f compose.https.yml config --images "$service")
+            docker image inspect "$image" --format '{{json .}}' > "container-evidence/$service-image.json"
+            docker run --rm --entrypoint sh "$image" -ec '
+              cat /etc/os-release
+              if command -v dpkg-query >/dev/null; then dpkg-query -W
+              elif command -v apk >/dev/null; then apk info -v
+              else echo "Unsupported package manager" >&2; exit 1; fi
+            ' > "container-evidence/$service-packages.txt"
+            docker run --rm --entrypoint sh "$image" -c '
+              for d in /usr/share/doc /usr/share/licenses /usr/local/lib/python3.12/site-packages; do
+                if [ -d "$d" ]; then find "$d" -type f \( -iname "copyright" -o -iname "license*" -o -iname "notice*" \); fi
+              done
+            ' > "container-evidence/$service-license-paths.txt"
+            echo "$service: $(wc -l < "container-evidence/$service-packages.txt") package inventory lines"
+          done
+      - name: Record evidence integrity
+        if: always()
+        run: |
+          if [ -d container-evidence ]; then
+            (cd container-evidence && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: container-inventory
+          path: container-evidence/
+          retention-days: 30
+          if-no-files-found: error
