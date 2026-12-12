@@ -399,6 +399,51 @@ call(corrector,pdetail,"PUT",{"levels":[2,1],"expected_revision":1})
 pr=call(corrector,ppath+"/correction")["participants"][0]
 assert pr["score"]==12 and pr["weighted_score"]==100 and pr["normalized_score"]==500
 print("Candidate weighted scoring passed")
+# Institutional analysis must suppress small complementary cells and never
+# expose participant-level data to an analyst-only account.
+analyst=client()
+apw=secrets.token_urlsafe(24)
+ar=call(admin,"/api/admin/teachers","POST",{"idea_id":"exam_analyst","email":"exam_analyst@example.invalid","roles":["analysis"]},201)
+call(analyst,"/api/teacher/activate","POST",{"code":ar["activation_code"],"password":apw})
+call(analyst,"/api/teacher/login","POST",{"idea_id":"exam_analyst","password":apw})
+analysis_path=f"/api/teacher/analysis/convocations/{pcid}"
+call(anon,analysis_path,expected=401)
+call(applicator,analysis_path,expected=403)
+call(corrector,analysis_path,expected=403)
+call(analyst,ppath+"/correction",expected=403)
+stats=call(analyst,analysis_path)
+assert stats["suppressed"] and stats["reference_kind"]=="simulator"
+for field in ("registered","submitted","evaluation_complete","global_score_eligible","mean_percent"):
+    assert stats[field] is None
+assert "participants" not in stats
+# Create a distinct group-sized synthetic fixture, all eight pupils complete.
+aid=call(manager,"/api/teacher/convocations","POST",{**payload,"title":"Analisis agregado candidata"},201)["id"]
+apath=f"/api/teacher/convocations/{aid}"
+call(manager,apath+"/exam-version","PUT",{"exam_version_id":model["version_id"]})
+call(manager,apath+"/applicators","PUT",{"teacher_ids":[applicator_id]})
+call(manager,apath+"/correctors","PUT",{"teacher_ids":[cor["id"]]})
+req=urllib.request.Request(base+apath+"/credentials",data=b'{"count":8}',method="POST",headers={"Content-Type":"application/json"})
+with manager.open(req,timeout=15) as result:
+    passwords=re.findall(r"Clave: ([A-Za-z0-9_-]+)","\n".join(p.extract_text() for p in PdfReader(BytesIO(result.read())).pages))
+assert len(passwords)==8
+call(applicator,apath+"/open","POST",{})
+for pos in range(1,9):
+    pupil=client()
+    call(pupil,"/api/student/login","POST",{"convocation":f"SIM-{aid}","username":f"SIM{aid}-{pos:02d}","password":passwords[pos-1]})
+    questions=call(pupil,"/api/student/exam")["questions"]
+    call(pupil,"/api/student/answers/"+questions[0]["id"],"PUT",{"choice":0 if pos<=4 else 1})
+    call(pupil,"/api/student/submit","POST",{})
+call(applicator,apath+"/close","POST",{})
+call(corrector,apath+"/correction/run","POST",{})
+stats=call(analyst,f"/api/teacher/analysis/convocations/{aid}")
+assert not stats["suppressed"]
+assert all(stats[k]==8 for k in ("registered","submitted","evaluation_complete","global_score_eligible"))
+assert stats["mean_percent"]==25
+assert "participants" not in stats
+catalog=call(analyst,"/api/teacher/analysis/convocations")["convocations"]
+assert {aid,pcid} <= {x["id"] for x in catalog}
+print("Candidate aggregate analysis passed")
+
 
 
 
