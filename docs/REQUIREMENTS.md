@@ -30,3 +30,18 @@ README todavía identifica 0.1.0-dev y prohíbe datos reales y exposición a Int
 Revisión a8acad6. app.py anuncia espacio results (ETCP y Dirección); teachers.py define roles analysis, results y leadership y permite acceso a espacios correspondientes. Esto acredita catálogo y autorización de entrada, no un motor de informes. correction.py ofrece resultados por convocatoria, con puntuación normalizada/ponderada, unidades y competencias independientes; Correction.tsx muestra resultados de entrenamiento y exporta códigos CSV (CI todavía pendiente). campaigns.py dispone de series diagnósticas y consultas de grupos/roster. DataCharts.tsx y DataTables.tsx son recursos de contenido de preguntas, no evidencia de un panel analítico institucional. No se localizó un router específico de informes ni una implementación de comparativas ISEC/zona/Andalucía en los archivos inspeccionados.
 
 Cierre requerido: contrastar acceso y alcance por rol y convocatoria; definir agregación por centro/grupo/serie con denominadores explícitos, exclusión de intentos incompletos y resultados sin calificación global; separar simulación de referentes oficiales versionados y no comparar escalas incompatibles; comprobar supresión de grupos pequeños y exportación sin credenciales; diseñar informes ETCP y planes de mejora con revisión humana. Reutilizar resultados autorizados de corrección, no duplicar puntuación. No inventar referentes, ISEC ni datos oficiales. El estado de este bloque pasa de inventario desconocido a infraestructura parcial localizada; falta revisión exhaustiva de rutas y pruebas antes de implementar. F2.14 sigue abierta; no se autoriza release.
+
+### F2.16.1 — Criterios de consolidación de contenidos
+Inventario de partida: PED_EVIDENCE_REGISTER.md registra 27 ZIP internos legibles de 29, 54 PDF y 9 audios únicos de los recursos liberados aportados. Estos son archivos de evidencia, no preguntas originales validadas ni recursos autorizados para publicación. Los objetivos originales de 1000 preguntas y 150 audios permanecen vigentes; no hay recuento acreditado de elementos originales validados. No sumar bloques extraídos ni candidatos importados a estos objetivos.
+
+| Control | Evidencia exigida |
+|---|---|
+| CT01 | Censo real por materia, procedencia, estado de revisión y tipo de pregunta; distinguir entidad y revisión |
+| CT02 | Inventario de audios únicos, materia, origen, asociación y calidad revisada |
+| CT03 | Separación de originales, generación asistida y liberados; derechos y trazabilidad |
+| CT04 | Verificación de recursos, respuestas, puntuaciones, códigos y rúbricas antes de publicación |
+| CT05 | Cobertura de LCL, MAT, ENG y FRA, sin inferir baremos oficiales |
+| CT06 | Revisión humana y registro de exclusiones, duplicados y recursos incompletos |
+| CT07 | Paquetes de contenido reproducibles y validación de importación sin publicación automática |
+
+Siguiente: inspeccionar rutas, tablas y semillas existentes antes de implementar el censo. Los objetivos cuantitativos no se reducen sin decisión expresa del responsable. No generar contenido masivo no revisado para simular cumplimiento. F2.15 sigue condicionada a CI 834–837; este inventario no declara su cierre ni autoriza release.
