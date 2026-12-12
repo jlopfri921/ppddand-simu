@@ -22,7 +22,7 @@ PR #1 borrador, feature/initial-architecture. Secret review #74 y Resource distr
 | 06 | Corrección | resultados esperados, manual, automática y asistencia IA supervisada | Automática #8, manual #9, ponderación #19, IA determinista #18 y Chromium #1363 superadas; Ollama real pendiente |
 | 07 | Análisis e informes | agregación, privacidad, destinatario y exportaciones disponibles | Aceptación funcional interna: análisis #20–22, informes #23 y exportaciones #24 superados; revisión visual documental pendiente |
 | 08 | Usabilidad | capturas, teclado, contraste, tamaños de pantalla y errores | CI #1381 superada, Chromium #1388 superado; recuperación #1390 superada; revisión visual y lectores de pantalla pendientes |
-| 09 | Persistencia y rendimiento | reinicio, copia/restauración, actualización y carga medida | Reinicios #28, restauración #29, HTTPS recuperado #30, lectura concurrente #31 superados; aulas #32 en ejecución; actualización final pendiente |
+| 09 | Persistencia y rendimiento | reinicio, copia/restauración, actualización y carga medida | Reinicios #28, restauración #29, HTTPS recuperado #30, lectura concurrente #31 superados; aulas #32 superadas; actualización 0054 y regresión pendientes |
 | 10 | Documentación | instalación reproducible, operación y recuperación | Pendiente |
 | 11 | Aceptación de candidata | CI y auditorías del SHA exacto, incidencias y decisión | Pendiente |
 | 12 | Preparación 1.0.0 | versión, notas, licencia y autorización de publicación | Pendiente |
@@ -99,3 +99,17 @@ Carga sintética breve, no capacidad garantizada de producción. [Candidata #32]
 ### Endurecimiento pendiente antes de fijar candidata
 
 La restricción SQL ai_proposal_review_consistency de 0053 permite UNKNOWN cuando result_revision es NULL en estado accepted/modified. Añadir migración posterior que exija explícitamente result_revision IS NOT NULL y probar rechazo de escritura inconsistente; preservar historial de migraciones. Actualizar expectativas de esquema de workflows y pruebas conjuntamente. No declarar resuelto hasta comprobar migración y regresión.
+
+
+## F3.02.09h — Carga de aulas y control de actualización
+
+[Candidata #32](https://github.com/jlopfri921/ppddand-simu/actions/runs/49031139072), SHA 782856daa3838d2b7453099dc311c56880c4976e: ejecución completa superada. Dos grupos de 30, 60 sesiones, hasta 30 trabajadores concurrentes de realización; 60 entregas, 60 evaluaciones completas, media 50 % en cada grupo y cero errores. Ciclo individual de lectura, escritura, relectura y entrega: P95 1418.4 ms, máximo 1466.2 ms. No incluye tiempo de lectura humana ni autenticación.
+
+Migración 0054 implementada en f27e5cdc4e1b3a9d4ece2020867a90bbba15f259, sin reescribir 0053. La nueva restricción exige result_revision no nula para propuestas aceptadas/modificadas; valida las filas existentes sin corregir puntuaciones silenciosamente. Expectativas de actualización y restauración alineadas. Prueba directa SQL en e7e7b7283ff3f7a38f9552f92102c07609a8b246.
+
+Pendientes de confirmación al registrar:
+- [Database upgrade #8](https://github.com/jlopfri921/ppddand-simu/actions/runs/49031383676), SHA 0c557ee92c3a61f0afb7eaf071946f0e455e521a: actualización 0050 a 0054, conservación de filas históricas y restauración de copia previa.
+- [Candidata #35](https://github.com/jlopfri921/ppddand-simu/actions/runs/49031391892), SHA e7e7b7283ff3f7a38f9552f92102c07609a8b246: instalación limpia, rechazo SQL de revisión nula, regresión funcional, restauración y carga.
+- [CI #1410](https://github.com/jlopfri921/ppddand-simu/actions/runs/49031391841) en el mismo SHA. Secret review #125 y Resource distribution review #126 superadas.
+
+Las cinco actuaciones principales de estabilidad cuentan con evidencia histórica positiva, pero el cierre del bloque 09 queda condicionado a la validación del nuevo esquema. Se permite avanzar en documentación sin declararlo cerrado.
