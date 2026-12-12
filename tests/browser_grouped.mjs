@@ -122,6 +122,17 @@ try {
  await modality.selectOption("faithful");
  assert.equal(await minutes.inputValue(),"60");
  await minutes.selectOption("30");
+ const profileSelect=page.getByRole("combobox",{name:"Perfil de evaluación",exact:true});
+ await profileSelect.locator('option[value="702"]').waitFor({state:"attached"});
+ await profileSelect.selectOption("702");
+ assert.equal(await modality.inputValue(),"training");
+ assert.equal(await page.getByRole("spinbutton",{name:/^Minutos/}).inputValue(),"45");
+ await page.getByRole("spinbutton",{name:/^Minutos/}).fill("60");
+ await page.getByRole("alert").filter({hasText:"no son compatibles"}).waitFor();
+ await page.getByRole("spinbutton",{name:/^Minutos/}).fill("45");
+ await profileSelect.selectOption("0");
+ await modality.selectOption("faithful");
+ await minutes.selectOption("30");
  for(const q of questions)await page.locator("article").filter({has:page.getByText(q.content.title,{exact:true})}).getByRole("button",{name:"Añadir a unidad",exact:true}).click();
  const unitCoverage=page.locator("details").filter({has:page.locator("summary").getByText("Cobertura curricular de la unidad",{exact:true})});
  const examCoverage=page.locator("details").filter({has:page.locator("summary").getByText("Cobertura curricular del examen",{exact:true})});
@@ -175,6 +186,19 @@ try {
  assert.equal(saved.evaluation.mode,"faithful");
  assert.equal(saved.evaluation.duration_minutes,30);
  assert.deepEqual(saved.evaluation.warning_minutes,[10,5,1]);
+ await profileSelect.selectOption("702");
+ await page.getByRole("button",{name:"Guardar modelo completo"}).click();
+ await page.getByText("Modelo guardado: versión 99",{exact:false}).waitFor();
+ assert.equal(saved.evaluation.profile_version_id,702);
+ assert.equal(saved.evaluation.duration_minutes,45);
+ assert.equal(saved.evaluation.mode,"training");
+ assert.deepEqual(saved.evaluation.warning_minutes,[5,1]);
+ assert.equal(saved.evaluation.show_timer,true);
+ await profileSelect.selectOption("0");
+ await modality.selectOption("faithful");
+ await minutes.selectOption("30");
+ console.log("Approved profile selection and policy payload passed (mock API)");
+
  assert.deepEqual(failures,[]);
  console.log("Grouped builder browser test passed (mock API)");
  await page.getByRole("button",{name:"Mis borradores"}).click();
