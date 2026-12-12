@@ -78,3 +78,10 @@ for route in routes:
 assert public <= {(r["method"],r["path"]) for r in inventory}, "Public route inventory drift"
 print(json.dumps(inventory,ensure_ascii=True,indent=2))
 print("Authorization inventory:",dict(Counter(r["classification"] for r in inventory)))
+
+# Fail closed on unclassified routes. Keep the diagnostic inventory above so
+# CI identifies the exact endpoints that need a reviewed authorization policy.
+unclassified = [(r["method"], r["path"], r["endpoint"]) for r in inventory
+                if r["classification"] == "manual_review"]
+assert not unclassified, ("Unclassified API authorization policies", unclassified)
+
