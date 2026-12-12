@@ -46,6 +46,9 @@ jobs:
                       assert int(ports[0]["target"])==(443 if expected=="gateway" else 80)
                   else:
                       assert not ports, (mode,name,"unexpected published ports")
+              backend=services["backend"]
+              assert "ALL" in backend.get("cap_drop",[]), (mode,"backend capabilities")
+              assert any(v in ("no-new-privileges:true","no-new-privileges=true") for v in backend.get("security_opt",[])), (mode,"backend privilege escalation")
               if "ai" in mode:
                   assert str(services["backend"]["environment"]["SIMU_AI_ENABLED"]).lower()=="false"
               print(mode+": default port and privilege configuration verified")
