@@ -25,6 +25,14 @@ async def validation_error(request: Request, exc: RequestValidationError):
     detail = [{"type": "validation_error", "loc": [str(error.get("loc", ("body",))[0]) if error.get("loc") and error["loc"][0] in ("body", "query", "path", "header", "cookie") else "request"], "msg": "Dato no válido"} for error in exc.errors()]
     return JSONResponse(status_code=422, content={"detail": detail}, headers={"Cache-Control": "no-store"})
 
+@app.exception_handler(psycopg.OperationalError)
+async def database_unavailable(request: Request, exc: psycopg.OperationalError):
+    return JSONResponse(status_code=503, content={"detail": "Base de datos no disponible"}, headers={"Cache-Control": "no-store"})
+
+@app.exception_handler(psycopg.Error)
+async def database_error(request: Request, exc: psycopg.Error):
+    return JSONResponse(status_code=500, content={"detail": "No se pudo completar la operación"}, headers={"Cache-Control": "no-store"})
+
 @app.get("/api/health")
 def health():
     try:
