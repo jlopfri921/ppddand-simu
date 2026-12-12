@@ -1517,13 +1517,13 @@ assert ci_sql(f"SELECT count(*) FROM correction_items WHERE convocation_id={comp
 print("Independent competency corrections, omissions, revision and global score safeguards passed",flush=True)
 
 # Optional curricular classification, validation and immutable exam snapshot.
-curricular={"profile":"Perfil sintético CI","specific_competencies":[" CE-CI-1 "],"assessment_criteria":["CR-CI-1"],"basic_knowledge":["SB-CI-1","SB-CI-2"],"mapping_basis":"documented","reference":"Documento sintético CI, p. 1"}
+curricular={"cognitive_processes":[" Inferencia CI "],"skill":" Comprensión CI ","profile":"Perfil sintético CI","specific_competencies":[" CE-CI-1 "],"assessment_criteria":["CR-CI-1"],"basic_knowledge":["SB-CI-1","SB-CI-2"],"mapping_basis":"documented","reference":"Documento sintético CI, p. 1"}
 curr_payload={**bankq,"subject_id":subject,"title":"Clasificación curricular CI","curriculum":curricular}
-for invalid in ({**curricular,"reference":""},{**curricular,"profile":""},{**curricular,"basic_knowledge":["SB"," sb "]},{**curricular,"specific_competencies":[" "]},{**curricular,"mapping_basis":"official_verified"},{**curricular,"assessment_criteria":["x"*301]}):
+for invalid in ({**curricular,"cognitive_processes":["Inferencia"," inferencia "]},{**curricular,"cognitive_processes":[""]},{**curricular,"skill":"x"*161},{**curricular,"reference":""},{**curricular,"profile":""},{**curricular,"basic_knowledge":["SB"," sb "]},{**curricular,"specific_competencies":[" "]},{**curricular,"mapping_basis":"official_verified"},{**curricular,"assessment_criteria":["x"*301]}):
     call(teacher,bankpath,"POST",{**curr_payload,"curriculum":invalid},422)
 curr_item=call(teacher,bankpath,"POST",curr_payload,201)
 curr_history=call(teacher,bankpath+f"/{curr_item['id']}/versions")["versions"]
-expected_curr={**curricular,"specific_competencies":["CE-CI-1"]}
+expected_curr={**curricular,"specific_competencies":["CE-CI-1"],"cognitive_processes":["Inferencia CI"],"skill":"Comprensión CI"}
 assert curr_history[0]["content"]["curriculum"]==expected_curr
 curr_model=call(teacher,composite_path,"POST",{"subject_id":subject,"code":"CI-CURRICULUM","title":"Metadatos curriculares CI","units":[{"title":"Unidad curricular","question_version_ids":[curr_item["version_id"]]}]},201)
 curr_model_path=f"/api/teacher/exam-models/versions/{curr_model['version_id']}"
