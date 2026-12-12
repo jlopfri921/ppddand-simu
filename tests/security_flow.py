@@ -221,13 +221,27 @@ call(third,"/api/student/login","POST",{"convocation":f"SIM-{cid}","username":f"
 subprocess.run(["docker","compose","exec","-T","db","psql","-U","ppdd","-d","ppdd","-v","ON_ERROR_STOP=1","-c",f"UPDATE participants SET effective_deadline=clock_timestamp()-interval '1 second' WHERE convocation_id={int(cid)} AND position=2"],check=True,env={**os.environ,"POSTGRES_PASSWORD":"ci-only-ephemeral-password"})
 for _ in range(20):
     stats=call(applicator,f"/api/teacher/convocations/{cid}/supervision")
-    if stats["status"]=="closed":break
+    if stats["participants"][1]["finish_reason"]=="timeout":break
     time.sleep(1)
-assert stats["status"]=="closed"
+assert stats["status"]=="open"
 assert stats["participants"][1]["finish_reason"]=="timeout"
 assert stats["participants"][1]["answered"]==1
 assert not stats["participants"][2]["submitted"]
 call(second,"/api/student/exam",expected=401)
+late_path=timing_path+"/participants/3/late-admission"
+late_reason={"justification":"Incorporación excepcional autorizada en CI"}
+call(applicator,timing_path+"/participants/3/attendance","PUT",{"absent":True})
+call(applicator,late_path,"POST",late_reason,409)
+call(applicator,timing_path+"/participants/3/attendance","PUT",{"absent":False})
+call(applicator,late_path,"POST",late_reason,201)
+call(applicator,late_path,"POST",late_reason,409)
+call(applicator,timing_path+"/close","POST",{},409)
+call(applicator,late_path,"DELETE")
+call(applicator,late_path,"DELETE",expected=409)
+call(third,"/api/student/login","POST",{"convocation":f"SIM-{cid}","username":f"SIM{cid}-03","password":re.findall(r"Clave: ([A-Za-z0-9_-]+)",card_text)[2]},401)
+call(applicator,timing_path+"/participants/3/attendance","PUT",{"absent":True})
+call(applicator,timing_path+"/close","POST",{})
+assert call(applicator,timing_path+"/supervision")["status"]=="closed"
 corrector=client()
 cor_pw=secrets.token_urlsafe(24)
 cor=call(admin,"/api/admin/teachers","POST",{"idea_id":"ci_corrector","email":"cor@example.invalid","roles":["corrector"]},201)
