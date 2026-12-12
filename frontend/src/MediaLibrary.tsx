@@ -22,7 +22,7 @@ export default function MediaLibrary(){
   const data=JSON.parse(await f.text());
   if(!data||typeof data!=="object"||Array.isArray(data)||data.schema_version!==1||!Array.isArray(data.audio))throw Error("Paquete de audio no válido");
   if(!window.confirm("Importar audios sin validación local y con procedencia no acreditada. ¿Continuar?"))return;
-  const result=await api("bank/media/packages/import",{...data,rights_confirmed:true});setRights(false);await load();setMessage("Audios importados: "+result.imported);
+  const result=await api("bank/media/packages/import",{...data,rights_confirmed:true});setRights(false);await load();setMessage("Audios importados: "+result.imported+". Identificadores locales (orden de importación): "+result.media_ids.join(", "));
  }
  async function load(start=0){const d=await api("bank/media?limit=25&offset="+start+(filter?"&subject_id="+filter:""));setItems(d.media);setOffset(start)}
  useEffect(()=>{Promise.all([api("convocations/catalog"),api("bank/media?limit=25")]).then(([c,m])=>{setSubjects(c.subjects);setItems(m.media)}).catch(e=>setMessage(e.message))},[]);
