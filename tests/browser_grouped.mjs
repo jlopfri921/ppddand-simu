@@ -30,12 +30,13 @@ try {
  await page.getByRole("button",{name:"Acceso docente"}).click();
  await page.locator("article").filter({has:page.getByRole("heading",{name:"Gestor",exact:true})}).getByRole("button",{name:"Consultar espacio",exact:true}).click();
  await page.getByRole("button",{name:"Constructor de exámenes"}).click();
- await page.getByLabel("Materia",{exact:true}).selectOption("1");
+ await page.getByRole("heading",{name:"Constructor de exámenes",exact:true}).waitFor();
+ await page.getByRole("combobox",{name:/^Materia/}).selectOption("1");
  await page.getByLabel("Código",{exact:true}).fill("CI-BROWSER");
  await page.getByLabel("Título",{exact:true}).fill("Modelo de prueba");
  for(const q of questions)await page.locator("article").filter({has:page.getByText(q.content.title,{exact:true})}).getByRole("button",{name:"Añadir a unidad",exact:true}).click();
  await page.getByRole("button",{name:"Añadir rúbrica agrupada"}).click();
- await page.getByLabel("Rúbrica",{exact:true}).selectOption("10");
+ await page.getByRole("combobox",{name:/^Rúbrica/}).selectOption("10");
  await page.getByRole("checkbox",{name:"Pregunta escrita 1",exact:true}).check();
  await page.getByRole("checkbox",{name:"Pregunta escrita 2",exact:true}).check();
  assert.equal(await page.getByRole("button",{name:"Quitar",exact:true}).first().isDisabled(),true);
@@ -97,4 +98,9 @@ try {
  await correction.close();
  console.log("Grouped correction browser test passed (mock API)");
 
+} catch(error) {
+ for(const context of browser.contexts())for(const p of context.pages()){
+  console.error("Synthetic browser state:",(await p.locator("body").innerText().catch(()=>"Unavailable")).slice(0,12000));
+ }
+ throw error;
 } finally {await browser.close();}
