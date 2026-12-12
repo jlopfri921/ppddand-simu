@@ -122,6 +122,46 @@ try {
  await correction.close();
  console.log("Grouped correction browser test passed (mock API)");
 
+ // Real Chromium reload with a fixed server deadline and a synthetic API.
+ const student=await browser.newPage();
+ student.on("pageerror",e=>failures.push(e.message));
+ const deadline=Date.now()+1800000;
+ let examReads=0;
+ await student.route("**/api/**",async route=>{
+  const path=new URL(route.request().url()).pathname;
+  let data;
+  if(path==="/api/health")data={database:"postgresql"};
+  else if(path==="/api/spaces")data={spaces:[{id:"student",name:"Alumnado",description:"Simulacro"}]};
+  else if(path==="/api/student/me")data={center_name:"Centro sintético",purpose:"technical",individual_start:true,title:"Prueba temporal",part:"Parte 1",expires_at:new Date(deadline).toISOString(),position:1,duration_minutes:30};
+  else if(path==="/api/student/exam"){examReads++;data={stimulus:{text:"Texto sintético"},questions:[{id:"q1",type:"open_text",prompt:"Pregunta",options:[]}],answers:{},submitted:false,server_now:new Date().toISOString()};}
+  else if(path==="/api/student/heartbeat")data={expires_at:new Date(deadline).toISOString(),duration_minutes:30,server_now:new Date().toISOString()};
+  else data={};
+  await route.fulfill({json:data});
+ });
+ const base=process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080";
+ async function openStudent(){
+  await student.getByRole("button",{name:"Acceso al simulacro"}).click();
+  const timer=student.getByRole("timer");
+  await timer.waitFor();
+  await student.waitForFunction(()=>document.querySelector('[role="timer"]')?.textContent!=="00:00");
+  return timer;
+ }
+ const toSeconds=s=>{const [m,n]=s.split(":").map(Number);return m*60+n;};
+ await student.goto(base);
+ let timer=await openStudent();
+ const initial=toSeconds(await timer.innerText());
+ assert.ok(initial<=1800&&initial>=1790);
+ await student.waitForFunction(first=>{const t=document.querySelector('[role="timer"]')?.textContent||"00:00";const [m,s]=t.split(":").map(Number);return m*60+s<=first-3;},initial);
+ const beforeReload=toSeconds(await timer.innerText());
+ await student.reload();
+ timer=await openStudent();
+ const afterReload=toSeconds(await timer.innerText());
+ assert.ok(afterReload<=beforeReload&&afterReload>=beforeReload-15);
+ assert.ok(examReads>=2);
+ assert.deepEqual(failures,[]);
+ await student.close();
+ console.log("Student clock reload browser test passed (fixed synthetic server deadline)");
+
 } catch(error) {
  for(const context of browser.contexts())for(const p of context.pages()){
   console.error("Synthetic browser state:",(await p.locator("body").innerText().catch(()=>"Unavailable")).slice(0,12000));
