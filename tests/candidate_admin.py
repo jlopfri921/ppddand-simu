@@ -49,13 +49,15 @@ with patch('builtins.input',side_effect=['admin']), patch.object(bootstrap,'getp
 """, password)
 assert not call(anon, "/api/admin/status")["configured"]
 call(admin, "/api/admin/login", "POST", login, 403)
+recovery_answer = secrets.token_urlsafe(24)
+recovery_codes = [secrets.token_hex(16) for _ in range(25)]
 console("""import json,sys,recovery,stat
 from pathlib import Path
 from unittest.mock import patch
 v=json.load(sys.stdin)
 p=Path('/tmp/candidate-admin-recovery.pdf')
 try:
-    with patch('builtins.input',return_value='Pregunta sintetica CI'), patch.object(recovery,'getpass',side_effect=[v[0],v[1]]):
+    with patch('builtins.input',return_value='Pregunta sintetica CI'), patch.object(recovery,'getpass',side_effect=[v[0],v[1]]), patch.object(recovery,'make_codes',return_value=v[2]):
         recovery.enroll(str(p))
     assert p.read_bytes().startswith(b'%PDF')
     assert stat.S_IMODE(p.stat().st_mode)==0o600
@@ -63,10 +65,53 @@ try:
         assert conn.execute('SELECT count(*) FROM recovery_codes').fetchone()[0]==25
 finally:
     p.unlink(missing_ok=True)
-""", password, secrets.token_urlsafe(24))
+""", password, recovery_answer, recovery_codes)
 assert call(anon, "/api/admin/status")["configured"]
 call(admin, "/api/admin/login", "POST", login)
 call(admin, "/api/admin/me")
+# Real recovery transaction; only console input and fixture code generation
+# are substituted. Never print codes or passwords to CI logs.
+second_admin=client()
+call(second_admin,"/api/admin/login","POST",login)
+new_secret=secrets.token_urlsafe(32)
+console("""import json,sys,recovery
+from unittest.mock import patch
+v=json.load(sys.stdin)
+def rejected(inputs):
+    try:
+        with patch.object(recovery,'getpass',side_effect=inputs):
+            recovery.recover()
+    except SystemExit as error:
+        assert str(error)=="Recuperación rechazada"
+    else:
+        raise AssertionError("Invalid recovery accepted")
+rejected(["incorrect-answer",v[1]])
+rejected([v[0],"0"*32])
+with recovery.psycopg.connect() as conn:
+    assert conn.execute("SELECT count(*) FROM recovery_codes WHERE used_at IS NOT NULL").fetchone()[0]==0
+    assert conn.execute("SELECT count(*) FROM admin_sessions").fetchone()[0]>=2
+with patch.object(recovery,'getpass',side_effect=[v[0],v[1],v[2],v[2]]):
+    recovery.recover()
+with recovery.psycopg.connect() as conn:
+    assert conn.execute("SELECT count(*) FROM recovery_codes WHERE used_at IS NOT NULL").fetchone()[0]==1
+    assert conn.execute("SELECT count(*) FROM admin_sessions").fetchone()[0]==0
+    assert conn.execute("SELECT count(*) FROM security_audit WHERE event='password_recovered'").fetchone()[0]==1
+rejected([v[0],v[1]])
+""",recovery_answer,recovery_codes[0],new_secret)
+call(admin,"/api/admin/me",expected=401)
+call(second_admin,"/api/admin/me",expected=401)
+call(admin,"/api/admin/login","POST",{"username":"admin","password":new_secret})
+call(admin,"/api/admin/me")
+console("""import json,sys,recovery
+v=json.load(sys.stdin)
+with recovery.psycopg.connect() as conn:
+    row=conn.execute("SELECT password_hash FROM admin_credentials WHERE id=1").fetchone()
+    assert recovery.verify(row[0],v[1]) and not recovery.verify(row[0],v[0])
+    assert conn.execute("SELECT count(*) FROM recovery_codes WHERE used_at IS NULL").fetchone()[0]==24
+""",password,new_secret)
+password=new_secret
+login={"username":"admin","password":password}
+print("Candidate administrator recovery and one-use code passed",flush=True)
 call(anon, "/api/admin/institution", expected=401)
 call(admin, "/api/admin/institution", "PUT", {"name":"Centro ficticio candidata","code":"","locality":"","province":"","contact_email":""})
 assert call(admin, "/api/admin/institution")["institution"]["name"] == "Centro ficticio candidata"
