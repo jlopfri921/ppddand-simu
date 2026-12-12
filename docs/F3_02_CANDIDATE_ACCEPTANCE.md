@@ -16,10 +16,10 @@ PR #1 borrador, feature/initial-architecture. Secret review #74 y Resource distr
 |---|---|---|---|
 | 01 | Preparación | SHA de partida y protocolo | Completada para base interna 005d410 |
 | 02 | Instalación limpia | arranque, health, esquema, configuración y bloqueo inicial | Superada en 005d410 (HTTP local) |
-| 03 | Gestión institucional | alta admin, centro, curso, grupos, perfiles y denegaciones | Pendiente |
-| 04 | Preparación de prueba | preguntas, rúbricas, competencia, publicación y plantilla elegida | Pendiente |
-| 05 | Alumnado | acceso, navegación, temporizador, guardado, entrega y aislamiento | Pendiente |
-| 06 | Corrección | resultados esperados, manual, automática y asistencia IA supervisada | Pendiente |
+| 03 | Gestión institucional | alta admin, centro, curso, grupos, perfiles y denegaciones | Superada en #2 |
+| 04 | Preparación de prueba | preguntas, rúbricas, competencia, publicación y plantilla elegida | Superada en alcance de convocatoria y apertura #4; autoría escrita en revisión |
+| 05 | Alumnado | acceso, navegación, temporizador, guardado, entrega y aislamiento | Superada por API en #6–7 |
+| 06 | Corrección | resultados esperados, manual, automática y asistencia IA supervisada | Automática superada #8; manual en validación; asistencia IA no implementada |
 | 07 | Análisis e informes | agregación, privacidad, destinatario y exportaciones disponibles | Pendiente |
 | 08 | Usabilidad | capturas, teclado, contraste, tamaños de pantalla y errores | Pendiente |
 | 09 | Persistencia y rendimiento | reinicio, copia/restauración, actualización y carga medida | Pendiente |
@@ -37,3 +37,9 @@ La evidencia histórica de F3_01H_ACCEPTANCE.md orienta las pruebas pero no sust
 ## F3.02.01–02 — Base interna y primera instalación
 
 Base de pruebas identificada: 005d4106941055ba36fa409034a2bf35a163e733. [Candidate clean installation #1](https://github.com/jlopfri921/ppddand-simu/actions/runs/49026239128), job 150799294153: 10/10 etapas positivas, incluidas preparación y limpieza. Instalación desde volumen vacío, health PostgreSQL, siete espacios, catálogo LEN/MAT/ENG/FRA, administrador no configurado, accesos sin autenticación rechazados, identificación PPDDAND-SIMU, revisión 0052, reinicio y persistencia de catálogo/esquema, eliminación de volúmenes desechables. Entorno Ubuntu CI con HTTP local, no instalación real de centro ni configuración administrativa positiva. Secret review #76 y Resource distribution review #33 superadas en el mismo SHA; CI #1317 aún sin conclusión al registrar. La preparación e instalación de esta base quedan aceptadas internamente; repetir en candidata definitiva y comprobar HTTPS y alta administrativa por separado. Sin publicación.
+
+## F3.02.03–06c — Evidencias y brecha funcional
+
+Candidate clean installation [#2](https://github.com/jlopfri921/ppddand-simu/actions/runs/49026510459), [#4](https://github.com/jlopfri921/ppddand-simu/actions/runs/49026747006), [#6](https://github.com/jlopfri921/ppddand-simu/actions/runs/49026877737), [#7](https://github.com/jlopfri921/ppddand-simu/actions/runs/49026971257) y [#8](https://github.com/jlopfri921/ppddand-simu/actions/runs/49027178095) superadas en sus respectivos commits. Corrección manual #9 pendiente al registrar.
+
+La revisión de ai_provider.py, correction.py y AI_SETUP.md confirma que la IA actual genera materiales, no propuestas de corrección de respuestas. La corrección manual y automática funciona independientemente de IA. No declarar asistencia IA de corrección aceptada. Propuesta de requisitos antes de implementar: uso opcional local desactivado por defecto; no enviar datos personales ni credenciales; acceso limitado al corrector asignado; entrada mínima de respuesta y rúbrica, con revisión de privacidad y tratamiento de texto no confiable; salida estructurada de niveles y justificación validada por servidor; propuesta separada de puntuación efectiva; aceptación o modificación expresa por docente con control de revisión y trazabilidad; pruebas deterministas y prueba real Ollama diferenciadas. No modificar notas automáticamente. Mantener el requisito abierto hasta implementar y validar o aprobar explícitamente su aplazamiento. No bloquear las pruebas de análisis e informes independientes de IA.
