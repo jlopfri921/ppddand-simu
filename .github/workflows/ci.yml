@@ -66,6 +66,11 @@ jobs:
         env:
           BROWSER_BASE_URL: http://127.0.0.1:8080
         run: node tests/browser_grouped.mjs
+      - name: Verify interface recovery in Chromium
+        timeout-minutes: 3
+        env:
+          BROWSER_BASE_URL: http://127.0.0.1:8080
+        run: node tests/browser_recovery.mjs
       - name: Verify migrations and seed
         env:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
