@@ -6,13 +6,14 @@ on:
     paths:
       - .github/workflows/database-recovery.yml
       - 'backend/migrations/**'
+      - tests/security_flow.py
       - deploy/Dockerfile.postgres
 permissions:
   contents: read
 jobs:
   recovery:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       POSTGRES_PASSWORD: ci-only-recovery
       COMPOSE_PROJECT_NAME: ppdd-recovery-ci
@@ -28,7 +29,21 @@ jobs:
             sleep 2
           done
           curl -fsS http://127.0.0.1:8080/api/health > evidence/source-health.json
-          docker compose stop frontend backend
+      - name: Populate realistic synthetic application records over HTTPS
+        run: |
+          set -eu
+          docker compose -f compose.yml -f compose.https.yml up -d --build
+          for i in $(seq 1 60); do
+            if docker compose -f compose.yml -f compose.https.yml cp gateway:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/recovery-ca.crt" && curl -fsS --cacert "$RUNNER_TEMP/recovery-ca.crt" https://localhost:8443/api/health; then break; fi
+            sleep 2
+          done
+          curl -fsS --cacert "$RUNNER_TEMP/recovery-ca.crt" https://localhost:8443/api/health
+          CI_ADMIN_PASSWORD=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')
+          echo "::add-mask::$CI_ADMIN_PASSWORD"
+          docker compose exec -T -e CI_ADMIN_PASSWORD="$CI_ADMIN_PASSWORD" backend python -c "import os,psycopg; from security import hasher; c=psycopg.connect(); c.execute('INSERT INTO admin_credentials(id,password_hash,configured) VALUES (1,%s,true)',(hasher.hash(os.environ['CI_ADMIN_PASSWORD']),)); c.commit(); c.close()"
+          python -m pip install pypdf==5.4.0
+          python tests/security_flow.py https://localhost:8443 "$RUNNER_TEMP/recovery-ca.crt" "$CI_ADMIN_PASSWORD"
+          docker compose -f compose.yml -f compose.https.yml stop gateway frontend backend
           docker compose exec -T db psql -U ppdd -d ppdd -v ON_ERROR_STOP=1 -c "CREATE TABLE ci_recovery_probe (id integer primary key, payload jsonb NOT NULL); INSERT INTO ci_recovery_probe VALUES (1, jsonb_build_object('texto','Evaluación: ñ, á, ü','score',1.25));"
       - name: Export and restore entire database
         run: |
@@ -82,10 +97,16 @@ jobs:
           PY
       - name: Clean up disposable installation
         if: always()
-        run: docker compose down -v --remove-orphans
+        run: docker compose -f compose.yml -f compose.https.yml down -v --remove-orphans
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: database-recovery-evidence
-          path: evidence/
+          path: |
+            evidence/*-revision.txt
+            evidence/*-constraints.txt
+            evidence/*-schema.sql
+            evidence/source-schema-diff.txt
+            evidence/*-health.json
+            evidence/database.dump.sha256
           retention-days: 30
