@@ -76,3 +76,49 @@ for changes in [
     except ValidationError:pass
     else:raise AssertionError(changes)
 print("Explicit selection scoring and grouped rubric input validation passed")
+
+
+# Synthetic short-answer policies; not official answer keys.
+from bank import ShortTextPolicy
+strict={"accepted_answers":["école","collège"]}
+for answer,status,points in [
+    ("école","correct",4),("  collège  ","correct",4),
+    ("e\u0301cole","correct",4),("École","incorrect",0),
+    ("ecole","incorrect",0),("école.","incorrect",0),
+    (" ","omitted",0),(None,"omitted",0),
+]:
+    check("short_text",(status,points),text=answer,short_text_policy=strict)
+for policy,answer,status,points in [
+    ({**strict,"case_sensitive":False},"ÉCOLE","correct",4),
+    ({**strict,"case_sensitive":False},"ECOLE","incorrect",0),
+    ({**strict,"ignore_accents":True},"ecole","correct",4),
+    ({**strict,"ignore_accents":True},"ECOLE","incorrect",0),
+    ({**strict,"ignore_accents":True,"case_sensitive":False},"ECOLE","correct",4),
+    ({**strict,"ignore_accents":True,"case_sensitive":False},"lycée","incorrect",0),
+]:
+    check("short_text",(status,points),text=answer,short_text_policy=policy)
+short={"title":"Synthetic short answer","prompt":"Write one word","type":"short_text","points":"4","short_text_policy":strict}
+q=Question.model_validate(short)
+assert Question.model_validate(q.model_dump(mode="json")).short_text_policy==q.short_text_policy
+assert q.rubric_version_id is None
+for policy in [
+    {"accepted_answers":[]},{"accepted_answers":[""]},{"accepted_answers":["  "]},
+    {"accepted_answers":["a"*201]},{"accepted_answers":[str(i) for i in range(21)]},
+    {"accepted_answers":["école","e\u0301cole"]},
+    {"accepted_answers":["Paris","PARIS"],"case_sensitive":False},
+    {"accepted_answers":["école","ecole"],"ignore_accents":True},
+    {"accepted_answers":["\u0301"],"ignore_accents":True},
+]:
+    try:ShortTextPolicy.model_validate(policy)
+    except ValidationError:pass
+    else:raise AssertionError(policy)
+for changes in [
+    {"rubric_version_id":1},{"type":"open_text"},
+    {"type":"single_choice","options":["A","B"],"correct_index":0},
+    {"short_text_policy":None},
+]:
+    try:Question.model_validate({**short,**changes})
+    except ValidationError:pass
+    else:raise AssertionError(changes)
+assert Question.model_validate({**short,"short_text_policy":None,"rubric_version_id":1}).rubric_version_id==1
+print("Short-answer scoring, normalization, policy validation and roundtrip passed")
