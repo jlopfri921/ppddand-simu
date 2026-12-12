@@ -51,7 +51,7 @@ Con cuentas sintéticas independientes, comprobar identidad pública, curso acti
 
 ## Recuperación administrativa
 
-Desde consola autorizada: docker compose exec backend python recovery.py recover. Requiere respuesta secreta y código no utilizado de la matriz privada; establece nueva contraseña, consume el código y revoca sesiones anteriores. No existe recuperación administrativa pública por web. Regenerar matriz mediante enroll exige contraseña actual e invalida códigos anteriores. Custodiar copia privada fuera del servidor según INSTALLATION.md. El flujo de recuperación real con código debe validarse en la candidata; no confundir con el enrolamiento ya comprobado.
+Desde consola autorizada: docker compose exec backend python recovery.py recover. Requiere respuesta secreta y código no utilizado de la matriz privada; establece nueva contraseña, consume el código y revoca sesiones anteriores. No existe recuperación administrativa pública por web. Regenerar matriz mediante enroll exige contraseña actual e invalida códigos anteriores. Custodiar copia privada fuera del servidor según INSTALLATION.md. La candidata #36 verificó las funciones reales de recuperación con códigos sintéticos y entrada interactiva simulada, incluyendo rechazo de códigos usados, cambio de contraseña, revocación de sesiones y registro de auditoría. La lectura manual de la matriz PDF no formó parte de esa prueba.
 
 ## Límites
 
