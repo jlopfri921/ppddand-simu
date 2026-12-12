@@ -1038,6 +1038,51 @@ matrix=call(teacher,roster_path)
 assert next(r for r in matrix["attendance"] if r["position"]==2 and r["convocation_id"]==fixtures[0][0])["attendance"]=="absent"
 assert all(p["status"]=="closed" for p in matrix["parts"])
 print("Diagnostic series integration passed",flush=True)
+# Released-resource review: private metadata only, owner isolation and revision audit.
+released_path="/api/teacher/released-imports"
+released_ref={"archive":"fixture.zip","path":"Cuadernillo.pdf","sha256":"a"*64,"page":1,"kind":"booklet","variant":"ordinary"}
+released_record={"id":"b"*64,"source_item_id":"CI-RELEASED-01","archive":"fixture.zip","variant":"ordinary","status":"missing_counterpart","references":[released_ref],"review_required":True,"publishable":False,"rights":"unverified"}
+released_body={"title":"Lote sintético CI","source_sha256":"c"*64,"schema_version":1,"official_assessment":False,"publication_allowed":False,"records":[released_record]}
+call(anonymous,released_path,expected=401)
+call(anonymous,released_path,"POST",released_body,401)
+call(applicator,released_path,expected=403)
+call(corrector,released_path,"POST",released_body,403)
+call(teacher,released_path,"POST",{**released_body,"publication_allowed":True},422)
+call(teacher,released_path,"POST",{**released_body,"records":[{**released_record,"publishable":True}]},422)
+call(teacher,released_path,"POST",{**released_body,"records":[released_record,released_record]},422)
+released_lot=call(teacher,released_path,"POST",released_body,201)
+assert released_lot["candidate_count"]==1 and released_lot["publication_allowed"] is False
+call(teacher,released_path,"POST",released_body,409)
+released_iid=released_lot["id"]
+released_candidates=released_path+f"/{released_iid}/candidates"
+candidate=call(teacher,released_candidates)["candidates"][0]
+assert candidate["review_status"]=="pending" and candidate["rights_status"]=="unverified"
+released_detail=released_candidates+"/"+str(candidate["id"])
+# A distinct manager, not merely an unauthorized role, must be denied.
+other_manager=client()
+other_password=secrets.token_urlsafe(24)
+other_account=call(admin,"/api/admin/teachers","POST",{"idea_id":"ci_released_other","email":"released-other@example.invalid","roles":["manager"]},201)
+call(other_manager,"/api/teacher/activate","POST",{"code":other_account["activation_code"],"password":other_password})
+call(other_manager,"/api/teacher/login","POST",{"idea_id":"ci_released_other","password":other_password})
+assert all(l["id"]!=released_iid for l in call(other_manager,released_path)["imports"])
+call(other_manager,released_candidates,expected=404)
+call(other_manager,released_detail,expected=404)
+decision={"expected_revision":1,"review_status":"reviewed","rights_status":"unverified","note":"Comprobación pedagógica sintética CI"}
+call(other_manager,released_detail+"/review","PUT",decision,404)
+call(teacher,released_detail+"/review","PUT",{**decision,"note":"            "},422)
+assert call(teacher,released_detail+"/review","PUT",decision)["revision"]==2
+call(teacher,released_detail+"/review","PUT",decision,409)
+assert call(teacher,released_candidates+"?status=pending")["candidates"]==[]
+assert len(call(teacher,released_candidates+"?status=reviewed")["candidates"])==1
+result=call(teacher,released_detail+"/review","PUT",{**decision,"expected_revision":2,"rights_status":"restricted","note":"Restricción de derechos ficticia CI"})
+assert result["revision"]==3 and result["publication_allowed"] is False
+detail=call(teacher,released_detail)
+assert detail["candidate"]["rights_status"]=="restricted"
+assert detail["candidate"]["evidence"]["references"]==[released_ref]
+assert [h["revision"] for h in detail["history"]]==[3,2]
+assert all(h["teacher_id"]==teacher_id for h in detail["history"])
+assert detail["publication_allowed"] is False
+print("Released resource review authorization and audit passed",flush=True)
 call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
 call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)
