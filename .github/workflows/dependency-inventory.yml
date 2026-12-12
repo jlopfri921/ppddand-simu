@@ -69,6 +69,49 @@ jobs:
           PY
           sha256sum frontend/package-lock.json backend/requirements.lock > inventory/input-sha256.txt
           sha256sum inventory/*.json > inventory/output-sha256.txt
+      - name: Collect original dependency license and notice files
+        run: |
+          "$RUNNER_TEMP/deps/bin/python" - <<'PY'
+          import hashlib, importlib.metadata as md, json, pathlib, re
+          root = pathlib.Path("inventory/license-evidence")
+          root.mkdir(parents=True, exist_ok=True)
+          manifest = []
+          def is_notice(path):
+              return bool(re.match(r"^(licen[cs]e|copying|notice|copyright|authors)(?:$|[._-])", path.name, re.I))
+          def collect(ecosystem, name, version, base, paths):
+              base = base.resolve()
+              key = hashlib.sha256(f"{ecosystem}:{name}:{version}:{base.name}".encode()).hexdigest()[:20]
+              files = []
+              for path in sorted(set(paths)):
+                  if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(base):
+                      continue
+                  relative = path.resolve().relative_to(base)
+                  data = path.read_bytes()
+                  target = root / ecosystem / key / relative
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(data)
+                  files.append({"original": str(relative), "artifact": str(target.relative_to(root)), "sha256": hashlib.sha256(data).hexdigest()})
+              manifest.append({"ecosystem": ecosystem, "name": name, "version": version, "files": files})
+          frontend = pathlib.Path("frontend").resolve()
+          lock = json.loads((frontend / "package-lock.json").read_text())
+          for location, entry in sorted(lock["packages"].items()):
+              if not location or not location.startswith("node_modules/"):
+                  continue
+              base = frontend / location
+              if not base.is_dir() or not base.resolve().is_relative_to(frontend):
+                  continue
+              metadata = json.loads((base / "package.json").read_text())
+              collect("npm", metadata["name"], metadata["version"], base, [p for p in base.iterdir() if is_notice(p)])
+          for dist in md.distributions():
+              base = pathlib.Path(dist.locate_file("")).resolve()
+              paths = [pathlib.Path(dist.locate_file(p)) for p in (dist.files or []) if is_notice(p) or "licenses" in p.parts]
+              collect("python", dist.metadata["Name"], dist.version, base, paths)
+          (root / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+"\n")
+          missing = [f'{r["ecosystem"]}: {r["name"]} {r["version"]}' for r in manifest if not r["files"]]
+          (root / "missing-notices.json").write_text(json.dumps(missing, indent=2)+"\n")
+          assert manifest and any(r["files"] for r in manifest), "No license evidence collected"
+          print("License evidence:", len(manifest), "installed entries;", len(missing), "without matching notice files (review required)")
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
