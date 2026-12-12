@@ -12,6 +12,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 from store_released import import_archive
 from extract_released import extract, candidate_ids, printed_numbers
 from reconcile_released import reconcile
+from prepare_released import prepare
 from copy import deepcopy
 from link_released import link
 from review_released_scoring import review
@@ -76,6 +77,23 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(all(r["status"]=="missing_counterpart" for r in split))
         self.assertTrue(all(not r["publishable"] and r["review_required"] for r in split))
         self.assertTrue(all(len(r["references"])==1 for r in split))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"),"ffmpeg required")
+    def test_complete_preparation(self):
+        target=self.root/"prepared"
+        report=prepare(self.root/"fixture.zip",target)
+        self.assertEqual(report["candidates"],1)
+        self.assertEqual(report["link_status"],{"candidate_pair":1})
+        self.assertFalse(report["database_imported"])
+        self.assertFalse(report["publication_allowed"])
+        source=report["source_sha256"]
+        for prefix in ("manifest","pages","links","images","audio","scoring","preparation"):
+            self.assertTrue((target/(prefix+"-"+source+".json")).is_file())
+        with self.assertRaises(ValueError):prepare(self.root/"fixture.zip",target)
+        second=self.root/"reconciled"
+        prior=target/("links-"+source+".json")
+        self.assertEqual(prepare(self.root/"fixture.zip",second,prior)["candidates"],1)
+        self.assertTrue((second/("reconciliation-"+source+".json")).is_file())
 
     def test_identifier_normalization(self):
         for text in ("RE_2S_LEI_08_03","RE-2S-LEI-08-03","RE 2S LEI 08 03","RE–2S–LEI–08–03","re_2s_lei_08_03"):
