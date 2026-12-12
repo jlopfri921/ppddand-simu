@@ -6,6 +6,7 @@ class StrictProfileModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
 
 class Presentation(StrictProfileModel):
+    template: Literal["classic", "modern"] = "classic"
     layout: Literal["columns", "stacked"] = "columns"
     density: Literal["comfortable", "compact"] = "comfortable"
     palette: Literal["neutral", "blue", "high_contrast"] = "neutral"
