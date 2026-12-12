@@ -10,7 +10,9 @@ import shutil
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 from store_released import import_archive
-from extract_released import extract
+from extract_released import extract, candidate_ids, printed_numbers
+from reconcile_released import reconcile
+from copy import deepcopy
 from link_released import link
 from review_released_scoring import review
 from extract_released_images import extract_images
@@ -74,6 +76,45 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(all(r["status"]=="missing_counterpart" for r in split))
         self.assertTrue(all(not r["publishable"] and r["review_required"] for r in split))
         self.assertTrue(all(len(r["references"])==1 for r in split))
+
+    def test_identifier_normalization(self):
+        for text in ("RE_2S_LEI_08_03","RE-2S-LEI-08-03","RE 2S LEI 08 03","RE–2S–LEI–08–03","re_2s_lei_08_03"):
+            self.assertEqual(candidate_ids(text),["RE_2S_LEI_08_03"])
+        self.assertEqual(candidate_ids("XRE_2S_LEI_08_03 RE_2S_LEI_08_0334"),[])
+        self.assertEqual(printed_numbers("Pregunta 3\nActividad 4: texto\nÍtem 5.\nPregunta 0\nTexto pregunta 8"),[3,4,5])
+        self.assertEqual(candidate_ids("Pregunta 3"),[])
+
+    def test_reconcile_prior_metadata(self):
+        pages=extract(self.manifest)
+        previous=link(pages)
+        old=previous["records"][0]
+        old["id"]="a"*64
+        old["rights"]="permitted"
+        old["publishable"]=True
+        old["review_required"]=False
+        result,audit=reconcile(pages,previous)
+        self.assertEqual(len(result["records"]),1)
+        self.assertEqual(result["records"][0]["id"],"a"*64)
+        self.assertEqual(result["records"][0]["rights"],"unverified")
+        self.assertFalse(result["records"][0]["publishable"])
+        self.assertTrue(result["records"][0]["review_required"])
+        self.assertEqual(audit["previous_accepted"],1)
+        self.assertEqual(audit["automatic_added"],0)
+        self.assertEqual(len(audit["automatic_overlaps"]),1)
+        self.assertFalse(result["publication_allowed"])
+        bad=deepcopy(previous)
+        bad["records"][0]["references"][0]["sha256"]="f"*64
+        result,audit=reconcile(pages,bad)
+        self.assertEqual(audit["previous_accepted"],0)
+        self.assertEqual(len(audit["rejected"]),1)
+        self.assertEqual(audit["automatic_added"],1)
+        self.assertNotEqual(result["records"][0]["id"],"a"*64)
+        wrong=deepcopy(previous)
+        wrong["source_sha256"]="b"*64
+        with self.assertRaises(ValueError):reconcile(pages,wrong)
+        duplicate=deepcopy(previous)
+        duplicate["records"].append(deepcopy(old))
+        with self.assertRaises(ValueError):reconcile(pages,duplicate)
 
     def test_image_and_tamper(self):
         result=extract_images(self.manifest)
