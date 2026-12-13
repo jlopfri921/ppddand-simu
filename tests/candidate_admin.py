@@ -197,6 +197,58 @@ with psycopg.connect() as c:
 """,draft["payload"]["units"][0]["question_version_ids"])
     print("Portable exam import and rollback verified:",language,flush=True)
 
+# Round-trip generated Office templates and ZIP through the real teacher ingress.
+import io,zipfile,urllib.error
+def binary_call(actor,path,expected,raw=None,mime=None):
+    req=urllib.request.Request(base+path,data=raw,method="POST" if raw is not None else "GET",
+        headers={"Content-Type":mime} if mime else {})
+    try:
+        with actor.open(req,timeout=60) as response:
+            assert response.status==expected,(path,response.status,expected)
+            return response.read()
+    except urllib.error.HTTPError as error:
+        assert error.code==expected,(path,error.code,expected)
+        return error.read()
+for ext,mime in (("xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+                 ("docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document")):
+    template="/api/teacher/exam-drafts/"+ext+"-template?subject_code=MAT"
+    endpoint="/api/teacher/exam-drafts/import-"+ext
+    before=import_counts()
+    binary_call(anon,template,401)
+    binary_call(applicator,template,403)
+    raw=binary_call(manager,template,200)
+    assert raw.startswith(b"PK")
+    binary_call(anon,endpoint,401,raw,mime)
+    binary_call(applicator,endpoint,403,raw,mime)
+    binary_call(manager,endpoint,422,b"not a document",mime)
+    assert import_counts()==before
+    imported=json.loads(binary_call(manager,endpoint,201,raw,mime))
+    assert imported["status"]=="draft" and imported["question_count"]==2
+    draft=call(manager,"/api/teacher/exam-drafts/"+str(imported["id"]))
+    assert draft["payload"]["code"]=="DEMO-"+ext.upper()
+    assert import_counts()[7]==before[7]+1
+    print("Office template round-trip verified:",ext,flush=True)
+fixture=json.loads((examples/"mat.json").read_text(encoding="utf-8"))
+fixture["code"]="DEMO-ZIP-01"
+def make_zip(entries):
+    buf=io.BytesIO()
+    with zipfile.ZipFile(buf,"w",compression=zipfile.ZIP_DEFLATED) as z:
+        for name,value in entries:z.writestr(name,value)
+    return buf.getvalue()
+endpoint="/api/teacher/exam-drafts/import-zip"
+manifest=json.dumps(fixture)
+raw=make_zip([("exam.json",manifest)])
+before=import_counts()
+binary_call(anon,endpoint,401,raw,"application/zip")
+binary_call(applicator,endpoint,403,raw,"application/zip")
+for entries in ([("exam.json",manifest),("../escape",b"x")],[("exam.json",manifest),("media/unused.png",b"x")],[("wrong.json",manifest)]):
+    binary_call(manager,endpoint,422,make_zip(entries),"application/zip")
+assert import_counts()==before
+imported=json.loads(binary_call(manager,endpoint,201,raw,"application/zip"))
+assert imported["status"]=="draft" and imported["question_count"]==2
+assert import_counts()[7]==before[7]+1
+print("ZIP exam import and rejected archive rollback verified",flush=True)
+
 catalog = call(manager, "/api/teacher/convocations/catalog")
 subject = catalog["subjects"][0]["id"]
 group = catalog["groups"][0]["id"]
