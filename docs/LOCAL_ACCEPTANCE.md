@@ -86,3 +86,11 @@ Por cada incidencia: ID, bloque, SHA, entorno, pasos reproducibles, esperado, ob
 ### Puerta de salida
 
 Confirmar revisión ensayada, cerrar pruebas esenciales y defectos bloqueantes, revisar evidencias y limitaciones, decidir licencia y derechos de distribución, obtener autorización explícita de publicación. Para uso institucional, además DNS/TLS/ACL, conservación, custodia, autorización de tratamiento y revisión de privacidad. Mantener sin etiqueta, release ni fusión mientras no exista autorización. El acta CANDIDATE_ACCEPTANCE_RECORD.md conserva resultados declarados y evidencia automatizada.
+
+### F4.13 · Revisión de presentación del 14 de diciembre de 2026
+
+Ensayo local en Chromium con datos sintéticos y PostgreSQL desechable. Se midieron 30 vistas a 1366 × 768, 1920 × 1080 y 390 × 844. La portada, el escritorio, Gestor y sus 13 apartados, los otros cuatro espacios docentes y las diez vistas administrativas no presentaron desbordamiento horizontal de página. Para la navegación administrativa se simuló el indicador de instalación configurada.
+
+En el portátil, el área de trabajo de Gestor empezó a 164 px del borde superior frente a los 348 px iniciales. Con 25 registros, la altura de la página del banco de preguntas pasó de 8119 a 4036 px. Los valores dependen de la tipografía, del contenido y del navegador.
+
+Para repetir la comprobación, abra Mis borradores, Historial de modelos y Previsualizar desde Biblioteca multimedia. Compruebe el acceso por teclado, el cierre con Escape, el retorno al control de origen y el desplazamiento interior en móvil. Compruebe la cancelación antes de eliminar un borrador de ensayo. En la plantilla clásica, revise la primera pregunta, el reloj inferior y las estadísticas plegables con zoom y contraste elevado. En la moderna, revise el reparto de columnas. La revisión local no sustituye la aceptación del centro.

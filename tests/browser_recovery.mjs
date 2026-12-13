@@ -75,7 +75,7 @@ try{
   for(const theme of ["light","dark"]){
    document.documentElement.dataset.theme=theme;
    const root=getComputedStyle(document.documentElement);
-   for(const selector of ["main h1","main .tag","header button","main article","footer"]){
+   for(const selector of ["main h1","header .tag","header button","main article","footer"]){
     const el=document.querySelector(selector);if(!el)throw Error("Missing "+selector);
     const css=getComputedStyle(el);
     let node=el,bg=css.backgroundColor;

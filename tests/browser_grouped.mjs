@@ -284,6 +284,16 @@ try {
  assert.deepEqual(failures,[]);
  console.log("Grouped builder browser test passed (mock API)");
  await page.getByRole("button",{name:"Mis borradores"}).click();
+ const draftDialog=page.getByRole("dialog",{name:"Mis borradores"});
+ await draftDialog.waitFor();
+ for(const [width,height] of [[1366,768],[1920,1080],[390,844]]){
+  await page.setViewportSize({width,height});
+  assert.ok(await draftDialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().height<=innerHeight));
+ }
+ await page.keyboard.press("Escape");
+ await draftDialog.waitFor({state:"hidden"});
+ await page.setViewportSize({width:1280,height:720});
+ await page.getByRole("button",{name:"Mis borradores"}).click();
  page.once("dialog",dialog=>dialog.accept());
  await page.locator("article").filter({has:page.getByText("Borrador histórico",{exact:true})}).getByRole("button",{name:"Abrir",exact:true}).click();
  await page.getByRole("checkbox",{name:"Pregunta histórica 1",exact:true}).waitFor();
