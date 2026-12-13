@@ -55,3 +55,7 @@ Pendientes: aceptación local, Ollama real, revisión visual y accesibilidad, au
 ## Auditoría de integridad posterior a la candidata
 
 Comparación de árboles Git completos (sin truncamiento), incluyendo SHA de objeto y modo de cada entrada no directorio: código validado `12eb4759eb00915464946f6dc10eb1561834cc44` (291 entradas) frente a rama `86926585389e5a91c89dfddc77a0b065c0c66496` (293 entradas). Nueve rutas distintas: README.md, CHANGELOG.md, docs/CANDIDATE_ACCEPTANCE_RECORD.md, docs/DISTRIBUTION_CHECKLIST.md, docs/INSTALLATION.md, docs/LOCAL_ACCEPTANCE.md, docs/README.md, docs/RELEASE_NOTES_DRAFT.md y docs/RELEASE_PROCEDURE.md. Dos altas y siete modificaciones documentales, cero diferencias no documentales. No implica nueva ejecución de CI ni aceptación del paquete final. Este registro posterior es también exclusivamente documental. Mantener congelación funcional y puertas de aceptación, licencia y publicación pendientes.
+
+## Decisión de distribución — 2026-12-13
+
+Decisión del titular comunicada el 2026-12-13: Apache-2.0 para el código propio sobre el que pueda conceder derechos; distribución inicial mediante código fuente y recetas Docker; recursos oficiales de la Junta excluidos del paquete; imágenes Docker precompiladas diferidas. No autoriza publicación estable, etiqueta, fusión ni cambio de visibilidad. Los derechos y avisos de terceros, el paquete exacto y la aceptación E1–E11 siguen pendientes.

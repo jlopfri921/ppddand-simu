@@ -16,7 +16,7 @@ Doce workflows superados en el SHA evaluado; E12 42/42 declaradas correctas, ent
 
 ## Distribución prevista
 
-Código y recetas de construcción local, sujeto a aprobación. No incluir recursos oficiales, datos personales, secretos, modelos ni imágenes precompiladas. Licencia propia pendiente de autorización, avisos de terceros y derechos sujetos a revisión. No existe ZIP definitivo aprobado ni huella publicada. Consultar [lista de distribución](DISTRIBUTION_CHECKLIST.md).
+Código y recetas de construcción local: modalidad autorizada. No incluir recursos oficiales, datos personales, secretos, modelos ni imágenes precompiladas. Licencia Apache-2.0 autorizada para código propio; avisos de terceros y derechos sujetos a revisión. No existe ZIP definitivo aprobado ni huella publicada. Consultar [lista de distribución](DISTRIBUTION_CHECKLIST.md).
 
 ## Puerta de publicación
 

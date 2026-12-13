@@ -61,3 +61,9 @@ Propuesta pendiente de autorización, no publicación. Código evaluado: 12eb475
 6. No generar etiqueta, release, publicación de imágenes ni cambio de visibilidad sin aprobación expresa. Apache-2.0 para código propio y distribución inicial solo de fuente son propuestas, no decisiones autorizadas.
 
 Estado: procedimiento preparado; archivo final no generado ni verificado; aceptación E1–E11 pendiente, E12 declarada correcta (42/42). Licencia propia y derechos de distribución pendientes.
+
+## Decisión de licencia y alcance — 2026-12-13
+
+Decisión del titular comunicada el 2026-12-13: Apache-2.0 para el código propio sobre el que pueda conceder derechos; distribución inicial mediante código fuente y recetas Docker; recursos oficiales de la Junta excluidos del paquete; imágenes Docker precompiladas diferidas. No autoriza publicación estable, etiqueta, fusión ni cambio de visibilidad. Los derechos y avisos de terceros, el paquete exacto y la aceptación E1–E11 siguen pendientes.
+
+Texto íntegro en [LICENSE](../LICENSE). Las referencias anteriores a una decisión pendiente son antecedentes históricos; no se da por cerrada la revisión de cumplimiento.

@@ -2,7 +2,7 @@
 
 Estado: borrador de cumplimiento, no apto como único documento de redistribución. Fecha: 2026-12-12.
 
-PPDDAND-SIMU es un simulador educativo no oficial. Los componentes de terceros conservan sus licencias originales. Este documento no otorga derechos adicionales ni establece la licencia del código propio.
+PPDDAND-SIMU es un simulador educativo no oficial. Los componentes de terceros conservan sus licencias originales. Este documento no otorga derechos adicionales. La licencia del código propio se encuentra en LICENSE.
 
 ## Componentes principales
 
@@ -35,7 +35,7 @@ Lista orientativa, no exhaustiva. Consultar [inventario de dependencias](docs/TH
 2. Resolver las obligaciones de código fuente correspondiente y sustitución de bibliotecas cuando proceda según GPL/LGPL y modalidad de distribución.
 3. Revisar las licencias efectivas de paquetes del sistema, módulos y binarios de las cuatro imágenes.
 4. Mantener separados los recursos educativos oficiales, audios, imágenes y modelos de IA externos. No se relicencian mediante este documento.
-5. Obtener decisión expresa del titular sobre licencia del código propio.
+5. Decisión del titular registrada el 2026-12-13: Apache-2.0 para código propio; comprobar titularidad y exclusiones.
 6. Verificar los materiales de cumplimiento del artefacto final y registrar aceptación antes de publicar.
 
 Este índice provisional no sustituye los textos originales de licencias ni una revisión jurídica. No autoriza la publicación de imágenes Docker ni de recursos educativos.

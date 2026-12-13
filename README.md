@@ -56,7 +56,7 @@ Los doce workflows requeridos finalizaron correctamente sobre el código `12eb47
 
 ## Licencias y distribución
 
-El código propio está pendiente de una decisión explícita de licencia por sus titulares. La disponibilidad del repositorio no implica una concesión general de derechos de redistribución.
+El código propio cuyos derechos permitan concederla se licencia bajo [Apache License 2.0](LICENSE). Los componentes y recursos de terceros conservan sus condiciones originales. La modalidad inicial autorizada es código fuente y recetas Docker, sin recursos oficiales ni imágenes precompiladas. La publicación estable sigue sin autorización.
 
 - [Avisos de terceros](THIRD_PARTY_NOTICES.md) e [inventario de dependencias](docs/THIRD_PARTY_INVENTORY.md).
 - [Cumplimiento de código fuente de terceros](docs/SOURCE_COMPLIANCE.md).
