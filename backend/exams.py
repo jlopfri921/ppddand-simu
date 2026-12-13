@@ -760,6 +760,36 @@ async def import_exam_xlsx(request:Request,user=Depends(manager)):
     body=await run_in_threadpool(decode_exam_xlsx,bytes(raw))
     return await run_in_threadpool(import_exam_package,body,user)
 
+def encode_portable_zip(body:PortableExam):
+    """Produce the same bounded archive contract accepted by the portable decoder."""
+    import io,zipfile,json,base64,hashlib
+    document=body.model_dump(mode="json")
+    extensions={"image/png":"png","image/jpeg":"jpg","audio/wav":"wav","audio/mpeg":"mp3","audio/ogg":"ogg"}
+    files={}
+    media=[*document["package"]["images"].values(),*document["unit_images"].values(),*document["audio"]]
+    for index,item in enumerate(media,1):
+        try:
+            raw=base64.b64decode(item.pop("data_base64"),validate=True)
+            extension=extensions[item["mime_type"]]
+        except (ValueError,KeyError) as exc:
+            raise HTTPException(422,"Recurso incompatible con exportación ZIP") from exc
+        if hashlib.sha256(raw).hexdigest()!=item["sha256"]:
+            raise HTTPException(422,"Integridad de recurso no válida")
+        filename=f"media/resource-{index}.{extension}"
+        item["file"]=filename
+        files[filename]=raw
+    manifest=json.dumps(document,ensure_ascii=False,separators=(",",":"),allow_nan=False).encode("utf-8")
+    if len(files)>70 or len(manifest)>2*1024*1024 or len(manifest)+sum(map(len,files.values()))>12*1024*1024:
+        raise HTTPException(422,"Paquete superior a los límites ZIP; pruebe el formato JSON")
+    output=io.BytesIO()
+    with zipfile.ZipFile(output,"w",compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("exam.json",manifest)
+        for name,raw in files.items():
+            archive.writestr(name,raw)
+    raw=output.getvalue()
+    if len(raw)>12*1024*1024:raise HTTPException(422,"ZIP superior a 12 MiB")
+    return raw
+
 def decode_portable_zip(raw:bytes):
     """Read a strictly bounded archive without extracting files to disk."""
     import io,zipfile,json,base64,re,stat
@@ -970,7 +1000,7 @@ def create_working_draft(body:WorkingDraft,user=Depends(manager)):
     return {"id":did,"revision":1}
 
 @router.get("/exam-drafts/{did}/export-package")
-def export_working_exam(did:int,expected_revision:int,user=Depends(manager)):
+def export_working_exam(did:int,expected_revision:int,format:Literal["json","zip"]="json",user=Depends(manager)):
     from bank import build_linked_export
     from media import build_audio_export
     from pydantic import ValidationError
@@ -1033,6 +1063,8 @@ def export_working_exam(did:int,expected_revision:int,user=Depends(manager)):
                 prepare_exam_package(result)
             except ValidationError as exc:
                 raise HTTPException(422,"Borrador incompleto o incompatible con el formato portable") from exc
+    if format=="zip":
+        return Response(content=encode_portable_zip(result),media_type="application/zip",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":f'attachment; filename="prueba-{did}-r{expected_revision}.zip"'})
     return Response(content=result.model_dump_json(),media_type="application/json",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":f'attachment; filename="prueba-{did}-r{expected_revision}.json"'})
 
 @router.get("/exam-drafts/{did}")
