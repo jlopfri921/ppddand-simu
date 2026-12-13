@@ -89,7 +89,7 @@ try {
  // A replay of the authenticated POST must be idempotent on the server.
  const replay=await page.evaluate(async()=>{
   const response=await fetch("/api/student/submit",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
-  return {status:response.status(),body:await response.json()};
+  return {status:response.status,body:await response.json()};
  });
  assert.equal(replay.status,200);
  assert.equal(replay.body.submitted,true);
