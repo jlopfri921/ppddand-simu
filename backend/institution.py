@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from psycopg.rows import dict_row
 from psycopg.errors import UniqueViolation, ForeignKeyViolation
@@ -237,3 +237,77 @@ def update_defaults(body:InstitutionDefaults):
         conn.execute("UPDATE institution SET default_duration_minutes=%s,default_visual_template=%s WHERE id=1",(body.default_duration_minutes,body.default_visual_template))
         audit(conn,f"institution_defaults_updated:{body.default_duration_minutes}:{body.default_visual_template}")
     return {"ok":True}
+
+
+class GroupCsvInput(BaseModel):
+    model_config={"extra":"forbid"}
+    year_id:int=Field(gt=0)
+    csv_text:str=Field(min_length=1,max_length=65536)
+
+def parse_group_csv(body:GroupCsvInput):
+    import csv,io,re
+    from pydantic import ValidationError
+    raw=body.csv_text.removeprefix("\ufeff")
+    if len(raw.encode("utf-8"))>65536 or "\x00" in raw:
+        raise HTTPException(422,"CSV superior a 64 KiB o con caracteres incompatibles")
+    expected=["nombre","nivel","capacidad","motivo"]
+    delimiter=";" if raw.splitlines()[0].count(";")==3 else ","
+    rows=[]
+    seen=set()
+    try:
+        reader=csv.reader(io.StringIO(raw,newline=""),delimiter=delimiter,strict=True)
+        if [x.strip() for x in next(reader,[])]!=expected:
+            raise HTTPException(422,"Cabecera obligatoria: nombre;nivel;capacidad;motivo")
+        for cells in reader:
+            number=reader.line_num
+            if not any(x.strip() for x in cells):continue
+            if len(rows)>=200:raise HTTPException(422,"Máximo 200 grupos por CSV")
+            if len(cells)!=4:raise HTTPException(422,f"Línea {number}: se requieren cuatro columnas")
+            name,grade,capacity,reason=(x.strip() for x in cells)
+            if not name or len(name)>100 or any(ord(ch)<32 for ch in name) or name[0] in "=+-@":
+                raise HTTPException(422,f"Línea {number}: nombre de grupo incompatible")
+            if name.casefold() in seen:raise HTTPException(422,f"Línea {number}: grupo repetido en el archivo")
+            if capacity and not re.fullmatch(r"[0-9]{1,10}",capacity):raise HTTPException(422,f"Línea {number}: capacidad entera positiva obligatoria")
+            try:
+                entry=GroupInput(year_id=body.year_id,name=name,grade_code=grade,capacity=int(capacity) if capacity else None,capacity_reason=reason or None)
+            except ValidationError as exc:
+                raise HTTPException(422,f"Línea {number}: revise nivel, capacidad y motivo") from exc
+            seen.add(name.casefold())
+            rows.append((number,entry))
+    except csv.Error as exc:
+        raise HTTPException(422,"CSV mal formado; revise las comillas y separadores") from exc
+    if not rows:raise HTTPException(422,"El CSV no contiene grupos")
+    return rows
+
+@router.post("/groups/import-csv")
+def import_group_csv(body:GroupCsvInput,response:Response,confirm:bool=False):
+    rows=parse_group_csv(body)
+    response.headers["Cache-Control"]="no-store"
+    try:
+        with psycopg.connect() as conn:
+            if confirm:
+                conn.execute("SELECT id FROM institution WHERE id=1 FOR UPDATE")
+            else:
+                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            policy=conn.execute("SELECT ordinary_capacity,administrative_capacity FROM institution WHERE id=1").fetchone()
+            if not conn.execute("SELECT id FROM academic_years WHERE id=%s"+(" FOR UPDATE" if confirm else ""),(body.year_id,)).fetchone():
+                raise HTTPException(404,"Curso inexistente")
+            existing={r[0].casefold() for r in conn.execute("SELECT name FROM training_groups WHERE year_id=%s",(body.year_id,)).fetchall()}
+            preview=[]
+            for line,g in rows:
+                if g.name.casefold() in existing:raise HTTPException(409,f"Línea {line}: el grupo ya existe en este curso")
+                count=policy[0] if g.capacity is None else g.capacity
+                try:category=authorize_capacity(count,count,exceptional_authorized=g.capacity_reason in ("force_majeure","singularity"),ordinary=policy[0],administrative=policy[1])
+                except ValueError as exc:raise HTTPException(422,f"Línea {line}: capacidad no autorizada") from exc
+                reason=g.capacity_reason if category=="exceptional" else "administrative" if category=="administrative" else None
+                preview.append({"line":line,"name":g.name,"grade_code":g.grade_code,"capacity":count,"capacity_reason":reason,"exceptional_authorized":category=="exceptional"})
+            ids=[]
+            if confirm:
+                for g in preview:
+                    ident=conn.execute("INSERT INTO training_groups(year_id,name,grade_code,capacity,capacity_reason,exceptional_authorized) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id",(body.year_id,g["name"],g["grade_code"],g["capacity"],g["capacity_reason"],g["exceptional_authorized"])).fetchone()[0]
+                    ids.append(ident)
+                    audit(conn,f"training_group_created:{ident}:capacity:{g['capacity']}:reason:{g['capacity_reason']}")
+                audit(conn,f"training_group_csv_imported:{body.year_id}:{len(ids)}")
+        return {"persisted":confirm,"year_id":body.year_id,"groups":preview,"created":len(ids),"ids":ids}
+    except UniqueViolation as exc:
+        raise HTTPException(409,"Grupo duplicado; no se ha creado ningún grupo del lote") from exc
