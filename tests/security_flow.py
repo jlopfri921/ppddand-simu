@@ -999,6 +999,12 @@ assert mx["units"][0]["stimulus"]["tables"]==resources["tables"]
 assert "media_ids" not in mx["units"][0]["listening"]
 call(student_media,downloads,expected=401)
 call(student_media,"/api/student/units/u1/listening/status",expected=404)
+# Collective audio is never available through the individual student delivery routes.
+call(student_media,"/api/student/units/u1/listening/"+str(mid)+"/content","POST",expected=404)
+call(student_media,"/api/student/units/u2/listening/"+str(mid)+"/content","POST",expected=404)
+call(student_media,"/api/student/units/nonexistent/listening/"+str(mid)+"/content","POST",expected=404)
+assert call(applicator,unit1+"status")["items"][0]["remaining"]==2
+assert call(applicator,unit2+"status")["items"][0]["remaining"]==2
 with student_media.open(base+"/api/student/images/"+str(image_asset["id"])+"/content",timeout=15) as result:
     assert result.headers.get_content_type()=="image/png"
 started=call(applicator,unit1+str(mid)+"/external","POST",{},201)["play_id"]
