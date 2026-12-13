@@ -690,7 +690,7 @@ try {
  await validatedFilter.uncheck();
  await institutional.getByRole("combobox",{name:"Convocatoria",exact:true}).selectOption("801");
  await institutional.getByRole("button",{name:"Consultar análisis competencial"}).click();
- await institutional.getByText("Competencias específicas: Comprensión CI",{exact:true}).waitFor();
+ await institutional.getByRole("rowheader",{name:"Competencias específicas: Comprensión CI",exact:true}).waitFor();
  await institutional.getByText("Datos suprimidos por privacidad",{exact:true}).waitFor();
  await institutional.getByRole("button",{name:"Comparar convocatorias de la misma versión"}).click();
  await institutional.getByRole("combobox",{name:"Grupo para evolución"}).selectOption("2026:71");
