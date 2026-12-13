@@ -311,3 +311,60 @@ def import_group_csv(body:GroupCsvInput,response:Response,confirm:bool=False):
         return {"persisted":confirm,"year_id":body.year_id,"groups":preview,"created":len(ids),"ids":ids}
     except UniqueViolation as exc:
         raise HTTPException(409,"Grupo duplicado; no se ha creado ningún grupo del lote") from exc
+
+
+def group_structure_rows(conn,year_id:int|None):
+    if year_id is None:
+        return [("2.º ESO A","eso_2",None,None),("2.º ESO B","eso_2",None,None)]
+    if not conn.execute("SELECT id FROM academic_years WHERE id=%s",(year_id,)).fetchone():
+        raise HTTPException(404,"Curso inexistente")
+    rows=conn.execute("SELECT name,grade_code,capacity,capacity_reason FROM training_groups WHERE year_id=%s ORDER BY grade_code,name",(year_id,)).fetchall()
+    if any(not r[1] for r in rows):
+        raise HTTPException(422,"Clasifique todos los grupos antes de exportar una estructura reutilizable")
+    if len(rows)>200:
+        raise HTTPException(422,"La estructura supera el límite de 200 grupos por archivo")
+    if any(not r[0].strip() or r[0].strip()[0] in "=+-@" or any(ord(ch)<32 for ch in r[0]) for r in rows):
+        raise HTTPException(422,"Revise los nombres incompatibles antes de exportar")
+    return rows
+
+@router.get("/groups/structure-template")
+def download_group_structure(format:Literal["csv","xlsx"]="csv",year_id:int|None=None):
+    import csv,io
+    columns=("nombre","nivel","capacidad","motivo")
+    with psycopg.connect() as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        rows=group_structure_rows(conn,year_id)
+    stem="plantilla-grupos" if year_id is None else f"grupos-curso-{year_id}"
+    headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":f'attachment; filename="{stem}.{format}"'}
+    if format=="csv":
+        out=io.StringIO(newline="")
+        writer=csv.writer(out,delimiter=";",lineterminator="\r\n")
+        writer.writerow(columns)
+        writer.writerows(rows)
+        data=out.getvalue().encode("utf-8-sig")
+        if len(data)>65536:raise HTTPException(422,"CSV superior a 64 KiB")
+        return Response(content=data,media_type="text/csv; charset=utf-8",headers=headers)
+    from openpyxl import Workbook
+    from openpyxl.styles import Font,PatternFill
+    from openpyxl.worksheet.datavalidation import DataValidation
+    from typing import get_args
+    wb=Workbook()
+    ws=wb.active
+    ws.title="Grupos"
+    ws.append(columns)
+    for row in rows:ws.append(row)
+    for cell in ws[1]:
+        cell.font=Font(bold=True,color="FFFFFF")
+        cell.fill=PatternFill("solid",fgColor="20543B")
+    for letter,width in zip("ABCD",(32,22,16,24)):
+        ws.column_dimensions[letter].width=width
+    ws.freeze_panes="A2"
+    ws.auto_filter.ref=ws.dimensions
+    for target,formula in (("B2:B201",'"'+",".join(get_args(GradeCode))+'"'),("D2:D201",'"administrative,force_majeure,singularity"')):
+        validation=DataValidation(type="list",formula1=formula,allow_blank=target.startswith("D"),showErrorMessage=True)
+        ws.add_data_validation(validation)
+        validation.add(target)
+    stream=io.BytesIO()
+    wb.save(stream)
+    wb.close()
+    return Response(content=stream.getvalue(),media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",headers=headers)
