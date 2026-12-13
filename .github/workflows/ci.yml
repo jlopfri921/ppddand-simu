@@ -57,6 +57,20 @@ jobs:
         env:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
         run: docker compose run --rm --no-deps -T backend python - < tests/test_import_roundtrip.py
+      - name: Check application version consistency
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re
+          root=pathlib.Path(".")
+          expected=json.loads((root/".github/candidate-validation.json").read_text())["application_version"]
+          package=json.loads((root/"frontend/package.json").read_text())
+          lock=json.loads((root/"frontend/package-lock.json").read_text())
+          app=(root/"backend/app.py").read_text()
+          match=re.search(r'FastAPI\(title="PPDDAND-SIMU", version="([^"]+)"',app)
+          assert match and match.group(1)==expected
+          assert package["version"]==lock["version"]==lock["packages"][""]["version"]==expected
+          print("Application version:",expected)
+          PY
       - name: Verify registered API and OpenAPI consistency
         env:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
