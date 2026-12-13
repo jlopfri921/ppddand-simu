@@ -36,6 +36,30 @@ def assigned_correctors(cid:int,response:Response,user=Depends(manager)):
         access(conn,cid,user,True)
         return {"teacher_ids":[r[0] for r in conn.execute("SELECT teacher_id FROM convocation_correctors WHERE convocation_id=%s ORDER BY teacher_id",(cid,)).fetchall()]}
 
+@router.get("/convocations/{cid}/correctors/workload")
+def corrector_workload(cid:int,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        owner=conn.execute("SELECT id FROM convocations WHERE id=%s AND created_by=%s",(cid,user["id"])).fetchone()
+        if not owner:raise HTTPException(404,"Convocatoria no disponible")
+        rows=conn.execute("""WITH activity AS (
+            SELECT corrected_by AS teacher_id, count(*) AS individual, 0::bigint AS grouped, max(corrected_at) AS latest
+            FROM correction_items WHERE convocation_id=%s AND corrected_by IS NOT NULL GROUP BY corrected_by
+            UNION ALL
+            SELECT corrected_by,0::bigint,count(*),max(corrected_at)
+            FROM grouped_correction_items WHERE convocation_id=%s AND corrected_by IS NOT NULL GROUP BY corrected_by
+        ), totals AS (SELECT teacher_id,sum(individual)::integer AS individual,sum(grouped)::integer AS grouped,max(latest) AS latest FROM activity GROUP BY teacher_id),
+        assigned AS (SELECT teacher_id FROM convocation_correctors WHERE convocation_id=%s)
+        SELECT t.id,t.idea_id,(a.teacher_id IS NOT NULL) AS assigned,
+            COALESCE(v.individual,0) AS individual,COALESCE(v.grouped,0) AS grouped,v.latest
+        FROM teachers t LEFT JOIN totals v ON v.teacher_id=t.id LEFT JOIN assigned a ON a.teacher_id=t.id
+        WHERE v.teacher_id IS NOT NULL OR a.teacher_id IS NOT NULL ORDER BY t.idea_id""",(cid,cid,cid)).fetchall()
+        pending=conn.execute("""SELECT
+            (SELECT count(*) FROM correction_items WHERE convocation_id=%s AND status='pending') AS individual,
+            (SELECT count(*) FROM grouped_correction_items WHERE convocation_id=%s AND status='pending') AS grouped,
+            EXISTS(SELECT 1 FROM correction_runs WHERE convocation_id=%s) AS started""",(cid,cid,cid)).fetchone()
+    return {"teachers":rows,"pending":pending}
+
 @router.put("/convocations/{cid}/correctors")
 def assign(cid:int,body:Assignment,user=Depends(manager)):
     with psycopg.connect() as conn:
