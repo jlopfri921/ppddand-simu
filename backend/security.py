@@ -58,6 +58,7 @@ def login(body: Login, response: Response):
             conn.execute("UPDATE admin_login_guard SET failures=0,blocked_until=NULL WHERE id=1")
             conn.execute("DELETE FROM admin_sessions WHERE expires_at<=%s",(now,))
             conn.execute("INSERT INTO admin_sessions VALUES (%s,%s)",(digest(token),now+timedelta(hours=2)))
+            conn.execute("INSERT INTO security_audit(event) VALUES (%s)",("admin_login",))
     if error:
         raise HTTPException(status_code=error[0],detail=error[1])
     response.set_cookie(COOKIE,token,max_age=7200,httponly=True,samesite="strict",secure=True,path="/api/admin")
@@ -84,7 +85,9 @@ def logout(request: Request,response: Response):
     token=request.cookies.get(COOKIE)
     if token and len(token)<=128:
         with psycopg.connect() as conn:
-            conn.execute("DELETE FROM admin_sessions WHERE token_hash=%s",(digest(token),))
+            revoked=conn.execute("DELETE FROM admin_sessions WHERE token_hash=%s RETURNING 1",(digest(token),)).fetchone()
+            if revoked:
+                conn.execute("INSERT INTO security_audit(event) VALUES (%s)",("admin_logout",))
     response.delete_cookie(COOKIE,path="/api/admin",secure=True,httponly=True,samesite="strict")
     response.headers["Cache-Control"]="no-store"
     return {"authenticated":False}
