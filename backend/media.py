@@ -102,23 +102,32 @@ def export_audio_package(body:AudioExport,response:Response,user=Depends(manager
     if any(i<=0 for i in body.media_ids) or len(set(body.media_ids))!=len(body.media_ids):
         raise HTTPException(422,"Identificadores de audio no válidos")
     with psycopg.connect(row_factory=dict_row) as conn:
-        rows=conn.execute("""SELECT m.id,m.title,m.description,m.transcript,m.source_note,m.mime_type,m.sha256,m.payload,s.code,
-            (SELECT decision FROM media_reviews WHERE media_id=m.id ORDER BY id DESC LIMIT 1) AS decision,
-            EXISTS(SELECT 1 FROM released_media_transfers WHERE media_id=m.id) AS released
-            FROM bank_media m JOIN subjects s ON s.id=m.subject_id WHERE m.id=ANY(%s)""",(body.media_ids,)).fetchall()
-        if len(rows)!=len(body.media_ids) or len({r["code"] for r in rows})!=1:
-            raise HTTPException(422,"Seleccione audios existentes de una materia")
-        if sum(len(r["payload"]) for r in rows)>10*1024*1024:
-            raise HTTPException(422,"Paquete de audio superior a 10 MiB")
-        audio=[]
-        for r in rows:
-            if r["mime_type"] not in ("audio/wav","audio/mpeg","audio/ogg") or r["decision"]!="validated" or r["released"] or r["source_note"].startswith("Importado sin acreditar:"):
-                raise HTTPException(422,"Audio sin revisión favorable o de procedencia incompatible")
-            raw=bytes(r["payload"])
-            if hashlib.sha256(raw).hexdigest()!=r["sha256"]:
-                raise HTTPException(422,"Integridad de audio no válida")
-            audio.append(PortableAudio(**{k:r[k] for k in ("title","description","transcript","source_note","mime_type","sha256")},data_base64=base64.b64encode(raw).decode("ascii")))
-    return AudioPackage(schema_version=1,subject_code=rows[0]["code"],rights_confirmed=True,audio=audio).model_dump(mode="json")
+        return build_audio_export(conn,body.media_ids).model_dump(mode="json")
+
+
+def build_audio_export(conn,media_ids):
+    if not media_ids or len(media_ids)>20 or any(i<=0 for i in media_ids) or len(set(media_ids))!=len(media_ids):
+        raise HTTPException(422,"Identificadores de audio no válidos")
+    rows=conn.execute("""SELECT m.id,m.title,m.description,m.transcript,m.source_note,m.mime_type,m.sha256,m.payload,s.code,
+        (SELECT decision FROM media_reviews WHERE media_id=m.id ORDER BY id DESC LIMIT 1) AS decision,
+        EXISTS(SELECT 1 FROM released_media_transfers WHERE media_id=m.id) AS released
+        FROM bank_media m JOIN subjects s ON s.id=m.subject_id WHERE m.id=ANY(%s)""",(media_ids,)).fetchall()
+    if len(rows)!=len(media_ids) or len({r["code"] for r in rows})!=1:
+        raise HTTPException(422,"Seleccione audios existentes de una materia")
+    if sum(len(r["payload"]) for r in rows)>10*1024*1024:
+        raise HTTPException(422,"Paquete de audio superior a 10 MiB")
+    by_id={r["id"]:r for r in rows}
+    audio=[]
+    for mid in media_ids:
+        r=by_id[mid]
+        if r["mime_type"] not in ("audio/wav","audio/mpeg","audio/ogg") or r["decision"]!="validated" or r["released"] or r["source_note"].startswith("Importado sin acreditar:"):
+            raise HTTPException(422,"Audio sin revisión favorable o de procedencia incompatible")
+        raw=bytes(r["payload"])
+        if hashlib.sha256(raw).hexdigest()!=r["sha256"]:
+            raise HTTPException(422,"Integridad de audio no válida")
+        audio.append(PortableAudio(**{k:r[k] for k in ("title","description","transcript","source_note","mime_type","sha256")},data_base64=base64.b64encode(raw).decode("ascii")))
+    return AudioPackage(schema_version=1,subject_code=rows[0]["code"],rights_confirmed=True,audio=audio)
+
 
 @router.post("/packages/import",status_code=201)
 def import_audio_package(body:AudioPackage,user=Depends(manager)):
