@@ -1,3 +1,4 @@
+import {gradeOptions as grades} from "./educationGrades";
 import AiQuestionGenerator from "./AiQuestionGenerator";
 import AiConnection from "./AiConnection";
 import ReviewQueue from "./ReviewQueue";
@@ -13,7 +14,7 @@ type ShortPolicy={accepted_answers:string[];case_sensitive:boolean;ignore_accent
 type Curriculum={profile:string;specific_competencies:string[];assessment_criteria:string[];basic_knowledge:string[];cognitive_processes?:string[];skill?:string;mapping_basis:"unspecified"|"teacher_estimate"|"documented";reference:string};
 const emptyCurriculum=():Curriculum=>({profile:"",specific_competencies:[],assessment_criteria:[],basic_knowledge:[],mapping_basis:"unspecified",reference:""});
 type ResponseCoding={correct:string;incorrect:string;omitted:string;partial:string|null;reference:string};
-const grades=[...Array.from({length:6},(_,i)=>({code:`primary_${i+1}`,label:`${i+1}.º Primaria`})),...Array.from({length:4},(_,i)=>({code:`eso_${i+1}`,label:`${i+1}.º ESO`})),...Array.from({length:2},(_,i)=>({code:`bach_${i+1}`,label:`${i+1}.º Bachillerato`})),{code:"other",label:"Otros"}];
+
 type Draft={grade_code?:string|null;response_coding?:ResponseCoding|null;curriculum?:Curriculum|null;short_text_policy?:ShortPolicy|null;option_image_ids?:(number|null)[];option_images?:({id:number;alt:string}|null)[];selection_score_rules?:SelectionRule[]|null;provenance?:string;ai_generation?:{model:string;template_version:number;profile:string};reference_answer?:string;previous_reference_answer?:string;reference_requires_review?:boolean;revised_reference_answer?:string;table_headers?:string[];table_rows?:Cell[][];title:string;prompt:string;stimulus:string;stimulus_version_id?:number|null;type:Kind;options:string[];correct_index:number|null;image_id?:number|null;image_alt?:string;zones?:Zone[];numeric_value?:string|null;numeric_tolerance?:string;gaps?:string[][];case_sensitive?:boolean;left_items?:string[];correct_indices?:number[];scoring?:"exact"|"partial";points:string;rubric_version_id:number|null;competency:string;criterion:string;content_area:string;difficulty:string;difficulty_basis?:"unspecified"|"teacher_estimate"|"documented";difficulty_reference?:string;source_note:string;tags:string[]};
 type Item={id:number;subject_id:number;owner_id:number;version_id:number;version:number;review_status:string;content:Draft};
 type Subject={id:number;name:string};
