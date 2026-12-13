@@ -32,3 +32,15 @@ A6: recuperación consume código, revoca todas las sesiones y rechaza código u
 A7: concurrencia login admin/recuperación y orden de bloqueos, con datos sintéticos.
 A8: guardas de intentos, recuperación del servicio y carga compartida.
 Registrar SHA y resultados reales. No usar credenciales reales ni publicar secretos. F5.02 y S03 siguen abiertos hasta evidencia suficiente.
+
+## F5.03c — Revisión de revocación y disponibilidad
+
+La corrección AUTH01 está registrada en 7616ffd, 38cafa7 y 18fba9c: login, bootstrap y recuperación usan lock_admin_auth. La inspección confirma que el bloqueo se adquiere antes de leer credenciales o guardas; recuperación elimina sesiones en la misma transacción de cambio de contraseña. El cierre de sesión elimina el hash persistido y require_admin consulta caducidad en cada petición. Esto no cancela operaciones autorizadas que ya estén en curso. La prueba concurrente específica no está incorporada: la operación de escritura fue bloqueada por la herramienta. No declarar A7 superada.
+
+### Disponibilidad de autenticación
+
+Las guardas actuales son globales por perfil, no por identidad. Un bloqueo de docentes afecta a todos los docentes, incluidos aplicadores. El bloqueo administrativo afecta a la única cuenta técnica. No reducir umbrales ni extender este mecanismo global al alumnado. Propuesta de revisión: límites temporales acotados por cuenta y origen fiable, presupuesto global de recursos independiente y tratamiento uniforme de identidades desconocidas, con almacenamiento limitado y limpieza de registros. No confiar en X-Forwarded-For suministrado por clientes. Validar primero la topología de proxies y el comportamiento de aulas que comparten IP. Mantener acceso a consola para recuperación autorizada. No registrar contraseñas, tokens ni códigos en evidencias.
+
+Criterios: preservar acceso de cuentas no afectadas; no invalidar sesiones válidas por fallos de terceros; permitir recuperación tras vencimiento; mantener capacidad de ingreso simultáneo de aulas; verificar respuestas uniformes y límites de almacenamiento. Requiere diseño y pruebas antes de cambiar política. AUTH02–04 siguen abiertos.
+
+CI de 18fba9c [49114566554](https://github.com/jlopfri921/ppddand-simu/actions/runs/49114566554) en ejecución al consultar; candidata limpia 49114566526 en cola. Revisión de secretos positiva. No implica aceptación de concurrencia ni de disponibilidad. No modificar main ni publicar.
