@@ -149,3 +149,20 @@ main:has(.admin-shell){max-width:1450px;padding-top:1.5rem}
 .admin-filters label{flex:1 1 12rem;margin:0}
 .admin-table button{white-space:nowrap;min-height:40px}
 @media(max-width:600px){.admin-table th,.admin-table td{padding:.65rem}.admin-filters{gap:.65rem}}
+
+/* Teacher workbench: task-based navigation, distinct from technical administration. */
+main:has(.teacher-workspace){max-width:1500px;padding-top:1.5rem}
+.teacher-workspace{display:grid;grid-template-columns:235px minmax(0,1fr);gap:1.25rem;align-items:start}
+.teacher-sidebar.manager-nav{display:flex;flex-direction:column;gap:1rem;margin:0;padding:1rem;position:sticky;top:1rem;max-height:calc(100vh - 2rem);overflow-y:auto}
+.teacher-nav-group{display:grid;gap:.3rem;min-width:0}
+.teacher-nav-group h3{margin:.25rem .4rem;font-size:.73rem;font-weight:650;letter-spacing:.04em;text-transform:uppercase;opacity:.8}
+.teacher-sidebar button{display:flex;align-items:center;text-align:left;gap:.6rem;min-height:44px;width:100%;padding:.55rem .65rem;font-size:.9rem;border-color:transparent;background:transparent}
+.teacher-sidebar button span{width:1.15rem;flex:none;text-align:center;font-size:1.1rem}
+.teacher-sidebar button.manager-primary{background:transparent;color:inherit;border-color:var(--line)}
+.teacher-sidebar button[aria-current=page]{background:#246746;color:#fff;border-color:#246746;font-weight:650}
+.teacher-sidebar button:hover:not([aria-current=page]){border-color:var(--line);background:rgba(95,150,118,.09)}
+.teacher-content{min-width:0;max-width:100%}
+.teacher-content>.admin-breadcrumb{padding:.75rem 1rem;background:var(--panel);border:1px solid var(--line);border-radius:8px;margin:0 0 1rem}
+.teacher-content :is(table,pre){max-width:100%}
+@media(max-width:850px){.teacher-workspace{grid-template-columns:minmax(0,1fr)}.teacher-sidebar.manager-nav{position:static;max-height:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem}.teacher-sidebar button{flex:none}.teacher-content{width:100%}}
+@media(max-width:480px){.teacher-sidebar.manager-nav{grid-template-columns:minmax(0,1fr)}}
