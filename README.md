@@ -29,10 +29,10 @@ React + TypeScript + Vite, FastAPI + Python, PostgreSQL + Alembic, Nginx y Docke
 Seguir íntegramente la [guía de instalación](docs/INSTALLATION.md). Requiere Docker y Compose v2 compatible, configuración de .env con secreto propio y confianza explícita en la CA local. Desde la raíz:
 
 ```sh
-docker compose -f compose.yml -f compose.https.yml up --build -d
+docker compose -f compose.yml -f compose.https.yml -f compose.student.yml up --build -d
 ```
 
-Acceso local en https://localhost:8443 tras verificar el certificado y completar la inicialización administrativa por consola. No exponer a Internet, no utilizar credenciales reales de Séneca ni introducir datos personales. No ejecutar down -v sobre una instalación que deba conservarse.
+Acceso local de gestión en https://localhost:8443 y portal exclusivo del alumnado en https://localhost:8444 (cada gateway requiere confiar en su propia CA). El acceso del alumnado se realiza desde la raíz de su URL, no desde /prueba. Para una red institucional se requieren nombres DNS diferenciados y restricciones de red; véase la guía de instalación. Acceso administrativo tras verificar el certificado y completar la inicialización administrativa por consola. No exponer a Internet, no utilizar credenciales reales de Séneca ni introducir datos personales. No ejecutar down -v sobre una instalación que deba conservarse.
 
 ## Documentación
 
