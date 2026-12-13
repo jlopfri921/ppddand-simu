@@ -1,6 +1,6 @@
 # Índice documental
 
-Documentación de la candidata interna 0.1.0-dev. No equivale a aprobación de 1.0.0.
+Documentación de la candidata interna 1.0.0-rc.1. No equivale a aprobación de 1.0.0.
 
 ## Uso y operación
 
@@ -24,7 +24,10 @@ Documentación de la candidata interna 0.1.0-dev. No equivale a aprobación de 1
 
 ## Validación y distribución
 
-- [Registro de aceptación de candidata](F3_02_CANDIDATE_ACCEPTANCE.md)
+- [Acta de aceptación vigente](CANDIDATE_ACCEPTANCE_RECORD.md)
+- [Registro histórico de aceptación](F3_02_CANDIDATE_ACCEPTANCE.md)
+- [Protocolo local E1–E12](LOCAL_ACCEPTANCE.md)
+- [Borrador interno de notas de publicación](RELEASE_NOTES_DRAFT.md)
 - [Arquitectura](F3_01H_ACCEPTANCE.md)
 - [Configuración y código](F3_01G_ACCEPTANCE.md)
 - [Aceptación anterior](F2_17_ACCEPTANCE.md)

@@ -17,11 +17,11 @@ En Windows se puede usar Docker Desktop con contenedores Linux. Ejecutar los com
 
 ## 2. Configuración inicial
 
-Copiar .env.example a .env (PowerShell: `Copy-Item .env.example .env`; Linux/macOS: `cp .env.example .env`). Editar el archivo local y reemplazar POSTGRES_PASSWORD por un secreto aleatorio largo y exclusivo. Nunca versionar .env. Mantener BIND_HOST=127.0.0.1, HTTP_PORT=8080, HTTPS_PORT=8443, PPDD_SITE=localhost, STUDENT_BIND_HOST=127.0.0.1, STUDENT_HTTPS_PORT=8444 y PPDD_STUDENT_SITE=localhost para la prueba local. No usar credenciales reales de Séneca ni IdEA.
+Solo en una instalación nueva, si .env no existe, copiar .env.example a .env (PowerShell: `if (-not (Test-Path .env)) { Copy-Item .env.example .env }`; Linux/macOS: `test -e .env || cp -n .env.example .env`). No sobrescribir una configuración existente. Editar el archivo local y reemplazar POSTGRES_PASSWORD por un secreto aleatorio largo y exclusivo. Nunca versionar .env. Mantener BIND_HOST=127.0.0.1, HTTP_PORT=8080, HTTPS_PORT=8443, PPDD_SITE=localhost, STUDENT_BIND_HOST=127.0.0.1, STUDENT_HTTPS_PORT=8444 y PPDD_STUDENT_SITE=localhost para la prueba local. No usar credenciales reales de Séneca ni IdEA.
 
 ## 3. Arranque HTTPS local
 
-En Windows, los lanzadores `Iniciar-Simulador.bat`, `Detener-Simulador.bat` y `Estado-Simulador.bat` de la raíz permiten ejecutar las mismas acciones mediante doble clic. Respetan la política de ejecución de PowerShell y no eliminan datos.
+En Windows, los lanzadores `Iniciar-Simulador.bat`, `Detener-Simulador.bat` y `Estado-Simulador.bat` de la raíz permiten ejecutar las mismas acciones mediante doble clic. Respetan la política de ejecución de PowerShell. Detener no elimina volúmenes; iniciar puede reconstruir servicios y aplicar migraciones, por lo que una instalación existente requiere respaldo previo.
 
 
 En Linux/macOS o WSL con Docker integrado, Python 3 y OpenSSL disponibles, puede ejecutar `sh scripts/start-local.sh`. El asistente crea `.env` con un secreto aleatorio solo si no existe, verifica los puertos y nombres locales y arranca los servicios. No modifica una configuración existente, no instala certificados ni configura el administrador automáticamente. En Windows con Docker Desktop y PowerShell puede usar `.\scripts\Start-Local.ps1`, `.\scripts\Start-Local.ps1 -Action Stop` para detener sin borrar datos y `.\scripts\Start-Local.ps1 -Action Status` para consultar el estado. Si su política de ejecución bloquea scripts, use los comandos manuales; no desactive políticas corporativas. Para configuraciones distintas, utilice los comandos manuales siguientes.
@@ -77,15 +77,15 @@ Los dos gateways comparten backend y base de datos; la separación de red no sus
 Desde consola privada del servidor:
 
 ```sh
-docker compose exec backend python bootstrap.py
-docker compose exec backend python recovery.py enroll --pdf /tmp/ppdd-recovery.pdf
-docker compose cp backend:/tmp/ppdd-recovery.pdf ./ppdd-recovery.pdf
+docker compose -f compose.yml -f compose.https.yml -f compose.student.yml exec backend python bootstrap.py
+docker compose -f compose.yml -f compose.https.yml -f compose.student.yml exec backend python recovery.py enroll --pdf /tmp/ppdd-recovery.pdf
+docker compose -f compose.yml -f compose.https.yml -f compose.student.yml cp backend:/tmp/ppdd-recovery.pdf ./ppdd-recovery.pdf
 ```
 
 Seguir los mensajes interactivos. El acceso web administrativo permanece bloqueado hasta configurar la recuperación. Elegir contraseña exclusiva y custodiar la respuesta secreta y los códigos fuera del servidor, con acceso limitado. Tras verificar la copia privada del PDF, eliminar el original temporal:
 
 ```sh
-docker compose exec backend rm /tmp/ppdd-recovery.pdf
+docker compose -f compose.yml -f compose.https.yml -f compose.student.yml exec backend rm /tmp/ppdd-recovery.pdf
 ```
 
 No publicar ni adjuntar la matriz a tickets o repositorios. No usar admin/admin como credencial web. Entrar en Administración, configurar centro ficticio, curso activo, grupos, materias y cuentas de profesorado. Entregar códigos de activación por canal privado. Separar perfiles según necesidad; comprobar que un docente no accede al panel admin.
@@ -97,7 +97,7 @@ La instalación básica no incluye materiales oficiales y no activa IA. Consulta
 ## 6. Verificación y operación
 
 - Confirmar nombre de centro y carácter no oficial, acceso por perfiles, selección de plantilla antes de abrir convocatoria y sesión ficticia.
-- Comprobar esquema actual: `docker compose exec -T db psql -U ppdd -d ppdd -Atc "SELECT version_num FROM alembic_version"` debe coincidir con la revisión de esquema prevista para el SHA instalado; 0061 es el esquema previsto para la revisión actual; 0054 es una referencia histórica.
+- Comprobar esquema actual: `docker compose -f compose.yml -f compose.https.yml -f compose.student.yml exec -T db psql -U ppdd -d ppdd -Atc "SELECT version_num FROM alembic_version"` debe coincidir con la revisión de esquema prevista para el SHA instalado; 0061 es el esquema previsto para la revisión actual; 0054 es una referencia histórica.
 - Detener conservando datos: `docker compose -f compose.yml -f compose.https.yml -f compose.student.yml stop`.
 - Reanudar con los mismos archivos y entorno: `docker compose -f compose.yml -f compose.https.yml -f compose.student.yml up -d`.
 - No utilizar `down -v` en una instalación que deba conservarse: elimina volúmenes, incluidos datos y CA interna.
@@ -107,4 +107,4 @@ En Administración → Sistema → Mantenimiento puede consultar el diagnóstico
 
 ## 7. Alcance y límites
 
-Validaciones internas: instalación y regresión #35, actualización #8, recuperación HTTPS #30, cargas #31–32. Véase F3_02_CANDIDATE_ACCEPTANCE.md. No garantizan rendimiento en otro hardware ni conformidad normativa. La instalación en red de un centro requiere aprobación institucional, DNS y TLS adecuados, segmentación, control de acceso, procedimiento de copias y privacidad. No cambiar BIND_HOST ni abrir puertos a Internet siguiendo esta guía local. La licencia propia y distribución permanecen pendientes; consultar DISTRIBUTION_CHECKLIST.md. No se ha publicado 1.0.0.
+Validación automatizada: 12/12 workflows sobre 12eb4759eb00915464946f6dc10eb1561834cc44. E12: 42/42 declaradas correctas, entorno no verificado independientemente; E1–E11 pendientes. Véase CANDIDATE_ACCEPTANCE_RECORD.md y LOCAL_ACCEPTANCE.md. Las pruebas históricas de carga no equivalen a capacidad certificada. No garantizan rendimiento en otro hardware ni conformidad normativa. La instalación en red de un centro requiere aprobación institucional, DNS y TLS adecuados, segmentación, control de acceso, procedimiento de copias y privacidad. No cambiar BIND_HOST ni abrir puertos a Internet siguiendo esta guía local. La licencia propia y distribución permanecen pendientes; consultar DISTRIBUTION_CHECKLIST.md. No se ha publicado 1.0.0.
