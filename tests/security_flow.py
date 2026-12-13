@@ -92,6 +92,16 @@ call(admin,f"/api/admin/institution/years/{year}/activate","PUT")
 maintenance_path="/api/admin/institution/maintenance"
 call(anonymous,maintenance_path,expected=401)
 call(teacher,maintenance_path,expected=401)
+retention_path="/api/admin/institution/retention-inventory"
+call(anonymous,retention_path,expected=401)
+call(teacher,retention_path,expected=401)
+inventory=call(admin,retention_path)
+assert set(inventory)=={"read_only","policy_configured","deletion_enabled","years","counts"}
+assert inventory["read_only"] is True and inventory["policy_configured"] is False and inventory["deletion_enabled"] is False
+assert all(set(y)=={"start_year","active","open_convocations","closed_convocations","draft_convocations","cancelled_convocations","participants"} for y in inventory["years"])
+assert all(isinstance(n,int) and n>=0 for n in inventory["counts"].values())
+with admin.open(base+retention_path,timeout=15) as response:
+    assert response.headers.get("Cache-Control")=="no-store"
 before_maintenance=call(admin,"/api/admin/institution")
 diagnostics=call(admin,maintenance_path)
 assert set(diagnostics)=={"database","schema_revisions","database_bytes","open_convocations","active_academic_years","backup_status","restore_method","read_only"}

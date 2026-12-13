@@ -67,6 +67,38 @@ def maintenance_status(response:Response):
             "open_convocations":open_count,"active_academic_years":active_years,
             "backup_status":"not_verified","restore_method":"server_console","read_only":True}
 
+@router.get("/retention-inventory")
+def retention_inventory(response:Response):
+    """Aggregate inventory only; no policy, identifiers, payloads or deletion."""
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(connect_timeout=3,row_factory=dict_row) as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        conn.execute("SET LOCAL statement_timeout = '3000ms'")
+        years=conn.execute("""SELECT y.start_year,y.active,
+            count(DISTINCT c.id) FILTER (WHERE c.status='open') AS open_convocations,
+            count(DISTINCT c.id) FILTER (WHERE c.status='closed') AS closed_convocations,
+            count(DISTINCT c.id) FILTER (WHERE c.status='draft') AS draft_convocations,
+            count(DISTINCT c.id) FILTER (WHERE c.status='cancelled') AS cancelled_convocations,
+            count(p.position) AS participants
+            FROM academic_years y LEFT JOIN training_groups g ON g.year_id=y.id
+            LEFT JOIN convocations c ON c.group_id=g.id
+            LEFT JOIN participants p ON p.convocation_id=c.id
+            GROUP BY y.id,y.start_year,y.active ORDER BY y.start_year DESC""").fetchall()
+        counts=conn.execute("""SELECT
+            (SELECT count(*) FROM admin_sessions WHERE expires_at<=now()) AS expired_admin_sessions,
+            (SELECT count(*) FROM teacher_sessions WHERE expires_at<=now()) AS expired_teacher_sessions,
+            (SELECT count(*) FROM student_sessions WHERE expires_at<=now()) AS expired_student_sessions,
+            (SELECT count(*) FROM teachers WHERE activation_hash IS NOT NULL AND activation_expires<=now()) AS expired_activations,
+            (SELECT count(*) FROM student_answers) AS answers,
+            (SELECT count(*) FROM correction_items) AS correction_items,
+            (SELECT count(*) FROM grouped_correction_items) AS grouped_correction_items,
+            (SELECT count(*) FROM ai_correction_proposals) AS ai_proposals,
+            (SELECT count(*) FROM report_drafts) AS report_drafts,
+            (SELECT count(*) FROM diagnostic_roster) AS roster_entries,
+            (SELECT count(*) FROM security_audit) AS audit_events""").fetchone()
+    return {"read_only":True,"policy_configured":False,"deletion_enabled":False,
+            "years":years,"counts":counts}
+
 @router.get("")
 def get_config():
     with psycopg.connect(row_factory=dict_row) as conn:
