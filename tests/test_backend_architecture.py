@@ -54,3 +54,23 @@ for module in sorted(graph):
     visit(module,[module])
 print(json.dumps({"modules":inventory,"router_modules":sorted(router_modules),"local_import_cycles":[list(c)+[c[0]] for c in sorted(cycles)]},indent=2))
 print(f"Backend architecture inventory: {len(modules)} modules, {len(registered)} router registrations")
+
+# Verify direct dependency pins match the transitive constraint inventory.
+def dependency_pins(path):
+    pins={}
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line=raw.split("#",1)[0].strip()
+        if not line:
+            continue
+        match=re.fullmatch(r"([A-Za-z0-9_.-]+)(?:\\[[A-Za-z0-9_,.-]+\\])?==([A-Za-z0-9_.+!-]+)",line)
+        assert match, ("Dependency must use an exact version",str(path),line)
+        name=re.sub(r"[-_.]+","-",match[1]).lower()
+        assert name not in pins, ("Duplicate dependency",str(path),name)
+        pins[name]=match[2]
+    return pins
+
+direct=dependency_pins(ROOT/"requirements.txt")
+locked=dependency_pins(ROOT/"requirements.lock")
+assert direct, "No direct dependencies"
+assert all(locked.get(name)==version for name,version in direct.items()), "Direct dependency pins differ from constraints"
+print(f"Dependency inventory: {len(direct)} direct pins, {len(locked)} constrained packages")
