@@ -44,4 +44,22 @@ Libro con hojas `Prueba`, `Unidades`, `Preguntas`, `Opciones`, `Rubricas` y `Niv
 
 ## Exportación portable JSON y ZIP
 
-El endpoint de gestión GET /api/teacher/exam-drafts/{did}/export-package exige expected_revision y admite format=json (predeterminado) o format=zip. Solo exporta borradores propios con preguntas originales validadas y recursos cuya procedencia y revisión cumplen las restricciones existentes. El ZIP contiene exam.json y recursos en media/resource-N.ext; los metadatos conservan SHA-256 y sustituyen data_base64 por file. No se incluyen datos de participantes ni resultados. Límites: 70 recursos, manifiesto de 2 MiB, total descomprimido y archivo de 12 MiB. El JSON admite hasta 17 MiB; ambos mantienen el límite multimedia normalizado de 10 MiB. Las imágenes de unidad se declaran en unit_images y se enlazan mediante image_keys; points_override usa posiciones globales de pregunta desde cero. show_timer, show_progress y warning_minutes conservan preferencias independientes. Los perfiles institucionales versionados siguen bloqueados. Los campos nuevos son opcionales para leer paquetes antiguos; versiones antiguas del servidor pueden rechazar paquetes nuevos. Pendientes: botón de descarga del diseñador y pruebas de ida y vuelta.
+El endpoint de gestión GET /api/teacher/exam-drafts/{did}/export-package exige expected_revision y admite format=json (predeterminado) o format=zip. Solo exporta borradores propios con preguntas originales validadas y recursos cuya procedencia y revisión cumplen las restricciones existentes. El ZIP contiene exam.json y recursos en media/resource-N.ext; los metadatos conservan SHA-256 y sustituyen data_base64 por file. No se incluyen datos de participantes ni resultados. Límites: 70 recursos, manifiesto de 2 MiB, total descomprimido y archivo de 12 MiB. El JSON admite hasta 17 MiB; ambos mantienen el límite multimedia normalizado de 10 MiB. Las imágenes de unidad se declaran en unit_images y se enlazan mediante image_keys; points_override usa posiciones globales de pregunta desde cero. show_timer, show_progress y warning_minutes conservan preferencias independientes. Los perfiles institucionales versionados siguen bloqueados. Los campos nuevos son opcionales para leer paquetes antiguos; versiones antiguas del servidor pueden rechazar paquetes nuevos. El diseñador ya permite descargar ambos formatos desde una revisión guardada. Las pruebas de serialización JSON/ZIP están incorporadas y han superado CI; quedan pruebas de ida y vuelta por HTTP con todos los recursos.
+
+## F4.12.9j — Registro de aceptación provisional (2026-12-13)
+
+Evidencia verificable: CI 49112533219 y 49112537900, revisión 408ac21, completados con éxito; instalación limpia 49112533230, revisión de secretos 49112533176 y distribución 49112537894, satisfactorias. Recuperación de base de datos 49112254430 completada sin fallos de pasos. Estas evidencias corresponden a revisiones concretas, no certifican automáticamente cambios posteriores.
+
+| Alcance | Estado |
+| --- | --- |
+| Compilación, Chromium, HTTPS, roles, persistencia IA y recursos privados | CI superado en 408ac21 |
+| Serialización JSON/ZIP y referencias multimedia | CI superado en 408ac21 |
+| Prevalidación JSON sin escrituras e importación con preferencias | Flujo HTTPS superado en 408ac21 |
+| CSV de grupos: permisos, vista previa, creación y duplicados | Flujo HTTPS superado en 408ac21 |
+| Cuota común de borradores | Implementada en 27ca5b0; CI pendiente al registrar |
+| Concurrencia de última plaza e importaciones con cuota agotada | Pruebas añadidas en 5fb00fd; CI pendiente al registrar |
+| Exportación e importación inversa HTTP con todos los medios, validación visual y archivos hostiles | Pendiente de evidencia específica |
+
+La prevalidación del servidor está disponible para JSON, ZIP, XLSX y DOCX, y la interfaz exige resultado favorable y confirmación de derechos antes de importar. No es una certificación de composición definitiva ni una acreditación de licencia. La administración dispone de importación CSV de grupos por curso (200 registros y 64 KiB), plantillas CSV/XLSX y exportación de estructura; Excel se convierte a CSV UTF-8 antes de importar. No se incluyen datos del alumnado.
+
+No se concede aceptación definitiva de F4.12.9 ni autorización de publicación 1.0.0 hasta verificar la cuota, las pruebas pendientes y la revisión final. Los ZIP de la Junta no se consideran automáticamente paquetes portables propios; los documentos Word libres o escaneados no se convierten automáticamente. Los perfiles institucionales versionados siguen excluidos de la exportación. La idempotencia de importaciones y la comprobación de concurrencia de otros procedimientos quedan pendientes.
