@@ -508,8 +508,8 @@ try {
  await student.locator(".student-identity").getByText("Centro sintético",{exact:true}).waitFor();
  await student.getByLabel("Convocatoria",{exact:true}).fill("SIM-1");
  await student.getByLabel("Usuario ficticio").fill("SIM1-01");
- await student.getByLabel("Contraseña de la tarjeta").fill("synthetic");
- await student.getByRole("button",{name:"Acceder",exact:true}).click();
+ await student.getByLabel("Contraseña de la tarjeta").fill("synthetic-ci-card-123");
+ await student.getByRole("button",{name:"Acceder a la prueba",exact:true}).click();
  let timer=student.getByRole("timer");
  await timer.waitFor();
  await student.waitForFunction(()=>document.querySelector('[role="timer"]')?.textContent!=="00:00");
@@ -640,7 +640,7 @@ try {
  const institutionalErrors=[];
  institutional.on("pageerror",e=>institutionalErrors.push(e.message));
  const date="2026-12-01T10:00:00Z";
- const entries=[{validated:true,id:801,exam_version_id:91,subject_name:"Lengua CI",group_name:"2 ESO CI",scheduled_at:date},{validated:false,id:802,exam_version_id:91,subject_name:"Lengua CI",group_name:"2 ESO CI",scheduled_at:"2026-12-02T10:00:00Z"}];
+ const entries=[{group_id:71,academic_start_year:2026,grade_code:"eso_2",subject_id:1,validated:true,id:801,exam_version_id:91,subject_name:"Lengua CI",group_name:"2 ESO CI",scheduled_at:date},{group_id:71,academic_start_year:2026,grade_code:"eso_2",subject_id:1,validated:false,id:802,exam_version_id:91,subject_name:"Lengua CI",group_name:"2 ESO CI",scheduled_at:"2026-12-02T10:00:00Z"}];
  const visible={validated:true,suppressed:false,minimum_cell_size:5,registered:10,submitted:10,evaluation_complete:10,global_score_eligible:10,mean_percent:75,corrected:true,weighted:false,result_scale:100,reference_kind:"simulator"};
  const hidden={...visible,validated:false,suppressed:true,registered:null,submitted:null,evaluation_complete:null,global_score_eligible:null,mean_percent:null};
  const indicator={dimension:"specific_competencies",profile:"ESO",mapping_basis:"documented",label:"Comprensión CI",eligible:10,item_count:2,mean_percent:75,suppressed:false,evidence_token:"a".repeat(64)};
@@ -658,7 +658,7 @@ try {
   if(path==="/api/teacher/analysis/convocations/801")return reply(visible);
   if(path==="/api/teacher/analysis/convocations/802")return reply(hidden);
   if(path==="/api/teacher/analysis/convocations/801/competencies")return reply({indicators:[indicator,suppressedIndicator],grouped_items_excluded_from_curriculum:0});
-  if(path==="/api/teacher/analysis/comparison")return reply({exam_version_id:91,truncated:false,convocations:entries.map((e,i)=>({convocation_id:e.id,scheduled_at:e.scheduled_at,group_name:e.group_name,subject_name:e.subject_name,statistics:i?hidden:visible}))});
+  if(path==="/api/teacher/analysis/comparison")return reply({exam_version_id:91,truncated:false,convocations:entries.map((e,i)=>({convocation_id:e.id,scheduled_at:e.scheduled_at,group_name:e.group_name,subject_name:e.subject_name,group_id:e.group_id,academic_start_year:e.academic_start_year,grade_code:e.grade_code,subject_id:e.subject_id,statistics:i?hidden:visible}))});
   if(path==="/api/teacher/reports/preview"){const q=route.request().postDataJSON();return reply({...q,status:"draft",generated_at:date,scope,statistics:visible,competencies:{indicators:[indicator]},methodology:"Metodología sintética",limitations:["No oficial"]});}
   if(path==="/api/teacher/reports/drafts"&&method==="POST"){
    const body=route.request().postDataJSON();
@@ -693,7 +693,7 @@ try {
  await institutional.getByText("Competencias específicas: Comprensión CI",{exact:true}).waitFor();
  await institutional.getByText("Datos suprimidos por privacidad",{exact:true}).waitFor();
  await institutional.getByRole("button",{name:"Comparar convocatorias de la misma versión"}).click();
- await institutional.getByRole("combobox",{name:"Grupo para evolución"}).selectOption("2 ESO CI");
+ await institutional.getByRole("combobox",{name:"Grupo para evolución"}).selectOption("2026:71");
  await institutional.getByText(/Variación entre primera y última convocatoria visible: No calculable/).waitFor();
  await institutional.getByRole("combobox",{name:"Convocatoria",exact:true}).selectOption("802");
  await institutional.getByText(/Datos suprimidos por privacidad: mínimo/).waitFor();
@@ -760,11 +760,13 @@ try {
  await staffAdmin.getByText("Curso activo: 2026-2027",{exact:true}).waitFor();
  assert.deepEqual(createdYear,{start_year:2026});
  await adminNav.getByRole("button",{name:"Grupos",exact:true}).click();
- assert.equal(await staffAdmin.getByLabel("Curso",{exact:true}).inputValue(),"71");
+ assert.equal(await staffAdmin.getByLabel("Curso académico del grupo",{exact:true}).inputValue(),"71");
  await staffAdmin.getByLabel("Grupo",{exact:true}).fill("2 ESO A");
+ await staffAdmin.getByLabel("Nivel educativo",{exact:true}).selectOption("eso_2");
  await staffAdmin.getByRole("button",{name:"Crear grupo",exact:true}).click();
  await staffAdmin.getByRole("button",{name:"Editar capacidad",exact:true}).waitFor();
  assert.equal(createdGroup.year_id,71);
+ assert.equal(createdGroup.grade_code,"eso_2");
  await adminNav.getByRole("button",{name:"Inicio",exact:true}).click();
  await staffAdmin.getByRole("button",{name:"Grupos del curso activo 1"}).waitFor();
  await staffAdmin.getByRole("button",{name:"Plegar menú"}).click();
