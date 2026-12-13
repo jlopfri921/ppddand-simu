@@ -248,6 +248,38 @@ imported=json.loads(binary_call(manager,endpoint,201,raw,"application/zip"))
 assert imported["status"]=="draft" and imported["question_count"]==2
 assert import_counts()[7]==before[7]+1
 print("ZIP exam import and rejected archive rollback verified",flush=True)
+# Real synthetic PCM audio and PNG, referenced by the portable manifest.
+import hashlib,wave,struct,zlib
+audio_buf=io.BytesIO()
+with wave.open(audio_buf,"wb") as w:
+    w.setnchannels(1);w.setsampwidth(2);w.setframerate(8000);w.writeframes(b"\0\0"*8000)
+audio_bytes=audio_buf.getvalue()
+def png_chunk(kind,data):
+    return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+image_bytes=b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",struct.pack(">IIBBBBB",2,2,8,2,0,0,0))+png_chunk(b"IDAT",zlib.compress(b"\0"+b"\xff\0\0"*2+b"\0"+b"\xff\0\0"*2))+png_chunk(b"IEND",b"")
+fixture=json.loads((examples/"eng.json").read_text(encoding="utf-8"))
+fixture["code"]="DEMO-ZIP-MEDIA"
+fixture["package"]["schema_version"]=3
+fixture["package"]["images"]={"pic":{"file":"media/pic.png","mime_type":"image/png","sha256":hashlib.sha256(image_bytes).hexdigest(),"title":"Imagen sintética","description":"Cuadrado rojo","source_note":"Generado para la prueba técnica"}}
+fixture["package"]["questions"][0]["option_image_keys"]=["pic"]+[None]*2
+assert len(fixture["package"]["questions"][0]["question"]["options"])==3
+fixture["audio"]=[{"file":"media/listen.wav","mime_type":"audio/wav","sha256":hashlib.sha256(audio_bytes).hexdigest(),"title":"Audio sintético","description":"Un segundo de silencio","transcript":"Silencio de prueba.","source_note":"Generado para la prueba técnica"}]
+fixture["units"][0]["listening"]={"mode":"individual","repetitions":2,"reading_seconds":10,"pause_seconds":5,"audio_positions":[0]}
+def media_zip(doc):
+    return make_zip([("exam.json",json.dumps(doc)),("media/pic.png",image_bytes),("media/listen.wav",audio_bytes)])
+before=import_counts()
+invalid=deepcopy(fixture);invalid["audio"][0]["sha256"]="0"*64
+binary_call(manager,endpoint,422,media_zip(invalid),"application/zip")
+invalid=deepcopy(fixture);invalid["units"][0]["listening"]["audio_positions"]=[1]
+binary_call(manager,endpoint,422,media_zip(invalid),"application/zip")
+assert import_counts()==before
+imported=json.loads(binary_call(manager,endpoint,201,media_zip(fixture),"application/zip"))
+draft=call(manager,"/api/teacher/exam-drafts/"+str(imported["id"]))
+policy=draft["payload"]["units"][0]["listening"]
+assert policy["mode"]=="individual" and policy["repetitions"]==2 and len(policy["media_ids"])==1
+assert import_counts()[6:8]==[before[6]+2,before[7]+1]
+print("ZIP PNG and PCM audio import and invalid resource rollback verified",flush=True)
+
 
 catalog = call(manager, "/api/teacher/convocations/catalog")
 subject = catalog["subjects"][0]["id"]
