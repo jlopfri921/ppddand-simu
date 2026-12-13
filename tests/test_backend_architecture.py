@@ -62,7 +62,7 @@ def dependency_pins(path):
         line=raw.split("#",1)[0].strip()
         if not line:
             continue
-        match=re.fullmatch(r"([A-Za-z0-9_.-]+)(?:\\[[A-Za-z0-9_,.-]+\\])?==([A-Za-z0-9_.+!-]+)",line)
+        match=re.fullmatch(r"([A-Za-z0-9_.-]+)(?:\[[A-Za-z0-9_,.-]+\])?==([A-Za-z0-9_.+!-]+)",line)
         assert match, ("Dependency must use an exact version",str(path),line)
         name=re.sub(r"[-_.]+","-",match[1]).lower()
         assert name not in pins, ("Duplicate dependency",str(path),name)
