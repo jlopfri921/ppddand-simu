@@ -53,8 +53,8 @@ def assign(cid:int,body:Assignment,user=Depends(manager)):
 def list_assigned(response:Response,user=Depends(reader)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
-        return {"convocations":conn.execute("""SELECT c.id,c.title,c.status,g.name AS group_name,s.name AS subject_name
-          FROM convocations c JOIN training_groups g ON g.id=c.group_id JOIN subjects s ON s.id=c.subject_id
+        return {"convocations":conn.execute("""SELECT c.id,c.title,c.status,g.name AS group_name,s.name AS subject_name,y.start_year AS academic_start_year,g.grade_code,s.id AS subject_id,c.closed_at
+          FROM convocations c JOIN training_groups g ON g.id=c.group_id JOIN academic_years y ON y.id=g.year_id JOIN subjects s ON s.id=c.subject_id
           WHERE c.status='closed' AND ((%s AND c.created_by=%s) OR (%s AND EXISTS
           (SELECT 1 FROM convocation_correctors a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) ORDER BY c.id DESC""",
           ("manager" in user["roles"],user["id"],"corrector" in user["roles"],user["id"])).fetchall()}
