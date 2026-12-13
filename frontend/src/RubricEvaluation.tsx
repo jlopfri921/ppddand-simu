@@ -7,7 +7,7 @@ export default function RubricEvaluation({criteria,levels,onChange,disabled=fals
  return <section className="rubric-evaluation" aria-label="Valoración por criterios">
  <p role="status">{count} de {criteria.length} criterios valorados</p>
  <progress aria-label="Criterios valorados" value={count} max={Math.max(1,criteria.length)}/>
- {criteria.map((criterion,i)=><fieldset className="rubric-criterion" key={i} disabled={disabled}>
+ {criteria.map((criterion,i)=><fieldset className="rubric-criterion" aria-label={criterion.title} key={i} disabled={disabled}>
  <legend>{i+1}. {criterion.title}</legend>
  <p className="rubric-criterion-status">{valid(i)?"Nivel seleccionado: "+criterion.levels[levels[i]].label:"Pendiente de valorar"}</p>
  <div className="rubric-level-grid">{criterion.levels.map((level,j)=><label className="rubric-level" data-selected={levels[i]===j} key={j}>
