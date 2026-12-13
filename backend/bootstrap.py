@@ -1,11 +1,11 @@
 """Initial setup via trusted server console only; no web bootstrap."""
 from getpass import getpass
 import psycopg
-from security import hasher
+from security import hasher, lock_admin_auth
 
 def main():
     with psycopg.connect() as conn:
-        conn.execute("SELECT pg_advisory_xact_lock(27002026)")
+        lock_admin_auth(conn)
         if conn.execute("SELECT 1 FROM admin_credentials WHERE id=1").fetchone():
             raise SystemExit("El administrador ya existe. No se permite reinicializar.")
         if input("Usuario inicial: ")!="admin" or getpass("Contraseña inicial: ")!="admin":
