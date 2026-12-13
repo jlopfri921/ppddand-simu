@@ -382,6 +382,28 @@ assert by_id[cid]["visual_template"]=="classic" and by_id[other_template_id]["vi
 assert by_id[cid]["exam_version_id"]==by_id[other_template_id]["exam_version_id"]==model["version_id"]
 call(teacher,other_template_path+"/cancel","POST",{})
 
+# Real browser integration is optional for non-browser recovery workflows.
+# Credentials travel only through stdin, never through argv or a saved artifact.
+if os.environ.get("CI_STUDENT_BROWSER")=="1":
+    for template in ("classic","modern"):
+        browser_id=call(teacher,"/api/teacher/convocations","POST",{**payload,"title":"Navegador CI "+template},201)["id"]
+        browser_path=f"/api/teacher/convocations/{browser_id}"
+        call(teacher,browser_path+"/exam-version","PUT",{"exam_version_id":model["version_id"]})
+        call(teacher,browser_path+"/visual-template","PUT",{"visual_template":template})
+        call(teacher,browser_path+"/applicators","PUT",{"teacher_ids":[app["id"]]})
+        req=urllib.request.Request(base+browser_path+"/credentials",data=b'{"count":1}',method="POST",headers={"Content-Type":"application/json"})
+        with teacher.open(req,timeout=30) as response:
+            key=re.search(r"Clave: ([A-Za-z0-9_-]+)",PdfReader(BytesIO(response.read())).pages[0].extract_text()).group(1)
+        call(applicator,browser_path+"/open","POST",{})
+        fixture={"convocation":f"SIM-{browser_id}","username":f"SIM{browser_id}-01","password":key,"template":template}
+        subprocess.run(["node","tests/browser_student.mjs"],input=json.dumps(fixture),text=True,check=True,timeout=120)
+        supervised=call(applicator,browser_path+"/supervision")["participants"]
+        assert len(supervised)==1 and supervised[0]["submitted"] and supervised[0]["answered"]==2
+        assert supervised[0]["finish_reason"]=="voluntary"
+        call(applicator,browser_path+"/close","POST",{})
+    print("Real student browser sessions and supervision passed for both templates",flush=True)
+
+
 corrector=client()
 cor_pw=secrets.token_urlsafe(24)
 cor=call(admin,"/api/admin/teachers","POST",{"idea_id":"ci_corrector","email":"cor@example.invalid","roles":["corrector"]},201)

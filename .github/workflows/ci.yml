@@ -168,6 +168,7 @@ jobs:
       - name: HTTPS and positive security flow
         env:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
+          CI_STUDENT_BROWSER: "1"
         run: |
           docker compose -f compose.yml -f compose.https.yml up -d --build
           for i in $(seq 1 60); do
