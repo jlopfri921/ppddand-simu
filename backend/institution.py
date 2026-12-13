@@ -129,6 +129,42 @@ def add_group(body:GroupInput):
     except ForeignKeyViolation:
         raise HTTPException(404,"Curso inexistente")
 
+class GroupBatchInput(BaseModel):
+    model_config={"extra":"forbid","str_strip_whitespace":True}
+    year_id:int=Field(gt=0)
+    grade_code:GradeCode
+    names:list[str]=Field(min_length=1,max_length=26)
+    capacity:int|None=Field(default=None,ge=1,le=2147483647)
+    capacity_reason:Literal["administrative","force_majeure","singularity"]|None=None
+
+@router.post("/groups/batch",status_code=201)
+def add_groups_batch(body:GroupBatchInput):
+    names=[name.strip() for name in body.names]
+    if any(not name or len(name)>100 for name in names):
+        raise HTTPException(422,"Cada nombre debe contener entre 1 y 100 caracteres")
+    if len({name.casefold() for name in names})!=len(names):
+        raise HTTPException(422,"Hay nombres repetidos en el lote")
+    try:
+        with psycopg.connect() as conn:
+            capacity,exceptional,reason=capacity_values(conn,body.capacity,body.capacity_reason)
+            if not conn.execute("SELECT id FROM academic_years WHERE id=%s FOR UPDATE",(body.year_id,)).fetchone():
+                raise HTTPException(404,"Curso inexistente")
+            existing={row[0].casefold() for row in conn.execute("SELECT name FROM training_groups WHERE year_id=%s",(body.year_id,)).fetchall()}
+            if any(name.casefold() in existing for name in names):
+                raise HTTPException(409,"Al menos un grupo ya existe en ese curso; no se ha creado el lote")
+            ids=[]
+            for name in names:
+                row=conn.execute("""INSERT INTO training_groups(year_id,name,capacity,exceptional_authorized,capacity_reason,grade_code)
+                    VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",(body.year_id,name,capacity,exceptional,reason,body.grade_code)).fetchone()
+                ids.append(row[0])
+                audit(conn,f"training_group_created:{row[0]}:capacity:{capacity}:reason:{reason}")
+            audit(conn,f"training_group_batch_created:{body.year_id}:{body.grade_code}:{len(ids)}")
+        return {"ids":ids,"created":len(ids)}
+    except UniqueViolation:
+        raise HTTPException(409,"Grupo existente en ese curso; no se ha creado el lote")
+    except ForeignKeyViolation:
+        raise HTTPException(404,"Curso inexistente")
+
 @router.put("/capacity-policy")
 def update_capacity_policy(body:CapacityPolicy):
     if body.administrative_capacity<body.ordinary_capacity:
