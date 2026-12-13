@@ -34,3 +34,11 @@ Base: 8c536fa2f62786b8be06e03ac479f33dc623c0f1. Revisión de configuración y pu
 | A09 Reinicio y despliegue con overlay | Ambos portales disponibles únicamente en destinos autorizados |
 
 A01–A09 pendientes de ejecución en candidata. A08 requiere infraestructura autorizada y no puede acreditarse únicamente con CI local. Registrar SHA, configuración efectiva, resultado y evidencia saneada. No publicar ni modificar main.
+
+## F5.02d — Seguimiento de aceptación
+
+CI push [49114187796](https://github.com/jlopfri921/ppddand-simu/actions/runs/49114187796), SHA 0953eada0fc2e13c7080950db7ec9752b4525e96, job 151080589982: etapa Start isolated student portal and check ingress completada con success. Esta etapa acredita arranque estudiantil, portada dedicada, 404 en rutas básicas prohibidas, 401 sin sesión en /api/student/me e identidad pública por HTTPS. Arquitectura, privacidad de errores y matriz de roles también superadas. La etapa HTTPS and positive security flow, que contiene las comprobaciones ampliadas de F5.02b, seguía pendiente al consultar; no se declara superada.
+
+Secret review 49114187808 y Resource distribution review 49114187736 completadas con success en ese SHA. En la revisión documental 1d92909a148db67083da7831e4733d384e5d7bcc, CI 49114300148 todavía en construcción; ambas revisiones auxiliares positivas. El arranque dual y nombres diferenciados se han documentado en F5.02c. No se han aplicado ACL de red reales.
+
+Decisión: aceptación parcial del ingreso básico local; mantener S01 abierto hasta observar las pruebas ampliadas y verificar aislamiento desde red estudiantil autorizada. A07/A08 no quedan certificados por los puertos localhost. No hay fallo observado que justifique cambiar código en esta consulta. Avanzar con auditoría independiente F5.03 sin declarar cierre de F5.02 ni promover main. 
