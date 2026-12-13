@@ -122,10 +122,18 @@ def export_audio_package(body:AudioExport,response:Response,user=Depends(manager
 
 @router.post("/packages/import",status_code=201)
 def import_audio_package(body:AudioPackage,user=Depends(manager)):
-    if sum(len(a.data_base64) for a in body.audio)>13981016:
+    prepared=prepare_portable_audio(body.audio)
+    with psycopg.connect() as conn:
+        subject=conn.execute("SELECT id FROM subjects WHERE code=%s AND active",(body.subject_code,)).fetchone()
+        if not subject:raise HTTPException(422,"Materia del paquete no disponible")
+        ids=insert_portable_audio(conn,subject[0],user,prepared)
+    return {"imported":len(ids),"media_ids":ids,"review_status":"unreviewed"}
+
+def prepare_portable_audio(audio):
+    if sum(len(a.data_base64) for a in audio)>13981016:
         raise HTTPException(422,"Paquete de audio superior al límite")
     prepared=[]
-    for a in body.audio:
+    for a in audio:
         if not all(s.strip() for s in (a.title,a.description,a.transcript,a.source_note)):
             raise HTTPException(422,"Metadatos de audio incompletos")
         try:raw=base64.b64decode(a.data_base64,validate=True)
@@ -137,17 +145,17 @@ def import_audio_package(body:AudioPackage,user=Depends(manager)):
         prepared.append((a,payload))
     if sum(len(p) for _,p in prepared)>10*1024*1024:
         raise HTTPException(422,"Audio normalizado superior a 10 MiB")
-    with psycopg.connect() as conn:
-        subject=conn.execute("SELECT id FROM subjects WHERE code=%s AND active",(body.subject_code,)).fetchone()
-        if not subject:raise HTTPException(422,"Materia del paquete no disponible")
-        ids=[]
-        for a,payload in prepared:
-            digest=hashlib.sha256(payload).hexdigest()
-            mid=conn.execute("""INSERT INTO bank_media(subject_id,owner_id,title,mime_type,sha256,payload,description,transcript,source_note)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(subject[0],user["id"],a.title,a.mime_type,digest,payload,a.description,a.transcript,("Importado sin acreditar: "+a.source_note)[:500])).fetchone()[0]
-            conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"media_package_import:{mid}:teacher:{user['id']}",))
-            ids.append(mid)
-    return {"imported":len(ids),"media_ids":ids,"review_status":"unreviewed"}
+    return prepared
+
+def insert_portable_audio(conn,subject_id,user,prepared):
+    ids=[]
+    for a,payload in prepared:
+        digest=hashlib.sha256(payload).hexdigest()
+        mid=conn.execute("""INSERT INTO bank_media(subject_id,owner_id,title,mime_type,sha256,payload,description,transcript,source_note)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(subject_id,user["id"],a.title,a.mime_type,digest,payload,a.description,a.transcript,("Importado sin acreditar: "+a.source_note)[:500])).fetchone()[0]
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"media_package_import:{mid}:teacher:{user['id']}",))
+        ids.append(mid)
+    return ids
 
 @router.get("/inventory")
 def inventory(response:Response,user=Depends(manager)):
