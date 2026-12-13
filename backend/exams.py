@@ -859,6 +859,12 @@ def prepare_exam_package(body:PortableExam):
         raise HTTPException(422,"Recursos multimedia normalizados superiores a 10 MiB")
     return payloads,prepared_audio,unit_payloads
 
+def reserve_draft_slot(conn,owner_id:int):
+    # All draft creation paths share the owner lock until transaction completion.
+    conn.execute("SELECT id FROM teachers WHERE id=%s FOR UPDATE",(owner_id,))
+    if conn.execute("SELECT count(*) FROM exam_drafts WHERE owner_id=%s",(owner_id,)).fetchone()[0]>=100:
+        raise HTTPException(409,"Límite de 100 borradores")
+
 def inspect_exam_package(body:PortableExam):
     payloads,prepared_audio,unit_payloads=prepare_exam_package(body)
     with psycopg.connect() as conn:
@@ -902,6 +908,7 @@ def import_exam_package(body:PortableExam,user=Depends(manager)):
     payloads,prepared_audio,unit_payloads=prepare_exam_package(body)
     try:
         with psycopg.connect() as conn:
+            reserve_draft_slot(conn,user["id"])
             if conn.execute("SELECT 1 FROM exam_models WHERE code=%s",(body.code,)).fetchone():
                 raise HTTPException(409,"Código de modelo existente")
             package=body.package.model_copy(deep=True)
@@ -981,6 +988,7 @@ def reconstruct_listening_draft(body:ListeningDraftImport,user=Depends(manager))
             pause_seconds=m.pause_seconds,media_ids=[body.media_ids[p] for p in m.audio_positions]))
     model=CompositeModel(subject_id=body.subject_id,code=body.code,title=m.title,units=[unit],evaluation=EvaluationPolicy(mode="training"))
     with psycopg.connect() as conn:
+        reserve_draft_slot(conn,user["id"])
         if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():
             raise HTTPException(422,"Materia no disponible")
         compose_units(conn,model)
@@ -1001,9 +1009,7 @@ def create_working_draft(body:WorkingDraft,user=Depends(manager)):
     if body.expected_revision is not None:raise HTTPException(422,"No indique revisión al crear")
     with psycopg.connect() as conn:
         if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
-        # Serialize per owner to enforce storage quota even for concurrent requests.
-        conn.execute("SELECT id FROM teachers WHERE id=%s FOR UPDATE",(user["id"],))
-        if conn.execute("SELECT count(*) FROM exam_drafts WHERE owner_id=%s",(user["id"],)).fetchone()[0]>=100:raise HTTPException(409,"Límite de 100 borradores")
+        reserve_draft_slot(conn,user["id"])
         did=conn.execute("INSERT INTO exam_drafts(owner_id,subject_id,title,payload) VALUES (%s,%s,%s,%s) RETURNING id",(user["id"],body.subject_id,body.title.strip() or "Sin título",Jsonb(body.payload))).fetchone()[0]
     return {"id":did,"revision":1}
 
