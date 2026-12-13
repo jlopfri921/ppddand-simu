@@ -522,67 +522,72 @@ def export_linked_package(body:PackageExport,response:Response,user=Depends(mana
     with psycopg.connect(row_factory=dict_row) as conn:
         with conn.transaction():
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            rows=conn.execute("""SELECT v.id,v.question_id,v.content,v.review_status,q.subject_id,s.code
-                FROM bank_question_versions v JOIN bank_questions q ON q.id=v.question_id
-                JOIN subjects s ON s.id=q.subject_id WHERE v.id=ANY(%s)""",(body.version_ids,)).fetchall()
-            by_id={row["id"]:row for row in rows}
-            if len(rows)!=len(body.version_ids) or len({r["subject_id"] for r in rows})!=1 or len({r["question_id"] for r in rows})!=len(rows):
-                raise HTTPException(422,"Seleccione versiones existentes de una materia y una por pregunta")
-            stimuli={}
-            rubrics={}
-            images={}
-            image_keys={}
-            import base64,hashlib
-            def resolve_image(mid,subject_id):
-                if mid is None:return None
-                if mid in image_keys:return image_keys[mid]
-                resource=conn.execute("""SELECT m.mime_type,m.sha256,m.payload,m.title,m.description,m.source_note,
-                    (SELECT decision FROM media_reviews WHERE media_id=m.id ORDER BY id DESC LIMIT 1) AS decision,
-                    EXISTS(SELECT 1 FROM released_media_transfers WHERE media_id=m.id) AS released
-                    FROM bank_media m WHERE m.id=%s AND m.subject_id=%s""",(mid,subject_id)).fetchone()
-                if not resource or resource["mime_type"] not in ("image/png","image/jpeg") or resource["decision"]!="validated" or resource["released"] or resource["source_note"].startswith("Importado sin acreditar:"):
-                    raise HTTPException(422,"Imagen sin revisión favorable o de procedencia incompatible")
-                payload=bytes(resource["payload"])
-                if hashlib.sha256(payload).hexdigest()!=resource["sha256"]:
-                    raise HTTPException(422,"Integridad de imagen no válida")
-                if len(images)>=50:raise HTTPException(422,"Demasiadas imágenes")
-                key="i"+str(len(images)+1)
-                images[key]=PackageImage(mime_type=resource["mime_type"],sha256=resource["sha256"],data_base64=base64.b64encode(payload).decode("ascii"),title=resource["title"],description=resource["description"],source_note=resource["source_note"])
-                image_keys[mid]=key
-                return key
-            questions=[]
-            from pydantic import ValidationError
-            try:
-                for vid in body.version_ids:
-                    row=by_id[vid]
-                    content=row["content"]
-                    if row["review_status"]!="validated" or content.get("provenance")!="teacher_original":
-                        raise HTTPException(422,"Solo se exportan originales docentes validados")
-                    image_key=resolve_image(content.get("image_id"),row["subject_id"])
-                    option_image_keys=[resolve_image(mid,row["subject_id"]) for mid in content.get("option_image_ids",[])]
-                    stimulus_key=rubric_key=None
-                    if content.get("stimulus_version_id"):
-                        dependency=conn.execute("""SELECT v.content FROM bank_stimulus_versions v JOIN bank_stimuli s ON s.id=v.stimulus_id
-                            WHERE v.id=%s AND s.subject_id=%s""",(content["stimulus_version_id"],row["subject_id"])).fetchone()
-                        if not dependency or dependency["content"].get("provenance")!="teacher_original":
-                            raise HTTPException(422,"Estímulo sin procedencia original acreditada")
-                        stimulus_key="s"+str(list(dict.fromkeys(r["content"].get("stimulus_version_id") for r in rows if r["content"].get("stimulus_version_id"))).index(content["stimulus_version_id"])+1)
-                        stimuli[stimulus_key]=PackageStimulus.model_validate({k:v for k,v in dependency["content"].items() if k in Stimulus.model_fields})
-                    if content.get("rubric_version_id"):
-                        dependency=conn.execute("""SELECT v.content FROM rubric_versions v JOIN rubrics r ON r.id=v.rubric_id
-                            WHERE v.id=%s AND r.subject_id=%s""",(content["rubric_version_id"],row["subject_id"])).fetchone()
-                        if not dependency or dependency["content"].get("provenance","teacher_original")!="teacher_original" or dependency["content"].get("ai_generation"):
-                            raise HTTPException(422,"Rúbrica de procedencia incompatible")
-                        rubric_key="r"+str(list(dict.fromkeys(r["content"].get("rubric_version_id") for r in rows if r["content"].get("rubric_version_id"))).index(content["rubric_version_id"])+1)
-                        rubrics[rubric_key]=PackageRubric.model_validate({k:v for k,v in dependency["content"].items() if k in Rubric.model_fields})
-                    data={k:v for k,v in content.items() if k in Question.model_fields and k not in ("stimulus_version_id","rubric_version_id","image_id","option_image_ids")}
-                    questions.append(LinkedPackageQuestion(question=data,stimulus_key=stimulus_key,rubric_key=rubric_key,image_key=image_key,option_image_keys=option_image_keys))
-                if sum(len(base64.b64decode(image.data_base64)) for image in images.values())>10*1024*1024:
-                    raise HTTPException(422,"Imágenes superiores a 10 MiB")
-                package=LinkedQuestionPackage(schema_version=3 if images else 2,subject_code=rows[0]["code"],rights_confirmed=True,stimuli=stimuli,rubrics=rubrics,images=images,questions=questions)
-            except ValidationError:
-                raise HTTPException(422,"Dependencias incompatibles o paquete superior al límite")
-    return package.model_dump(mode="json")
+            return build_linked_export(conn,body.version_ids).model_dump(mode="json")
+
+
+def build_linked_export(conn,version_ids):
+    rows=conn.execute("""SELECT v.id,v.question_id,v.content,v.review_status,q.subject_id,s.code
+        FROM bank_question_versions v JOIN bank_questions q ON q.id=v.question_id
+        JOIN subjects s ON s.id=q.subject_id WHERE v.id=ANY(%s)""",(version_ids,)).fetchall()
+    by_id={row["id"]:row for row in rows}
+    if len(rows)!=len(version_ids) or len({r["subject_id"] for r in rows})!=1 or len({r["question_id"] for r in rows})!=len(rows):
+        raise HTTPException(422,"Seleccione versiones existentes de una materia y una por pregunta")
+    stimuli={}
+    rubrics={}
+    images={}
+    image_keys={}
+    import base64,hashlib
+    def resolve_image(mid,subject_id):
+        if mid is None:return None
+        if mid in image_keys:return image_keys[mid]
+        resource=conn.execute("""SELECT m.mime_type,m.sha256,m.payload,m.title,m.description,m.source_note,
+            (SELECT decision FROM media_reviews WHERE media_id=m.id ORDER BY id DESC LIMIT 1) AS decision,
+            EXISTS(SELECT 1 FROM released_media_transfers WHERE media_id=m.id) AS released
+            FROM bank_media m WHERE m.id=%s AND m.subject_id=%s""",(mid,subject_id)).fetchone()
+        if not resource or resource["mime_type"] not in ("image/png","image/jpeg") or resource["decision"]!="validated" or resource["released"] or resource["source_note"].startswith("Importado sin acreditar:"):
+            raise HTTPException(422,"Imagen sin revisión favorable o de procedencia incompatible")
+        payload=bytes(resource["payload"])
+        if hashlib.sha256(payload).hexdigest()!=resource["sha256"]:
+            raise HTTPException(422,"Integridad de imagen no válida")
+        if len(images)>=50:raise HTTPException(422,"Demasiadas imágenes")
+        key="i"+str(len(images)+1)
+        images[key]=PackageImage(mime_type=resource["mime_type"],sha256=resource["sha256"],data_base64=base64.b64encode(payload).decode("ascii"),title=resource["title"],description=resource["description"],source_note=resource["source_note"])
+        image_keys[mid]=key
+        return key
+    questions=[]
+    from pydantic import ValidationError
+    try:
+        for vid in version_ids:
+            row=by_id[vid]
+            content=row["content"]
+            if row["review_status"]!="validated" or content.get("provenance")!="teacher_original":
+                raise HTTPException(422,"Solo se exportan originales docentes validados")
+            image_key=resolve_image(content.get("image_id"),row["subject_id"])
+            option_image_keys=[resolve_image(mid,row["subject_id"]) for mid in content.get("option_image_ids",[])]
+            stimulus_key=rubric_key=None
+            if content.get("stimulus_version_id"):
+                dependency=conn.execute("""SELECT v.content FROM bank_stimulus_versions v JOIN bank_stimuli s ON s.id=v.stimulus_id
+                    WHERE v.id=%s AND s.subject_id=%s""",(content["stimulus_version_id"],row["subject_id"])).fetchone()
+                if not dependency or dependency["content"].get("provenance")!="teacher_original":
+                    raise HTTPException(422,"Estímulo sin procedencia original acreditada")
+                stimulus_key="s"+str(list(dict.fromkeys(r["content"].get("stimulus_version_id") for r in rows if r["content"].get("stimulus_version_id"))).index(content["stimulus_version_id"])+1)
+                stimuli[stimulus_key]=PackageStimulus.model_validate({k:v for k,v in dependency["content"].items() if k in Stimulus.model_fields})
+            if content.get("rubric_version_id"):
+                dependency=conn.execute("""SELECT v.content FROM rubric_versions v JOIN rubrics r ON r.id=v.rubric_id
+                    WHERE v.id=%s AND r.subject_id=%s""",(content["rubric_version_id"],row["subject_id"])).fetchone()
+                if not dependency or dependency["content"].get("provenance","teacher_original")!="teacher_original" or dependency["content"].get("ai_generation"):
+                    raise HTTPException(422,"Rúbrica de procedencia incompatible")
+                rubric_key="r"+str(list(dict.fromkeys(r["content"].get("rubric_version_id") for r in rows if r["content"].get("rubric_version_id"))).index(content["rubric_version_id"])+1)
+                rubrics[rubric_key]=PackageRubric.model_validate({k:v for k,v in dependency["content"].items() if k in Rubric.model_fields})
+            data={k:v for k,v in content.items() if k in Question.model_fields and k not in ("stimulus_version_id","rubric_version_id","image_id","option_image_ids")}
+            questions.append(LinkedPackageQuestion(question=data,stimulus_key=stimulus_key,rubric_key=rubric_key,image_key=image_key,option_image_keys=option_image_keys))
+        if sum(len(base64.b64decode(image.data_base64)) for image in images.values())>10*1024*1024:
+            raise HTTPException(422,"Imágenes superiores a 10 MiB")
+        package=LinkedQuestionPackage(schema_version=3 if images else 2,subject_code=rows[0]["code"],rights_confirmed=True,stimuli=stimuli,rubrics=rubrics,images=images,questions=questions)
+    except ValidationError:
+        raise HTTPException(422,"Dependencias incompatibles o paquete superior al límite")
+    return package
+
 
 @router.post("/packages/import-linked",status_code=201)
 def import_linked_package(body:LinkedQuestionPackage,user=Depends(manager)):
