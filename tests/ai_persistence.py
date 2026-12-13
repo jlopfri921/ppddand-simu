@@ -4,6 +4,9 @@ import psycopg
 from fastapi import HTTPException,Response
 import ai_provider as ai
 import bank
+from teachers import TeacherPrincipal, recheck_teacher_write
+from security import digest
+import secrets
 
 def rejects(code,fn):
     try:fn()
@@ -15,8 +18,19 @@ with psycopg.connect() as c:
     other=c.execute("SELECT id FROM teachers WHERE idea_id='ci_reviewer'").fetchone()[0]
     # The HTTPS flow disables ci_teacher at its end; use the still-active reviewer.
     subject=c.execute("SELECT id FROM subjects WHERE code='LEN'").fetchone()[0]
-user={"id":other}
+# Use actual synthetic sessions for direct calls to authenticated write handlers.
+with psycopg.connect() as c:
+    token=digest(secrets.token_urlsafe(32))
+    c.execute("INSERT INTO teacher_sessions VALUES (%s,%s,now()+interval '2 hours')",(token,other))
+user=TeacherPrincipal({"id":other,"roles":["manager"]},token)
 stranger={"id":actor}
+# A revoked exact session cannot be reused even if the actor remains enabled.
+with psycopg.connect() as c:
+    revoked=digest(secrets.token_urlsafe(32))
+    c.execute("INSERT INTO teacher_sessions VALUES (%s,%s,now()+interval '2 hours')",(revoked,other))
+    c.execute("DELETE FROM teacher_sessions WHERE token_hash=%s",(revoked,))
+with psycopg.connect() as c:
+    rejects(401,lambda:recheck_teacher_write(c,TeacherPrincipal({"id":other,"roles":["manager"]},revoked)))
 template=ai.get_template(subject,Response(),user)
 version=template["version"]
 item={"subject_id":subject,"model":"ci-fake","kind":"single_choice","topic":"Contexto original CI IA","expected_template_version":version}
@@ -28,7 +42,7 @@ with patch.object(ai,"configuration",return_value=config),patch.object(ai,"gener
     batch=ai.get_batch(bid,Response(),user)
     first,second=batch["items"]
     rejects(404,lambda:ai.get_batch(bid,Response(),stranger))
-    rejects(404,lambda:ai.run_batch_item(bid,first["id"],stranger))
+    rejects(401,lambda:ai.run_batch_item(bid,first["id"],TeacherPrincipal({"id":actor},digest(secrets.token_urlsafe(32)))))
     result=ai.run_batch_item(bid,first["id"],user)
     assert result["status"]=="done"
     assert ai.run_batch_item(bid,first["id"],user)["already_completed"]

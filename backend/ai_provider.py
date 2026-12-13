@@ -6,7 +6,7 @@ import urllib.request
 import urllib.error
 from urllib.parse import urlsplit
 from fastapi import APIRouter,Depends,HTTPException,Response
-from teachers import require_roles
+from teachers import require_roles, recheck_teacher_write
 
 router=APIRouter(prefix="/api/teacher/ai")
 manager=require_roles("manager")
@@ -119,6 +119,7 @@ def template_history(subject_id:int,response:Response,user=Depends(manager)):
 def revise_template(subject_id:int,body:TemplateInput,user=Depends(manager)):
     if len(body.instructions.strip())<10:raise HTTPException(422,"Instrucciones insuficientes")
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if not conn.execute("SELECT id FROM subjects WHERE id=%s AND active FOR UPDATE",(subject_id,)).fetchone():raise HTTPException(404,"Materia no disponible")
         current=template_for(conn,subject_id)
         if current["version"]!=body.expected_version:raise HTTPException(409,"La plantilla ha cambiado")
@@ -178,6 +179,7 @@ def _generate_question(body,user,batch_item=None):
     question.content_area=body.content_area
     question.source_note="Borrador asistido por IA; requiere revisión independiente de exactitud, originalidad y adecuación curricular."
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         actor=conn.execute("SELECT id FROM teachers WHERE id=%s AND enabled AND 'manager'=ANY(roles) FOR UPDATE",(user["id"],)).fetchone()
         if not actor:raise HTTPException(403,"Permiso de generación revocado")
         if not conn.execute("SELECT id FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
@@ -223,6 +225,7 @@ def generate_unit(body:GenerateUnit,user=Depends(manager)):
     provenance={"provider":"ollama","model":body.model,"template_id":template["id"],"template_version":template["version"],"profile":template["profile"],"topic":body.topic}
     note="Borrador asistido por IA; requiere revisión independiente."
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if not conn.execute("SELECT id FROM teachers WHERE id=%s AND enabled AND 'manager'=ANY(roles) FOR UPDATE",(user["id"],)).fetchone():raise HTTPException(403,"Permiso revocado")
         if not conn.execute("SELECT id FROM subjects WHERE id=%s AND active FOR UPDATE",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
         if template_for(conn,body.subject_id)["version"]!=body.expected_template_version:raise HTTPException(409,"La plantilla cambió durante la generación")
@@ -285,6 +288,7 @@ def generate_written(body:GenerateWritten,user=Depends(manager)):
     except ValidationError:raise HTTPException(422,"Actividad escrita o rúbrica técnicamente no válida")
     provenance={"provider":"ollama","model":body.model,"template_id":template["id"],"template_version":template["version"],"profile":template["profile"],"topic":body.topic}
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if not conn.execute("SELECT id FROM teachers WHERE id=%s AND enabled AND 'manager'=ANY(roles) FOR UPDATE",(user["id"],)).fetchone():raise HTTPException(403,"Permiso revocado")
         if not conn.execute("SELECT id FROM subjects WHERE id=%s AND active FOR UPDATE",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
         if template_for(conn,body.subject_id)["version"]!=body.expected_template_version:raise HTTPException(409,"La plantilla cambió durante la generación")
@@ -329,6 +333,7 @@ def generate_audio_script(body:ScriptRequest,user=Depends(manager)):
     data=script.model_dump(mode="json")
     data.update(status="draft",language=template["language"],genre=body.genre,target_seconds=body.target_seconds,transcript="\n".join(f"Locutor {t.speaker}: {t.text}" for t in script.turns),ai_generation={"provider":"ollama","model":body.model,"template_id":template["id"],"template_version":template["version"],"profile":template["profile"]})
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if not conn.execute("SELECT id FROM teachers WHERE id=%s AND enabled AND 'manager'=ANY(roles) FOR UPDATE",(user["id"],)).fetchone():raise HTTPException(403,"Permiso revocado")
         if not conn.execute("SELECT id FROM subjects WHERE id=%s AND active FOR UPDATE",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
         if template_for(conn,body.subject_id)["version"]!=body.expected_template_version:raise HTTPException(409,"La plantilla cambió")
@@ -353,6 +358,7 @@ class BatchPlan(BaseModel):
 def create_batch(body:BatchPlan,user=Depends(manager)):
     first=body.items[0]
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         template=template_for(conn,first.subject_id)
         if template["version"]!=first.expected_template_version:raise HTTPException(409,"La plantilla ha cambiado")
         config=configuration()
@@ -384,6 +390,7 @@ def run_batch_item(bid:int,iid:int,user=Depends(manager)):
             raise HTTPException(409,"Actividad en ejecución")
         try:
             with psycopg.connect() as conn:
+                recheck_teacher_write(conn,user)
                 row=conn.execute("""SELECT i.request,i.status,i.attempts,i.question_id FROM ai_batch_items i JOIN ai_batches b ON b.id=i.batch_id WHERE i.id=%s AND b.id=%s AND b.owner_id=%s FOR UPDATE OF i""",(iid,bid,user["id"])).fetchone()
                 if not row:raise HTTPException(404,"Actividad propia no disponible")
                 if row[1]=="done":return {"status":"done","question_id":row[3],"already_completed":True}
