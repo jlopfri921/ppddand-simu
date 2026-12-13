@@ -49,3 +49,31 @@ La modalidad inicial autorizada por el titular es código fuente y recetas de co
 ## Inventario actualizado — 2026-12-13
 
 [Dependency inventory 49167498619](https://github.com/jlopfri921/ppddand-simu/actions/runs/49167498619), commit `29912efe2d2ea8853cefeca582080f5ceb3b1426`: ejecución superada; 52 registros instalados, 51 con avisos localizados, 59 archivos de aviso verificados, cero registros sin metadatos declarados y cero dependencias npm de producción sin evidencia. Se verifica asimismo commit.txt mediante SHA-256. Openpyxl 3.1.5 declara MIT; Pillow 13.0.0 MIT-CMU; ReportLab 4.4.0 sigue con declaración BSD genérica. Sigue pendiente el aviso de @esbuild/linux-x64 0.25.12. Evidencias conservadas temporalmente en el artefacto dependency-inventory; no se han revisado individualmente todos los textos. No equivale a aprobación de distribución.
+
+## F7.06.06g — Evidencia upstream de esbuild
+
+Se ha recuperado el texto MIT original de [esbuild v0.25.12](https://github.com/evanw/esbuild/blob/v0.25.12/LICENSE.md), blob Git `2027e8dcf3787f5aac9fcd835e2b80cb75a39211`, coincidente en versión con @esbuild/linux-x64 0.25.12 del inventario. Se conserva íntegro a continuación como evidencia de procedencia upstream. No se afirma que el paquete npm de plataforma contenga dicho archivo ni que este texto cubra por sí solo todos los componentes incorporados al binario. Mantener el registro de aviso ausente en el paquete instalado y verificar alcance efectivo antes de distribuir binarios. La modalidad fuente no incluye node_modules por diseño.
+
+```text
+MIT License
+
+Copyright (c) 2020 Evan Wallace
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
