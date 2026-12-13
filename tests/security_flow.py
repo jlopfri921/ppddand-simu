@@ -1019,6 +1019,15 @@ assert draft["revision"]==1
 path=dp+"/"+str(did)
 call(anonymous,path,expected=401)
 call(corrector,path,expected=403)
+# Another authorized manager has no access to this private draft.
+assert all(d["id"]!=did for d in call(task_other,dp)["drafts"])
+before_private_draft=call(teacher,path)
+call(task_other,path,expected=404)
+call(task_other,path,"PUT",{**doc,"expected_revision":1},404)
+call(task_other,path+"/export-package?expected_revision=1",expected=404)
+call(task_other,path+"/publish?expected_revision=1","POST",{},404)
+call(task_other,path+"?expected_revision=1","DELETE",expected=404)
+assert call(teacher,path)==before_private_draft
 assert any(d["id"]==did for d in call(teacher,dp)["drafts"])
 assert call(teacher,path)["payload"]==doc["payload"]
 call(teacher,path+"/publish?expected_revision=1","POST",{},422)
