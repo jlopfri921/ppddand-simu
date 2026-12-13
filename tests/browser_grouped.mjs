@@ -151,6 +151,29 @@ try {
  await modality.selectOption("faithful");
  await minutes.selectOption("30");
  for(const q of questions)await page.locator("article").filter({has:page.getByText(q.content.title,{exact:true})}).getByRole("button",{name:"Añadir a unidad",exact:true}).click();
+ // Preview both layouts and return without changing the model.
+ await page.getByRole("button",{name:"Vista previa del examen completo",exact:true}).click();
+ const fullPreview=page.getByRole("region",{name:"Vista previa integral"});
+ await fullPreview.waitFor();
+ assert.equal(await fullPreview.locator("[data-template]").getAttribute("data-template"),"classic");
+ await fullPreview.getByLabel("Plantilla de previsualización").selectOption("modern");
+ assert.equal(await fullPreview.locator("[data-template]").getAttribute("data-template"),"modern");
+ await fullPreview.getByRole("heading",{name:"Pregunta 1 de 2",exact:true}).waitFor();
+ await fullPreview.getByRole("button",{name:"Siguiente",exact:true}).click();
+ await fullPreview.getByRole("heading",{name:"Pregunta 2 de 2",exact:true}).waitFor();
+ await fullPreview.getByRole("button",{name:"Volver al constructor"}).click();
+ assert.equal(await page.getByLabel("Título",{exact:true}).inputValue(),"Modelo de prueba");
+ await page.getByRole("button",{name:"Añadir unidad",exact:true}).click();
+ const unitNav=page.getByRole("navigation",{name:"Navegación por unidades"});
+ await unitNav.getByRole("button",{name:/^2\./}).waitFor();
+ assert.equal(await page.locator(".builder-unit-editor:visible").count(),1);
+ await unitNav.getByRole("button",{name:/^1\./}).click();
+ assert.equal(await page.locator(".builder-unit-editor:visible").count(),1);
+ await unitNav.getByRole("button",{name:/^2\./}).click();
+ page.once("dialog",dialog=>dialog.accept());
+ await page.getByRole("button",{name:"Eliminar unidad",exact:true}).click();
+ assert.equal(await unitNav.getByRole("button").count(),1);
+ console.log("Focused unit navigation and complete exam preview passed (mock API)");
  const unitCoverage=page.locator("details").filter({has:page.locator("summary").getByText("Cobertura curricular de la unidad",{exact:true})});
  const examCoverage=page.locator("details").filter({has:page.locator("summary").getByText("Cobertura curricular del examen",{exact:true})});
  for(const panel of [unitCoverage,examCoverage]){
@@ -258,7 +281,8 @@ try {
  await identification.getByRole("combobox",{name:/^Tipo/}).selectOption("open_text");
  await page.getByLabel("Enunciado",{exact:true}).fill("Respuesta sintética");
  await page.getByRole("combobox",{name:/^Rúbrica/}).selectOption("10");
- const coding=page.getByRole("group",{name:"Codificación cualitativa por ítem (opcional)",exact:true});
+ const coding=page.locator("details").filter({has:page.locator("summary").getByText("Codificación cualitativa por ítem (opcional)",{exact:true})});
+ await coding.locator("summary").click();
  await coding.getByRole("checkbox",{name:"Configurar códigos de respuesta"}).check();
  await coding.getByLabel("Correcta",{exact:true}).fill("2");
  await coding.getByLabel("Incorrecta",{exact:true}).fill("0");
