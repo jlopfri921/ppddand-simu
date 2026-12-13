@@ -23,6 +23,16 @@ Versión visible actual: 0.1.0-dev. Sin fecha de release, etiqueta ni publicaci�
 
 - Candidata #36: recuperación administrativa mediante código de un solo uso, revocación de sesiones y cambio de contraseña comprobados con datos sintéticos.
 
+### Consolidación de seguridad y administración (esquema 0061)
+
+- Migraciones 0055–0059: niveles educativos, tareas e historial de corrección, validación de resultados y preferencias institucionales.
+- Migraciones 0060–0061: limitación de intentos de autenticación por cuenta docente y participante, con guardas independientes para credenciales desconocidas y activaciones.
+- Revocación de sesiones y comprobación transaccional de autorización en escrituras docentes.
+- Portal estudiantil independiente con gateway HTTPS y rutas restringidas, sin enlaces de gestión.
+- Importación estructurada JSON, ZIP, Word y Excel; validación previa y límites de archivos y multimedia.
+- Panel administrativo de mantenimiento y conservación agregada, sin purgas automáticas.
+- Nuevas pruebas de concurrencia, aislamiento, privacidad, integridad de importación y auditoría; aceptación integral todavía pendiente.
+
 ### Pendientes antes de publicación
 
 - Aceptación de candidata única, prueba real de Ollama y comprobaciones manuales visuales/accesibilidad.

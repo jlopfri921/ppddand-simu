@@ -17,7 +17,7 @@ En Windows se puede usar Docker Desktop con contenedores Linux. Ejecutar los com
 
 ## 2. Configuración inicial
 
-Copiar .env.example a .env (PowerShell: `Copy-Item .env.example .env`; Linux/macOS: `cp .env.example .env`). Editar el archivo local y reemplazar POSTGRES_PASSWORD por un secreto aleatorio largo y exclusivo. Nunca versionar .env. Mantener BIND_HOST=127.0.0.1, HTTP_PORT=8080, HTTPS_PORT=8443 y PPDD_SITE=localhost para la prueba local. No usar credenciales reales de Séneca ni IdEA.
+Copiar .env.example a .env (PowerShell: `Copy-Item .env.example .env`; Linux/macOS: `cp .env.example .env`). Editar el archivo local y reemplazar POSTGRES_PASSWORD por un secreto aleatorio largo y exclusivo. Nunca versionar .env. Mantener BIND_HOST=127.0.0.1, HTTP_PORT=8080, HTTPS_PORT=8443, PPDD_SITE=localhost, STUDENT_BIND_HOST=127.0.0.1, STUDENT_HTTPS_PORT=8444 y PPDD_STUDENT_SITE=localhost para la prueba local. No usar credenciales reales de Séneca ni IdEA.
 
 ## 3. Arranque HTTPS local
 
@@ -91,11 +91,13 @@ La instalación básica no incluye materiales oficiales y no activa IA. Consulta
 ## 6. Verificación y operación
 
 - Confirmar nombre de centro y carácter no oficial, acceso por perfiles, selección de plantilla antes de abrir convocatoria y sesión ficticia.
-- Comprobar esquema actual: `docker compose exec -T db psql -U ppdd -d ppdd -Atc "SELECT version_num FROM alembic_version"` debe coincidir con la revisión de esquema prevista para el SHA instalado; 0054 es una referencia histórica.
+- Comprobar esquema actual: `docker compose exec -T db psql -U ppdd -d ppdd -Atc "SELECT version_num FROM alembic_version"` debe coincidir con la revisión de esquema prevista para el SHA instalado; 0061 es el esquema previsto para la revisión actual; 0054 es una referencia histórica.
 - Detener conservando datos: `docker compose -f compose.yml -f compose.https.yml -f compose.student.yml stop`.
 - Reanudar con los mismos archivos y entorno: `docker compose -f compose.yml -f compose.https.yml -f compose.student.yml up -d`.
 - No utilizar `down -v` en una instalación que deba conservarse: elimina volúmenes, incluidos datos y CA interna.
 - Antes de actualizar, respaldar PostgreSQL, configuración y recursos externos autorizados, comprobar restauración y conservar la referencia de código anterior. No ejecutar migraciones sobre la única copia de datos.
+
+En Administración → Sistema → Mantenimiento puede consultar el diagnóstico y el inventario agregado de conservación. No permite eliminar datos ni acredita que existan copias recuperables.
 
 ## 7. Alcance y límites
 

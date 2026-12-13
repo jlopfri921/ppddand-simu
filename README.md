@@ -10,7 +10,7 @@ Aplicación para preparar, realizar y analizar simulacros digitales de evaluaci�
 
 | Espacio | Funciones |
 |---|---|
-| Administración | Identidad institucional, cursos, materias, grupos, capacidad y permisos docentes |
+| Administración | Identidad institucional, cursos, materias, grupos, capacidad, permisos docentes, mantenimiento e inventario de conservación de solo lectura |
 | Gestión docente | Banco de preguntas, estímulos, rúbricas, multimedia, perfiles, constructor de exámenes, campañas y convocatorias |
 | Aplicación | Credenciales privadas, supervisión, temporización, escucha e incidencias |
 | Alumnado | Realización con dos plantillas, navegación, guardado y entrega |
@@ -52,7 +52,7 @@ Acceso local de gestión en https://localhost:8443 y portal exclusivo del alumna
 
 ## Validación y límites
 
-La candidata interna ha superado instalación limpia con esquema 0054, actualización desde 0050, regresión funcional, restauración de PostgreSQL y simulación de 60 alumnos en dos grupos (hasta 30 trabajadores concurrentes de realización). Estas evidencias corresponden a revisiones concretas; no garantizan capacidad de producción ni equivalencia oficial. Consultar [registro de aceptación](docs/F3_02_CANDIDATE_ACCEPTANCE.md). La recuperación administrativa mediante código de un solo uso se verificó en la candidata #36. Pendientes: Ollama real, comprobaciones manuales de accesibilidad y documentos, aceptación de un SHA definitivo. No se acredita conformidad normativa ni autorización para datos reales.
+La revisión de validación 92c89d0 ha superado la instalación limpia con esquema 0061, actualización de base de datos, inventarios de dependencias y contenedores, auditoría de dependencias, política de redes, secretos y distribución de recursos. Revisiones anteriores acreditan restauración de PostgreSQL y simulación de 60 alumnos en dos grupos (hasta 30 trabajadores concurrentes de realización). CI integral y recuperación para el SHA definitivo permanecen pendientes. Estas evidencias corresponden a revisiones concretas; no garantizan capacidad de producción ni equivalencia oficial. Consultar [registro de aceptación](docs/F3_02_CANDIDATE_ACCEPTANCE.md). La recuperación administrativa mediante código de un solo uso se verificó en la candidata #36. Pendientes: Ollama real, comprobaciones manuales de accesibilidad y documentos, aceptación de un SHA definitivo. No se acredita conformidad normativa ni autorización para datos reales.
 
 ## Licencias y distribución
 
