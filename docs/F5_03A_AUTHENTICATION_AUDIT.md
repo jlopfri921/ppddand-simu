@@ -44,3 +44,9 @@ Las guardas actuales son globales por perfil, no por identidad. Un bloqueo de do
 Criterios: preservar acceso de cuentas no afectadas; no invalidar sesiones válidas por fallos de terceros; permitir recuperación tras vencimiento; mantener capacidad de ingreso simultáneo de aulas; verificar respuestas uniformes y límites de almacenamiento. Requiere diseño y pruebas antes de cambiar política. AUTH02–04 siguen abiertos.
 
 CI de 18fba9c [49114566554](https://github.com/jlopfri921/ppddand-simu/actions/runs/49114566554) en ejecución al consultar; candidata limpia 49114566526 en cola. Revisión de secretos positiva. No implica aceptación de concurrencia ni de disponibilidad. No modificar main ni publicar.
+
+## F5.03f — Balance de evidencias
+
+CI 49114187796 (0953ead) y sus revisiones de secretos y recursos concluidas con success. CI 49114566554 y candidata limpia 49114566526 (18fba9c), más revisiones de secretos y recursos, concluidas con success. Esto acredita regresión general del bloqueo administrativo, no la prueba específica de concurrencia A7. En a165c27 las revisiones de secretos y recursos son positivas; CI 49115020381 y candidata limpia 49115020354 siguen en ejecución al consultar.
+
+F5.03e incorpora no-store a activación docente y logout de los tres perfiles (6e5cdd0, f670362, a165c27). La inspección de convocations.py confirma contraseñas estudiantiles generadas mediante secrets.token_urlsafe(16), 128 bits de aleatoriedad, con digest persistido; queda pendiente la revisión de exposición de credenciales. AUTH02–04 pendientes de diseño/implementación de límites; el contador individual docente requiere identificar la cabeza Alembic antes de migrar. AUTH05 pendiente de revisión de autorización transaccional. AUTH06 exige verificación institucional de red y DNS. Mantener S03 y F5.03 abiertos, avanzar con F5.04 de forma independiente. No promover main ni publicar.
