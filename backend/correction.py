@@ -658,8 +658,22 @@ def analysis_competencies(cid:int,response:Response,user=Depends(analyst)):
 
 report_reader=require_roles("results","leadership")
 
+def executive_summary(stats,competencies,sections):
+    """Reuse released aggregates only; never derive from suppressed records."""
+    summary={"statistics":{},"strengths":[],"priorities":[],"thresholds":{"priority_below":50,"strength_from":75,"minimum_items":2}}
+    if sections.get("statistics") and not stats["suppressed"]:
+        summary["statistics"]={k:stats.get(k) for k in ("registered","submitted","evaluation_complete","global_score_eligible","mean_percent","participation_percent","completion_percent")}
+    if sections.get("competencies") and not stats["suppressed"]:
+        eligible=[i for i in competencies["indicators"] if not i["suppressed"] and i["mean_percent"] is not None and i["eligible"] and i["item_count"]>=2]
+        def public(i):
+            return {k:i[k] for k in ("dimension","label","profile","mapping_basis","mean_percent","eligible","item_count")}
+        summary["priorities"]=[public(i) for i in sorted(eligible,key=lambda i:i["mean_percent"]) if i["mean_percent"]<50][:5]
+        summary["strengths"]=[public(i) for i in sorted(eligible,key=lambda i:-i["mean_percent"]) if i["mean_percent"]>=75][:5]
+    return summary
+
 class ReportSections(BaseModel):
     model_config={"extra":"forbid"}
+    executive_summary:bool=False
     statistics:bool=True
     competencies:bool=True
     improvement_plan:bool=True
@@ -707,6 +721,7 @@ def report_preview(body:ReportRequest,response:Response,user=Depends(report_read
         "recipient":body.recipient,"recipient_detail":body.recipient_detail,"purpose":body.purpose,
         "scope":{"convocation_id":row[0],"exam_version_id":row[2],"scheduled_at":row[3],"subject":row[4],"group":row[5],"academic_start_year":row[6],"grade_code":row[7],"center_name":row[8]},
         "statistics":stats,"competencies":competencies,"sections":body.sections.model_dump(),
+        "executive_summary":executive_summary(stats,competencies,body.sections.model_dump()) if body.sections.executive_summary else None,
         "methodology":"Media de porcentajes individuales válidos, con ponderación por unidad cuando procede. Indicadores curriculares descriptivos, no escalas calibradas.",
         "limitations":["Resultados de simulación, no oficiales.","Supresión de celdas pequeñas y complementarias.","No se acredita comparabilidad externa ni causalidad.","Borrador sujeto a revisión humana; no implica envío ni concede acceso al destinatario."],
         "external_comparison_enabled":False}
@@ -813,6 +828,22 @@ def render_report_content(draft,line,heading,field):
     field("Estado de la evaluación al generar el informe","Validada" if stats.get("validated") is True else "Provisional / no consta validación")
     sections=report.get("sections") or {}
     number=0
+    if sections.get("executive_summary",False) and report.get("executive_summary") is not None:
+        number+=1
+        heading(f"{number}. Resumen ejecutivo")
+        summary=report["executive_summary"]
+        line("Síntesis descriptiva de las secciones seleccionadas. No constituye un diagnóstico individual ni una escala oficial.")
+        if stats["suppressed"]:line("Datos suprimidos por privacidad.")
+        else:
+            for key,label in (("registered","Inscritos"),("submitted","Entregadas"),("evaluation_complete","Evaluaciones completas"),("global_score_eligible","Resultados válidos"),("mean_percent","Rendimiento medio (%)"),("participation_percent","Participación (%)"),("completion_percent","Corrección completada (%)")):
+                if key in summary["statistics"]:field(label,summary["statistics"][key])
+            if sections.get("competencies",True):
+                line("Criterios orientativos: prioridad inferior al 50 %, fortaleza desde el 75 %, al menos dos elementos asociados. Hasta cinco referencias por categoría.")
+                for key,label in (("strengths","Fortalezas observadas"),("priorities","Prioridades de mejora")):
+                    line(label,"Heading3")
+                    if not summary[key]:line("No hay indicadores elegibles para esta categoría.")
+                    for i in summary[key]:
+                        field(f'{dimensions.get(i["dimension"],i["dimension"])}: {i["label"]}',f'{i["mean_percent"]} % · n={i["eligible"]} · {i["mapping_basis"]}')
     if sections.get("statistics",True):
         number+=1
         heading(f"{number}. Resultados agregados")
