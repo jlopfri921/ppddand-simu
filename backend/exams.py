@@ -947,6 +947,7 @@ def create_working_draft(body:WorkingDraft,user=Depends(manager)):
 @router.get("/exam-drafts/{did}/export-package")
 def export_working_exam(did:int,expected_revision:int,user=Depends(manager)):
     from bank import build_linked_export
+    from media import build_audio_export
     from pydantic import ValidationError
     with psycopg.connect(row_factory=dict_row) as conn:
         with conn.transaction():
@@ -959,12 +960,18 @@ def export_working_exam(did:int,expected_revision:int,user=Depends(manager)):
                 if model.subject_id!=row["subject_id"]:raise HTTPException(422,"Materia incompatible")
                 if model.evaluation.profile_version_id or not model.evaluation.show_timer or not model.evaluation.show_progress or model.evaluation.warning_minutes!=[n for n in (10,5,1) if n<model.evaluation.duration_minutes]:
                     raise HTTPException(422,"El formato portable actual no conserva esta configuración temporal")
-                if any(u.image_ids or u.listening or u.points_override for u in model.units):
-                    raise HTTPException(422,"El exportador todavía no admite imágenes de unidad, audios ni puntuaciones personalizadas")
+                if any(u.image_ids or u.points_override for u in model.units):
+                    raise HTTPException(422,"El exportador todavía no admite imágenes de unidad ni puntuaciones personalizadas")
                 ids=[vid for u in model.units for vid in u.question_version_ids]
                 package=build_linked_export(conn,ids)
                 subject=conn.execute("SELECT code FROM subjects WHERE id=%s",(model.subject_id,)).fetchone()
                 if not subject or package.subject_code!=subject["code"]:raise HTTPException(422,"Materia incompatible")
+                audio_ids=list(dict.fromkeys(mid for u in model.units if u.listening for mid in u.listening.media_ids))
+                audio=[]
+                if audio_ids:
+                    audio_package=build_audio_export(conn,audio_ids)
+                    if audio_package.subject_code!=package.subject_code:raise HTTPException(422,"Audios de otra materia")
+                    audio=audio_package.audio
                 units=[]
                 for u in model.units:
                     positions=[ids.index(vid) for vid in u.question_version_ids]
@@ -982,8 +989,10 @@ def export_working_exam(did:int,expected_revision:int,user=Depends(manager)):
                             raise HTTPException(422,"Rúbrica agrupada de procedencia incompatible")
                         rubric=PackageRubric.model_validate({k:v for k,v in dep["content"].items() if k in PackageRubric.model_fields})
                         groups.append(PortableGroupedRubric(title=g.title,question_positions=[ids.index(v) for v in g.question_version_ids],rubric=rubric,competency_only=g.competency_only))
-                    units.append(PortableExamUnit(title=u.title,question_positions=positions,stimulus_key=stimulus_key,weight=u.weight,grouped_rubrics=groups,geometries=u.geometries,expressions=u.expressions,charts=u.charts,tables=u.tables))
-                result=PortableExam(schema_version=1,grade_code=model.grade_code,code=model.code,title=model.title,instructions=model.instructions,duration_minutes=model.evaluation.duration_minutes,mode=model.evaluation.mode,result_scale=model.result_scale,package=package,units=units)
+                    listening=PortableListening(**u.listening.model_dump(exclude={"media_ids"}),audio_positions=[audio_ids.index(mid) for mid in u.listening.media_ids]) if u.listening else None
+                    units.append(PortableExamUnit(title=u.title,question_positions=positions,stimulus_key=stimulus_key,listening=listening,weight=u.weight,grouped_rubrics=groups,geometries=u.geometries,expressions=u.expressions,charts=u.charts,tables=u.tables))
+                result=PortableExam(schema_version=1,grade_code=model.grade_code,code=model.code,title=model.title,instructions=model.instructions,duration_minutes=model.evaluation.duration_minutes,mode=model.evaluation.mode,result_scale=model.result_scale,package=package,units=units,audio=audio)
+                prepare_exam_package(result)
             except ValidationError as exc:
                 raise HTTPException(422,"Borrador incompleto o incompatible con el formato portable") from exc
     return Response(content=result.model_dump_json(),media_type="application/json",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":f'attachment; filename="prueba-{did}-r{expected_revision}.json"'})
