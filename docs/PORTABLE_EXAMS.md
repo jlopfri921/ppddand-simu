@@ -77,3 +77,21 @@ Referencias para la revisión docente
 - [Evaluación de diagnóstico de la Junta de Andalucía](https://www.juntadeandalucia.es/educacion/portales/es/web/evaluacion-educativa/evaluacion-alumnado/evaluacion-de-diagnostico).
 
 La elección de 20 preguntas, su peso y duración son decisiones de diseño del simulacro. El paquete del servidor contiene soluciones y debe permanecer en el entorno docente.
+
+## Gestor y creación guiada · revisión 0062
+
+El selector del banco de simulacros ofrece cinco borradores originales de 2.º de ESO. Cada modelo se instala de forma independiente una vez por centro. La duración de 60 minutos y el reparto de ítems son propuestas de entrenamiento. Antes de usarlos hay que revisar las transcripciones privadas, el ritmo de la voz sintética, las soluciones, la accesibilidad y la vinculación local al currículo.
+
+| Modelo | Unidades | Automáticas | Con rúbrica |
+|---|---:|---:|---:|
+| La Campiña en cifras | 5 | 15 | 5 |
+| Un día en la costa | 5 | 15 | 5 |
+| Voces del barrio | 4 | 16 | 4 |
+| Around town | 4 | 16 | 4 |
+| La vie du quartier | 4 | 16 | 4 |
+
+Cada examen lingüístico incorpora una escucha individual con dos reproducciones y tres lecturas. El audio se sintetizó con eSpeak NG a partir de guiones originales. Los emparejamientos y las secuencias requieren la solución completa. Las rúbricas abiertas admiten 0, 1 o 2 puntos.
+
+En Gestor → Creación guiada, indique materia, título, duración, diseño y estímulo común. Añada actividades de elección única o de respuesta abierta. Revise las opciones o edite los descriptores de la rúbrica. La selección de un criterio rellena la competencia específica y se mantiene con la pregunta. La lista ofrece ejemplos abreviados del anexo II de la Orden de 30 de mayo de 2023. No cubre todos los criterios ni sustituye la matriz del marco de diagnóstico. El banco permite completar los saberes y procesos. Consulte también el [Real Decreto 217/2022](https://www.boe.es/buscar/act.php?id=BOE-A-2022-4975).
+
+El último paso guarda el conjunto como borrador. Antes de ese paso los cambios solo existen en pantalla. Para añadir más unidades, usar otros formatos o incluir audios, abra el borrador en el constructor. Al vincular una versión a una convocatoria individual se aplica su plantilla si se ha definido. Revísela antes de abrir la convocatoria. Los modelos sin preferencia conservan la plantilla de la convocatoria.

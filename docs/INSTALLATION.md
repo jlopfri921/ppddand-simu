@@ -108,3 +108,11 @@ En Administración → Sistema → Mantenimiento puede consultar el diagnóstico
 ## 7. Alcance y límites
 
 Validación automatizada: 12/12 workflows sobre 12eb4759eb00915464946f6dc10eb1561834cc44. E12: 42/42 declaradas correctas, entorno no verificado independientemente; E1–E11 pendientes. Véase CANDIDATE_ACCEPTANCE_RECORD.md y LOCAL_ACCEPTANCE.md. Las pruebas históricas de carga no equivalen a capacidad certificada. No garantizan rendimiento en otro hardware ni conformidad normativa. La instalación en red de un centro requiere aprobación institucional, DNS y TLS adecuados, segmentación, control de acceso, procedimiento de copias y privacidad. No cambiar BIND_HOST ni abrir puertos a Internet siguiendo esta guía local. Apache-2.0 y modalidad fuente/Docker autorizadas; cumplimiento de terceros y publicación pendientes. Consultar DISTRIBUTION_CHECKLIST.md. No se ha publicado 1.0.0.
+
+## Actualización 0062 · preferencias de IA local
+
+Aplique la migración Alembic 0062 con el procedimiento habitual tras la copia de seguridad. Las validaciones históricas de 0061 no cubren esta revisión. La migración crea una tabla de preferencias del centro. Sin preferencias guardadas se mantiene la configuración del despliegue.
+
+Para disponer de Ollama se requiere el complemento compose.ai.yml, SIMU_AI_ENABLED=true, SIMU_OLLAMA_URL con la dirección del servicio local accesible desde el backend y SIMU_AI_MODELS con los nombres exactos autorizados separados por comas. SIMU_AI_CORRECTION_ENABLED=true permite autorizar además la asistencia de corrección. La dirección se administra en el servidor.
+
+En Administración → Sistema → IA local · Ollama, compruebe la conexión, seleccione los modelos permitidos, ajuste los permisos y guarde. La comprobación consulta el catálogo del servicio. Para comprobar inferencia utilice una respuesta ficticia y una rúbrica, revise la sugerencia y compruebe que puede rechazarla. Sin servicio, corrija manualmente. No envíe datos identificativos.

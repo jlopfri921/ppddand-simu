@@ -18,7 +18,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,req,fp,code,msg,headers,newurl):
         return None
 
-def configuration():
+def deployment():
     if os.getenv("SIMU_AI_ENABLED","").lower() not in ("1","true"):
         return None
     provider=os.getenv("SIMU_AI_PROVIDER","ollama")
@@ -32,6 +32,26 @@ def configuration():
     models=list(dict.fromkeys(m.strip() for m in os.getenv("SIMU_AI_MODELS","").split(",") if m.strip()))
     if not models or len(models)>20 or any(len(m)>160 for m in models):raise HTTPException(503,"Configure los modelos autorizados")
     return {"provider":provider,"url":url,"models":models}
+
+def settings():
+    base=deployment()
+    if not base:
+        return None,False
+    allowed=os.getenv("SIMU_AI_CORRECTION_ENABLED","").lower() in ("1","true")
+    with psycopg.connect() as conn:
+        row=conn.execute("SELECT enabled,correction,models FROM ollama_policy WHERE id=1").fetchone()
+    if row:
+        base["models"]=[m for m in base["models"] if m in row[2]]
+        if not row[0] or not base["models"]:
+            return None,False
+        allowed=allowed and row[1]
+    return base,allowed
+
+def configuration():
+    return settings()[0]
+
+def correction_enabled():
+    return os.getenv("SIMU_AI_CORRECTION_ENABLED","").lower() in ("1","true") and settings()[1]
 
 def call_ollama(config,path,body=None,timeout=10):
     # URL is deployment-controlled, not supplied by a browser or generated content.
@@ -77,6 +97,9 @@ def connection(response:Response,user=Depends(manager)):
     response.headers["Cache-Control"]="no-store"
     config=configuration()
     if not config:raise HTTPException(503,"Generación de IA desactivada")
+    return check_catalog(config)
+
+def check_catalog(config):
     if not slot.acquire(blocking=False):raise HTTPException(429,"Proveedor ocupado")
     try:
         result=call_ollama(config,"/api/tags")
@@ -424,7 +447,7 @@ class CorrectionSuggestion(BaseModel):
 
 def propose_correction(model, prompt, reviewed_answer, rubric_snapshot, maximum):
     """Return a draft only; never read pupil records or write scores."""
-    if os.getenv("SIMU_AI_CORRECTION_ENABLED","").lower() not in ("1","true"):
+    if not correction_enabled():
         raise HTTPException(503,"Asistencia de corrección desactivada")
     if not isinstance(reviewed_answer,str) or not reviewed_answer.strip() or len(reviewed_answer)>8000:
         raise HTTPException(422,"Respuesta revisada no válida")

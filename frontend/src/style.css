@@ -334,3 +334,34 @@ main:has(>.admin)>button {display:block;padding:.4rem 0;border:none;background:n
 .model-fields>:is(p,label:has(textarea)) {grid-column:1/-1;margin:0}
 .admin .model-fields textarea {min-height:5rem}
 .admin .teacher-content form:has(>.model-fields) {padding:clamp(.65rem,1.5vw,1.25rem)}
+
+/* Authoring and simulator templates are independent. */
+.guide-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr));gap:1rem}
+.guided form {max-width:70rem;margin-inline:auto;line-height:1.55}
+.guided article+article {margin-top:.7rem}
+.guided fieldset {border:1px solid var(--line);border-radius:.7rem}
+.teacher-content .guided textarea {min-height:6rem}
+.teacher-task-grid .teacher-task:first-child {background:#205942;color:white}
+.staff .teacher-task-icon {width:2rem;height:2rem}
+.staff .teacher-task small {opacity:1}
+.staff .teacher-content>.admin-breadcrumb {background:none;border:0;padding:0;margin-bottom:.6rem}
+:root:not([data-theme=dark]):has(.student-template-classic) {background:#f2f3f4}
+#root:has(.student-template-classic)>header {background:#354955;color:white;padding:.45rem 3vw;border:0}
+#root:has(.student-template-classic)>header button {background:transparent;color:inherit;padding:.35rem .7rem}
+main:has(.student-template-classic) {max-width:1250px;padding-top:.45rem}
+.student-template-classic .student-identity {display:flex;flex-wrap:wrap;gap:.45rem 1rem;margin:0;padding:.6rem 1rem}
+.student-template-classic .student-identity h2 {font-size:1rem;margin:0}
+.student-template-classic .student-identity p {margin:0;font-size:.88rem}
+.student-template-classic .classic-statistics-grid {text-align:center}
+.student-template-classic .classic-statistics-grid progress {height:1.35rem}
+.student-template-classic:not([data-palette=high_contrast]) :is(.classic-clock,.classic-statistics)>summary {
+ background:#255675;color:white;margin:auto;width:fit-content;padding:.35rem .9rem;border-radius:3px
+}
+.student-template-classic .student-workspace {max-width:1120px;margin:1.4rem auto;box-shadow:0 3px 14px #25394c09}
+.student-template-classic .student-workspace>article {padding:clamp(1rem,2.4vw,2rem)}
+.student-template-classic .student-instructions,.student-template-classic .student-finish {max-width:52rem;margin:1.4rem auto}
+@media(min-height:740px) and (min-width:800px) {
+ .student-template-classic .classic-clock {position:sticky;bottom:0;z-index:3;max-height:24vh;overflow:auto;padding:.3rem;box-shadow:0 -4px 18px #21303a12}
+ .student-template-classic .classic-clock section {margin:.15rem auto;padding:.3rem}
+ html:has(.student-template-classic) {scroll-padding-bottom:26vh}
+}

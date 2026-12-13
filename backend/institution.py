@@ -415,3 +415,38 @@ def download_group_structure(format:Literal["csv","xlsx"]="csv",year_id:int|None
     wb.save(stream)
     wb.close()
     return Response(content=stream.getvalue(),media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",headers=headers)
+
+class LocalAiPolicy(BaseModel):
+    enabled:bool
+    correction:bool
+    models:list[str]=Field(max_length=20)
+
+@router.get("/ollama")
+def read_ollama(response:Response,check:bool=False):
+    from ai_provider import deployment,settings,check_catalog
+    import os
+    response.headers["Cache-Control"]="no-store"
+    base=deployment()
+    if not base:return {"configured":False}
+    active,correction=settings()
+    return {"configured":True,"enabled":bool(active),"correction":correction,
+            "canCorrect":os.getenv("SIMU_AI_CORRECTION_ENABLED","").lower() in ("1","true"),
+            "models":active["models"] if active else [],"allowed":base["models"],
+            "catalog":check_catalog(base)["models"] if check else None}
+
+@router.put("/ollama")
+def save_ollama(body:LocalAiPolicy):
+    from ai_provider import deployment
+    import os
+    base=deployment()
+    if not base:raise HTTPException(409,"Ollama no está habilitado en el servidor")
+    if body.correction and (not body.enabled or os.getenv("SIMU_AI_CORRECTION_ENABLED","").lower() not in ("1","true")):
+        raise HTTPException(422,"Corrección no habilitada")
+    if (body.enabled and not body.models) or not set(body.models)<=set(base["models"]):
+        raise HTTPException(422,"Seleccione modelos autorizados")
+    with psycopg.connect() as conn:
+        conn.execute("""INSERT INTO ollama_policy VALUES(1,%s,%s,%s)
+          ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,correction=excluded.correction,models=excluded.models""",
+          (body.enabled,body.correction,body.models))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"admin_ollama:{body.enabled}:{body.correction}",))
+    return {"ok":True}

@@ -14,4 +14,4 @@
 **/*.dump
 **/*.pem
 **/*.key
-!starter_mat.json
+!starter_*.json

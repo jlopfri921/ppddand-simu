@@ -58,7 +58,7 @@ with patch.dict(os.environ,{"SIMU_AI_CORRECTION_ENABLED":"false"}):
     with patch.object(ai,"generate_json") as provider:
         rejects(503,lambda:ai.propose_correction("test","Justifica","Texto ficticio",rubric,5))
         provider.assert_not_called()
-with patch.dict(os.environ,{"SIMU_AI_CORRECTION_ENABLED":"true"}):
+with patch.dict(os.environ,{"SIMU_AI_CORRECTION_ENABLED":"true","SIMU_AI_ENABLED":"true","SIMU_AI_MODELS":"test"}):
     with patch.object(ai,"generate_json",return_value={"levels":[1],"justification":"Argumento pertinente"}) as provider:
         draft=ai.propose_correction("test","Justifica","Texto ficticio",rubric,5)
         assert draft["suggested_score"]==5 and draft["draft_only"] is True

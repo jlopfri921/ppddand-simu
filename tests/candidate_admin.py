@@ -1000,3 +1000,14 @@ after=import_counts()
 assert [a-b for a,b in zip(after[:10],before[:10])]==[20,20,5,5,5,5,5,1,0,0]
 call(manager,starter_path,"POST",confirmation,409)
 assert import_counts()[:10]==after[:10]
+
+for collection in ("len","eng","fra","costa"):
+    body={"confirmed":True,"collection":collection}
+    before=import_counts()
+    result=call(manager,starter_path,"POST",body,201)
+    units=5 if collection=="costa" else 4
+    assert result["question_count"]==20 and result["unit_count"]==units
+    after=import_counts()
+    assert [a-b for a,b in zip(after[:10],before[:10])]==[20,20,units,units,units,units,int(units==4),1,0,0]
+    call(manager,starter_path,"POST",body,409)
+call(anon,"/api/admin/institution/ollama",expected=401)

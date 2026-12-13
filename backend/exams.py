@@ -38,7 +38,7 @@ def bind(cid:int,body:SelectVersion,user=Depends(manager)):
         grades=conn.execute("SELECT g.grade_code,v.content->>'grade_code' FROM convocations c JOIN training_groups g ON g.id=c.group_id CROSS JOIN exam_versions v WHERE c.id=%s AND v.id=%s",(cid,body.exam_version_id)).fetchone()
         if grades and grades[1] is not None and grades[0]!=grades[1]:
             raise HTTPException(422,"Modelo incompatible con el nivel educativo del grupo")
-        conn.execute("UPDATE convocations SET exam_version_id=%s,duration_minutes=COALESCE((SELECT (content->\'evaluation\'->>\'duration_minutes\')::integer FROM exam_versions WHERE id=%s),duration_minutes) WHERE id=%s",(body.exam_version_id,body.exam_version_id,cid))
+        conn.execute("UPDATE convocations SET exam_version_id=%s,visual_template=COALESCE((SELECT content->>'visual_template' FROM exam_versions WHERE id=%s),visual_template),duration_minutes=COALESCE((SELECT (content->\'evaluation\'->>\'duration_minutes\')::integer FROM exam_versions WHERE id=%s),duration_minutes) WHERE id=%s",(body.exam_version_id,body.exam_version_id,body.exam_version_id,cid))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"exam_version_selected:{cid}:teacher:{user['id']}",))
     return {"ok":True}
 
@@ -247,6 +247,7 @@ class UnitInput(BaseModel):
         return self
 
 class CompositeModel(BaseModel):
+    visual_template:Literal["classic","modern"]|None=None
     grade_code:GradeCode|None=None
     subject_id:int=Field(gt=0)
     code:str=Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{2,39}$")
@@ -337,7 +338,7 @@ def compose_units(conn,body):
             if sum(Decimal(str(q["points"])) for q in questions if q["unit_id"]==uid)<=0:raise HTTPException(422,"Unidad ponderada sin puntuación positiva")
             unit["weight"]=float(u.weight)
         units.append(unit)
-    return {"schema_version":2,"grade_code":body.grade_code,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.instructions},"units":units,"questions":questions,"result_scale":body.result_scale,"evaluation":evaluation_snapshot(conn,body.evaluation,[u.listening.mode for u in body.units if u.listening])}
+    return {"schema_version":2,"visual_template":body.visual_template,"grade_code":body.grade_code,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.instructions},"units":units,"questions":questions,"result_scale":body.result_scale,"evaluation":evaluation_snapshot(conn,body.evaluation,[u.listening.mode for u in body.units if u.listening])}
 
 @router.post("/exam-models/composite",status_code=201)
 def create_composite(body:CompositeModel,user=Depends(manager)):
@@ -399,6 +400,7 @@ class PortableExamUnit(BaseModel):
     tables:list[DataTable]=Field(default_factory=list,max_length=5)
 
 class PortableExam(BaseModel):
+    visual_template:Literal["classic","modern"]|None=None
     model_config={"extra":"forbid"}
     grade_code:GradeCode|None=None
     schema_version:Literal[1]
@@ -918,12 +920,13 @@ def import_exam_package(body:PortableExam,user=Depends(manager)):
     return persist_package(body,user)
 
 class StarterConfirmation(BaseModel):
+    collection:Literal["mat","len","eng","fra","costa"]="mat"
     confirmed:Literal[True]
 
 @router.post("/exam-drafts/starter-mat",status_code=201)
 def install_starter(body:StarterConfirmation,user=Depends(manager)):
     from pathlib import Path
-    exam=PortableExam.model_validate_json(Path(__file__).with_name("starter_mat.json").read_bytes())
+    exam=PortableExam.model_validate_json(Path(__file__).with_name(f"starter_{body.collection}.json").read_bytes())
     return persist_package(exam,user,starter=True)
 
 def persist_package(body:PortableExam,user,*,starter=False):
@@ -964,7 +967,7 @@ def persist_package(body:PortableExam,user,*,starter=False):
                 units.append(UnitInput(title=u.title,question_version_ids=[ids[p] for p in u.question_positions],listening=listening,image_ids=[unit_image_ids[k] for k in u.image_keys],
                     stimulus_version_id=imported["stimulus_keys"].get(u.stimulus_key),weight=u.weight,grouped_rubrics=groups,points_override={ids[p]:v for p,v in u.points_override.items()},
                     geometries=u.geometries,expressions=u.expressions,charts=u.charts,tables=u.tables))
-            model=CompositeModel(grade_code=body.grade_code,subject_id=imported["subject_id"],code=body.code,title=body.title,
+            model=CompositeModel(visual_template=body.visual_template,grade_code=body.grade_code,subject_id=imported["subject_id"],code=body.code,title=body.title,
                 instructions=body.instructions,result_scale=body.result_scale,units=units,
                 evaluation=EvaluationPolicy(mode=body.mode,duration_minutes=body.duration_minutes,show_timer=body.show_timer,show_progress=body.show_progress,
                     warning_minutes=body.warning_minutes if body.warning_minutes is not None else [n for n in (10,5,1) if n<body.duration_minutes]))
@@ -1105,7 +1108,7 @@ def export_working_exam(did:int,expected_revision:int,format:Literal["json","zip
                         groups.append(PortableGroupedRubric(title=g.title,question_positions=[ids.index(v) for v in g.question_version_ids],rubric=rubric,competency_only=g.competency_only))
                     listening=PortableListening(**u.listening.model_dump(exclude={"media_ids"}),audio_positions=[audio_ids.index(mid) for mid in u.listening.media_ids]) if u.listening else None
                     units.append(PortableExamUnit(title=u.title,question_positions=positions,image_keys=[image_keys[mid] for mid in u.image_ids],points_override={ids.index(vid):v for vid,v in u.points_override.items()},stimulus_key=stimulus_key,listening=listening,weight=u.weight,grouped_rubrics=groups,geometries=u.geometries,expressions=u.expressions,charts=u.charts,tables=u.tables))
-                result=PortableExam(schema_version=1,grade_code=model.grade_code,code=model.code,title=model.title,instructions=model.instructions,duration_minutes=model.evaluation.duration_minutes,mode=model.evaluation.mode,show_timer=model.evaluation.show_timer,show_progress=model.evaluation.show_progress,warning_minutes=model.evaluation.warning_minutes,result_scale=model.result_scale,package=package,units=units,audio=audio,unit_images=unit_images)
+                result=PortableExam(schema_version=1,visual_template=model.visual_template,grade_code=model.grade_code,code=model.code,title=model.title,instructions=model.instructions,duration_minutes=model.evaluation.duration_minutes,mode=model.evaluation.mode,show_timer=model.evaluation.show_timer,show_progress=model.evaluation.show_progress,warning_minutes=model.evaluation.warning_minutes,result_scale=model.result_scale,package=package,units=units,audio=audio,unit_images=unit_images)
                 prepare_exam_package(result)
             except ValidationError as exc:
                 raise HTTPException(422,"Borrador incompleto o incompatible con el formato portable") from exc
