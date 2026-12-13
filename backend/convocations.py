@@ -365,6 +365,16 @@ def supervision_access(conn,cid,user):
     if not row: raise HTTPException(404,"Convocatoria no disponible")
     return row[1]
 
+@router.get("/{cid}/application-history")
+def application_history(cid:int,response:Response,user=Depends(reader)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        supervision_access(conn,cid,user)
+        rows=conn.execute("""SELECT id,position,teacher_id,previous_seconds,new_seconds,reason,created_at
+            FROM participant_time_changes WHERE convocation_id=%s ORDER BY created_at DESC,id DESC LIMIT 1001""",(cid,)).fetchall()
+    return {"time_changes":[{"id":i,"position":p,"teacher_id":t,"previous_seconds":old,"new_seconds":new,"reason":reason,"created_at":at}
+        for i,p,t,old,new,reason,at in rows[:1000]],"truncated":len(rows)>1000}
+
 @router.post("/{cid}/admission/close")
 def close_admission(cid:int,user=Depends(reader)):
     with psycopg.connect() as conn:
