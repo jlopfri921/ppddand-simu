@@ -693,6 +693,19 @@ call(blank,"/api/student/answers/"+qid2,"PUT",{"text":"   "})
 call(blank,"/api/student/submit","POST",{})
 call(applicator,wpath+"/close","POST",{})
 call(corrector,wpath+"/correction/run","POST",{})
+# Task distribution and validation permissions on the existing written fixture.
+task_path=wpath+"/correctors/tasks"
+validation_path=wpath+"/correction-validation"
+validation_body={"note":"Validación sintética de integración CI","acknowledge_discrepancies":True}
+call(anonymous,task_path,expected=401)
+call(corrector,task_path,"PUT",{"mode":"participant"},403)
+call(other_manager,task_path,"PUT",{"mode":"participant"},404)
+assert call(teacher,task_path,"PUT",{"mode":"participant"})["assigned_count"]==1
+allocated=call(corrector,task_path)
+assert allocated["tasks"]==[{"position":1,"kind":"individual","item_id":qid2,"teacher_id":cor["id"]}]
+call(teacher,validation_path,"PUT",validation_body,409)
+call(corrector,validation_path,"PUT",validation_body,403)
+call(other_manager,validation_path,"PUT",validation_body,404)
 rows=call(corrector,wpath+"/correction")["participants"]
 assert rows[0]["items"][0]["status"]=="pending" and rows[0]["score"] is None
 assert rows[1]["items"][0]["status"]=="omitted" and rows[1]["score"]==0
@@ -716,6 +729,23 @@ assert call(corrector,detail_path)["revision"]==1
 call(corrector,wpath+"/correction/2/"+qid2,expected=404)
 call(corrector,detail_path,"PUT",{"levels":[2,1],"expected_revision":1})
 assert call(corrector,wpath+"/correction")["participants"][0]["score"]==5
+assert not call(corrector,task_path)["tasks"]
+history_path=wpath+"/correction-history"
+call(anonymous,history_path,expected=401)
+call(other_manager,history_path,expected=404)
+history_rows=call(corrector,history_path)["revisions"]
+assert len(history_rows)==2 and history_rows[0]["revision"]==2
+assert history_rows[0]["previous_score"]==3.5 and history_rows[0]["new_score"]==5
+assert history_rows[0]["previous_levels"]==[1,1] and history_rows[0]["new_levels"]==[2,1]
+assert not history_rows[0]["discrepancy"]
+assert call(teacher,validation_path,"PUT",validation_body)["validated"]
+assert call(corrector,wpath+"/correction")["validation"]["validated"]
+call(corrector,detail_path,"PUT",{"levels":[1,1],"expected_revision":2},409)
+call(corrector,validation_path+"/reopen","POST",validation_body,403)
+assert not call(teacher,validation_path+"/reopen","POST",validation_body)["validated"]
+assert call(corrector,detail_path)["revision"]==2
+assert call(teacher,task_path,"PUT",{"mode":"shared"})["assigned_count"]==0
+print("Task distribution, correction history, validation and reopening integration passed",flush=True)
 call(teacher,wpath+"/correctors","PUT",{"teacher_ids":[]})
 call(corrector,detail_path,expected=404)
 # Composite assessment: verify version snapshots, custom points, weighting and normalization.
@@ -1496,6 +1526,12 @@ assert after["weighted_score"]==54.5 and after["normalized_score"]==54.5
 assert call(corrector,detail_path)["levels"]==[1,1]
 assert ci_sql(f"SELECT count(*) FROM grouped_correction_items WHERE convocation_id={gcid}")== "2"
 assert ci_sql(f"SELECT count(*) FROM correction_items WHERE convocation_id={gcid}")== "2"
+group_history=call(corrector,gp+"/correction-history")["revisions"]
+assert len(group_history)==1 and group_history[0]["kind"]=="grouped" and group_history[0]["new_score"]==3.5
+group_validation={"note":"Validación agrupada sintética CI","acknowledge_discrepancies":True}
+assert call(teacher,gp+"/correction-validation","PUT",group_validation)["validated"]
+call(corrector,detail_path,"PUT",{"levels":[2,1],"expected_revision":1},409)
+assert not call(teacher,gp+"/correction-validation/reopen","POST",group_validation)["validated"]
 print("Grouped rubric and explicit scoring integration passed",flush=True)
 
 # Short-answer policy integration: synthetic answers, no official material.
