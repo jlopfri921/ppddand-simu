@@ -9,7 +9,7 @@ type Subject={id:number;code:string;name:string};
 type Purpose="technical"|"simulation";
 type Draft={purpose:Purpose;group_id:number;subject_id:number;title:string;part:string;scheduled_at:string;duration_minutes:number};
 type Convocation=Draft&{visual_template?:VisualTemplate;id:number;status:string;group_name:string;subject_name:string;created_by:number;exam_version_id:number|null;campaign_id:number|null;academic_start_year?:number;grade_code?:string|null};
-type Catalog={groups:Group[];subjects:Subject[]};
+type Catalog={groups:Group[];subjects:Subject[];defaults?:{default_duration_minutes:number;default_visual_template:VisualTemplate}};
 async function api(path="",method="GET",body?:unknown){
  const r=await fetch("/api/teacher/convocations"+path,{method,headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
  const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Revise los campos o los permisos ("+r.status+")");return d;
@@ -22,18 +22,18 @@ function TemplatePicker({cid,current,onSaved,disabled}:{cid:number;current:Visua
  return <fieldset disabled={disabled||saving}><legend>Plantilla visual de la prueba</legend><p>Seleccione el diseño antes de abrir la convocatoria. No cambia las preguntas ni las puntuaciones.</p><div style={{display:"flex",flexWrap:"wrap",gap:12}}>{(["classic","modern"] as const).map(t=><label key={t} style={{flex:"1 1 200px",display:"block",border:"1px solid currentColor",padding:12,borderRadius:t==="classic"?2:12}}><input type="radio" name={"template-"+cid} checked={selected===t} onChange={()=>setSelected(t)}/> {t==="classic"?"Clásica (referencia visual)":"Moderna (interfaz actual)"}<svg aria-hidden="true" viewBox="0 0 220 110" width="100%" style={{display:"block",maxWidth:320,marginTop:8}}><rect width="220" height="110" fill="#eef1f4"/><rect width="220" height="18" fill={t==="classic"?"#354955":"#172b42"}/><text x="8" y="12" fontSize="7" fill="white">SIMULADOR · Centro educativo</text><rect x="10" y="24" width="200" height="5" rx="2" fill="#cbd5e1"/><rect x="10" y="24" width="65" height="5" rx="2" fill="#397b9e"/>{t==="classic"?<rect x="20" y="36" width="180" height="58" fill="white"/>:<><rect x="8" y="36" width="94" height="58" rx="6" fill="white"/><rect x="108" y="36" width="104" height="58" rx="6" fill="white"/></>}<text x="28" y="48" fontSize="8" fill="#245779">Pregunta 1</text><rect x="28" y="55" width="60" height="22" fill="#dbe3eb"/>{[0,1,2].map(i=><g key={i}><circle cx="120" cy={55+i*9} r="2.5" stroke="#64748b" fill="none"/><rect x="127" y={54+i*9} width="56" height="2" fill="#94a3b8"/></g>)}<text x="110" y="104" fontSize="8" fill="#354955" textAnchor="middle">00:29:45</text></svg><small>Vista orientativa; no representa una prueba real.</small></label>)}</div><button type="button" disabled={selected===current||saving} onClick={()=>void save()}>Guardar plantilla</button><p role="status">{message}</p></fieldset>
 }
 function localDate(iso:string){const d=new Date(iso);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}
-const initial=():Draft=>({purpose:"simulation",group_id:0,subject_id:0,title:"",part:"Parte 1",scheduled_at:localDate(new Date().toISOString()),duration_minutes:60});
+const initial=(duration=60):Draft=>({purpose:"simulation",group_id:0,subject_id:0,title:"",part:"Parte 1",scheduled_at:localDate(new Date().toISOString()),duration_minutes:duration});
 export default function Convocations({userId,...context}:{userId:number;academicYear?:string;setAcademicYear?:(value:string)=>void;grade?:string;setGrade?:(value:string)=>void}){
  const [localYear,setLocalYear]=useState("all"),[localGrade,setLocalGrade]=useState("");
  const academicYear=context.academicYear??localYear,setAcademicYear=context.setAcademicYear??setLocalYear,grade=context.grade??localGrade,setGrade=context.setGrade??setLocalGrade;
  const [preparing,setPreparing]=useState<number|null>(null);
  const [selecting,setSelecting]=useState<number|null>(null);
  const [assigning,setAssigning]=useState<number|null>(null),[correcting,setCorrecting]=useState<number|null>(null);
- const [catalog,setCatalog]=useState<Catalog|null>(null),[items,setItems]=useState<Convocation[]>([]),[draft,setDraft]=useState<Draft>(initial),[editing,setEditing]=useState<number|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[confirmCancel,setConfirmCancel]=useState<number|null>(null);
- async function load(){const [c,l]=await Promise.all([api("/catalog"),api()]);setCatalog(c);setItems(l.convocations)}
- useEffect(()=>{load().catch(e=>setMessage(e.message))},[]);
+ const [catalog,setCatalog]=useState<Catalog|null>(null),[items,setItems]=useState<Convocation[]>([]),[draft,setDraft]=useState<Draft>(()=>initial()),[editing,setEditing]=useState<number|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[confirmCancel,setConfirmCancel]=useState<number|null>(null);
+ async function load(){const [c,l]=await Promise.all([api("/catalog"),api()]);setCatalog(c);setItems(l.convocations);return c as Catalog}
+ useEffect(()=>{load().then(c=>setDraft(initial(c.defaults?.default_duration_minutes))).catch(e=>setMessage(e.message))},[]);
  async function act(fn:()=>Promise<void>){setBusy(true);setMessage("");try{await fn();setMessage("Operación completada")}catch(e){setMessage(e instanceof Error?e.message:"Error inesperado")}finally{setBusy(false)}}
- function reset(){setEditing(null);setDraft(initial())}
+ function reset(){setEditing(null);setDraft(initial(catalog?.defaults?.default_duration_minutes))}
  function edit(c:Convocation){setEditing(c.id);setDraft({purpose:c.purpose??"technical",group_id:c.group_id,subject_id:c.subject_id,title:c.title,part:c.part,scheduled_at:localDate(c.scheduled_at),duration_minutes:c.duration_minutes})}
  const ownItems=items.filter(c=>c.created_by===userId);
  const years=Array.from(new Set([...ownItems.flatMap(c=>Number.isInteger(c.academic_start_year)?[c.academic_start_year as number]:[]),...(catalog?.groups??[]).map(g=>g.start_year)])).sort((a,b)=>b-a);
