@@ -12,6 +12,7 @@ async function request(path:string,method="GET",body?:unknown){
 export function Preparation({cid,capacity,owner}:{cid:number;capacity?:number;owner:boolean}){
  const [rows,setRows]=useState<Participant[]>([]),[teachers,setTeachers]=useState<Applicator[]>([]),[assigned,setAssigned]=useState<number[]>([]),[count,setCount]=useState(capacity??0),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[loaded,setLoaded]=useState(false),[confirm,setConfirm]=useState(false);
  const [selectedPositions,setSelectedPositions]=useState<number[]>([]),[customMinutes,setCustomMinutes]=useState("45"),[adaptedOnly,setAdaptedOnly]=useState(false);
+ const [participantSearch,setParticipantSearch]=useState(""),[distributionFilter,setDistributionFilter]=useState("all");
  async function load(){const p=await (await request("/"+cid+"/participants")).json();setRows(p.participants);setSelectedPositions([]);setAssigned(p.applicator_ids);if(owner){const t=await (await request("/applicators")).json();setTeachers(t.teachers)}setLoaded(true)}
  useEffect(()=>{let active=true;load().catch(e=>{if(active)setMessage(e.message)});return()=>{active=false}},[cid,owner]);
  async function act(fn:()=>Promise<void>){setBusy(true);setMessage("");try{await fn();setMessage("Operación completada")}catch(e){setMessage(e instanceof Error?e.message:"Error")}finally{setBusy(false);setConfirm(false)}}
@@ -19,29 +20,30 @@ export function Preparation({cid,capacity,owner}:{cid:number;capacity?:number;ow
  async function downloadDistribution(){const r=await request("/"+cid+"/distribution-sheet");if(!r.headers.get("content-type")?.includes("application/pdf"))throw Error("Respuesta PDF no válida");const url=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=url;a.download="SIM-"+cid+"-reparto.pdf";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
  const delivered=rows.filter(p=>p.distributed).length;
  const adapted=rows.filter(p=>p.custom_duration_minutes!==null);
- const visible=rows.filter(p=>!adaptedOnly||p.custom_duration_minutes!==null);
+ const matching=rows.filter(p=>p.username.toLocaleLowerCase("es").includes(participantSearch.trim().toLocaleLowerCase("es"))&&(distributionFilter==="all"||(distributionFilter==="distributed"?p.distributed:!p.distributed)));
+ const visible=matching.filter(p=>!adaptedOnly||p.custom_duration_minutes!==null);
  async function assignTime(reset=false){await request("/"+cid+"/timing","PUT",{positions:selectedPositions,custom_minutes:reset?null:Number(customMinutes)});await load()}
  return <div><h4>Preparación · SIM-{cid}</h4><p role="status">{message}</p>{!loaded?<p>Consultando convocatoria…</p>:<>
  {owner&&<><fieldset disabled={busy}><legend>Profesorado aplicador asignado</legend>{teachers.length===0&&<p>No hay aplicadores activos.</p>}{teachers.map(t=><label key={t.id} className="role-option"><input type="checkbox" checked={assigned.includes(t.id)} onChange={e=>setAssigned(e.target.checked?[...assigned,t.id]:assigned.filter(x=>x!==t.id))}/>{t.idea_id}</label>)}<button type="button" disabled={busy} onClick={()=>void act(async()=>{await request("/"+cid+"/applicators","PUT",{teacher_ids:assigned});await load()})}>Guardar asignaciones</button></fieldset>
  <label>Número de tarjetas<input type="number" min={1} max={capacity} value={count} onChange={e=>setCount(Number(e.target.value))}/></label>
  <p>Genere las plazas, configure los tiempos y regenere el PDF definitivo antes del reparto, conservando el número de participantes. Destruya las tarjetas anteriores: las claves se invalidan al regenerar.</p><button disabled={busy||delivered>0||(adapted.length>0&&count!==rows.length)||count<1||count>(capacity??0)||!Number.isInteger(count)} onClick={()=>setConfirm(true)}>{rows.length?"Regenerar y descargar PDF":"Generar y descargar PDF"}</button>
  {confirm&&<><p>Confirme la generación de {count} tarjetas. Las anteriores dejarán de ser válidas.</p><button disabled={busy} onClick={()=>void act(generate)}>Confirmar</button> <button disabled={busy} onClick={()=>setConfirm(false)}>Cancelar</button></>}</>}
- <h4>Adaptaciones temporales: {adapted.length}/{rows.length}</h4>
+ <div className="admin-metrics" aria-label="Resumen de participantes">{[["Participantes",rows.length],["Tarjetas repartidas",delivered],["Pendientes de reparto",rows.length-delivered],["Tiempo personalizado",adapted.length]].map(([label,value])=><div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div><div className="admin-filters"><label>Buscar participante<input type="search" value={participantSearch} placeholder="Código SIM…" onChange={e=>{setParticipantSearch(e.target.value);setSelectedPositions([])}}/></label><label>Estado del reparto<select value={distributionFilter} onChange={e=>{setDistributionFilter(e.target.value);setSelectedPositions([])}}><option value="all">Todos</option><option value="pending">Pendientes</option><option value="distributed">Repartidas</option></select></label><p role="status">{matching.length} de {rows.length} participantes</p></div><h4>Adaptaciones temporales: {adapted.length}/{rows.length}</h4>
  {rows.length>0&&<fieldset disabled={busy}><legend>Asignar tiempo antes del reparto</legend>
  <label><input type="checkbox" checked={adaptedOnly} onChange={e=>{setAdaptedOnly(e.target.checked);setSelectedPositions([])}}/>Mostrar solo adaptaciones</label>
  <button type="button" onClick={()=>setSelectedPositions(visible.filter(p=>!p.distributed).map(p=>p.position))}>Seleccionar visibles sin repartir</button>
  <button type="button" onClick={()=>setSelectedPositions([])}>Deseleccionar</button>
  <table><thead><tr><th>Seleccionar</th><th>Participante</th><th>Tiempo asignado</th><th>Reparto</th></tr></thead><tbody>
  {visible.map(p=><tr key={p.position}><td><input type="checkbox" aria-label={"Seleccionar "+p.username} disabled={p.distributed} checked={selectedPositions.includes(p.position)} onChange={e=>setSelectedPositions(old=>e.target.checked?[...old,p.position]:old.filter(x=>x!==p.position))}/></td><td>{p.username}</td><td>{p.assigned_minutes} min{p.custom_duration_minutes!==null&&" · Personalizado"}</td><td>{p.distributed?"Repartida":"Pendiente"}</td></tr>)}
- </tbody></table>
+ </tbody></table>{!visible.length&&<p>No hay participantes para estos filtros.</p>}
  <label>Duración personalizada (minutos)<input type="number" min={5} max={240} step={1} value={customMinutes} onChange={e=>setCustomMinutes(e.target.value)}/></label>
  <button type="button" disabled={!selectedPositions.length||!Number.isInteger(Number(customMinutes))||Number(customMinutes)<5||Number(customMinutes)>240} onClick={()=>void act(()=>assignTime())}>Asignar tiempo ({selectedPositions.length})</button>
  <button type="button" disabled={!selectedPositions.length} onClick={()=>void act(()=>assignTime(true))}>Restablecer tiempo ordinario</button>
  <p>Compruebe los tiempos antes de repartir las tarjetas. Los cambios se guardan en el servidor.</p>
  </fieldset>}
  <h4>Reparto de tarjetas: {delivered}/{rows.length}</h4><button type="button" disabled={busy||!rows.length} onClick={()=>void act(downloadDistribution)}>Descargar listado privado del aplicador (PDF)</button><p>No vincule los códigos con nombres reales.</p>
- {rows.map(p=><label key={p.position} className="role-option"><input type="checkbox" disabled={busy} checked={p.distributed} onChange={e=>{const distributed=e.target.checked;void act(async()=>{await request("/"+cid+"/participants/"+p.position+"/distributed","PUT",{distributed});await load()})}}/>{p.username} · {p.assigned_minutes} min {p.custom_duration_minutes!==null?"(personalizado) ":""}· {p.distributed?"Repartida":"Pendiente"}</label>)}
- {!rows.length&&<p>No hay tarjetas generadas.</p>}<button disabled={busy} onClick={()=>void act(load)}>Actualizar</button>
+ {matching.map(p=><label key={p.position} className="role-option"><input type="checkbox" disabled={busy} checked={p.distributed} onChange={e=>{const distributed=e.target.checked;void act(async()=>{await request("/"+cid+"/participants/"+p.position+"/distributed","PUT",{distributed});await load()})}}/>{p.username} · {p.assigned_minutes} min {p.custom_duration_minutes!==null?"(personalizado) ":""}· {p.distributed?"Repartida":"Pendiente"}</label>)}
+ {!rows.length&&<p>No hay tarjetas generadas.</p>}{rows.length>0&&!matching.length&&<p>No hay participantes que coincidan con los filtros.</p>}<button disabled={busy} onClick={()=>void act(load)}>Actualizar</button>
  </>}</div>
 }
 export function ApplicatorDashboard(context:{academicYear?:string;setAcademicYear?:(value:string)=>void;grade?:string;setGrade?:(value:string)=>void}={}){
