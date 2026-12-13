@@ -395,6 +395,7 @@ class PortableExamUnit(BaseModel):
 
 class PortableExam(BaseModel):
     model_config={"extra":"forbid"}
+    grade_code:GradeCode|None=None
     schema_version:Literal[1]
     code:str=Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{2,39}$")
     title:str=Field(min_length=1,max_length=160)
@@ -407,6 +408,8 @@ class PortableExam(BaseModel):
     units:list[PortableExamUnit]=Field(min_length=1,max_length=20)
     @model_validator(mode="after")
     def check_layout(self):
+        if self.grade_code is not None and any(q.question.get('grade_code') not in (None,self.grade_code) for q in self.package.questions):
+            raise ValueError("El paquete contiene preguntas de otro nivel educativo")
         positions=[p for u in self.units for p in u.question_positions]
         if sorted(positions)!=list(range(len(self.package.questions))):
             raise ValueError("Cada pregunta debe aparecer exactamente una vez en las unidades")
@@ -788,7 +791,11 @@ def import_exam_package(body:PortableExam,user=Depends(manager)):
         with psycopg.connect() as conn:
             if conn.execute("SELECT 1 FROM exam_models WHERE code=%s",(body.code,)).fetchone():
                 raise HTTPException(409,"Código de modelo existente")
-            imported=insert_linked_package(conn,body.package,user,payloads)
+            package=body.package.model_copy(deep=True)
+            if body.grade_code is not None:
+                for item in package.questions:
+                    item.question['grade_code']=body.grade_code
+            imported=insert_linked_package(conn,package,user,payloads)
             ids=[q["version_id"] for q in imported["questions"]]
             audio_ids=insert_portable_audio(conn,imported["subject_id"],user,prepared_audio)
             units=[]
@@ -802,7 +809,7 @@ def import_exam_package(body:PortableExam,user=Depends(manager)):
                 units.append(UnitInput(title=u.title,question_version_ids=[ids[p] for p in u.question_positions],listening=listening,
                     stimulus_version_id=imported["stimulus_keys"].get(u.stimulus_key),weight=u.weight,grouped_rubrics=groups,
                     geometries=u.geometries,expressions=u.expressions,charts=u.charts,tables=u.tables))
-            model=CompositeModel(subject_id=imported["subject_id"],code=body.code,title=body.title,
+            model=CompositeModel(grade_code=body.grade_code,subject_id=imported["subject_id"],code=body.code,title=body.title,
                 instructions=body.instructions,result_scale=body.result_scale,units=units,
                 evaluation=EvaluationPolicy(mode=body.mode,duration_minutes=body.duration_minutes,
                     warning_minutes=[n for n in (10,5,1) if n<body.duration_minutes]))
