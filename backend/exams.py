@@ -738,7 +738,9 @@ def decode_exam_xlsx(raw:bytes):
                 header=next(rows,None)
                 if header is None or tuple(cell.value for cell in header)!=columns:raise ValueError()
                 result=[]
-                for row in rows:
+                for row_number,row in enumerate(rows,1):
+                    # Enforce actual streamed row count as well as declared worksheet dimensions.
+                    if row_number>caps[name]:raise ValueError()
                     if any(cell.data_type in ("f","e") or (cell.value is not None and not isinstance(cell.value,(str,int,float))) for cell in row):raise ValueError()
                     values=[cell.value for cell in row]
                     if any(v is not None for v in values):result.append(dict(zip(columns,values)))
