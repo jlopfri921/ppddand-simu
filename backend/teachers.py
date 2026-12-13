@@ -122,7 +122,24 @@ def require_teacher(request:Request):
     with psycopg.connect(row_factory=dict_row) as conn:
         row=conn.execute("SELECT t.id,t.idea_id,t.roles FROM teacher_sessions s JOIN teachers t ON t.id=s.teacher_id WHERE s.token_hash=%s AND s.expires_at>now() AND t.enabled",(digest(token),)).fetchone()
     if not row: raise HTTPException(401,"Sesión no válida")
-    return row
+    # Keep the digest on a private attribute, never in the JSON mapping returned by /me.
+    return TeacherPrincipal(row,digest(token))
+
+class TeacherPrincipal(dict):
+    def __init__(self,row,session_hash):
+        super().__init__(row)
+        self.session_hash=session_hash
+
+def recheck_teacher_write(conn,user):
+    """Lock the actor before business rows, then verify the exact session again."""
+    actor=conn.execute("SELECT id FROM teachers WHERE id=%s AND enabled FOR UPDATE",(user["id"],)).fetchone()
+    if not actor:
+        raise HTTPException(401,"Sesión no válida")
+    # Separate statement after the lock: a concurrent permissions update may have
+    # removed the session while we were waiting for the teacher row.
+    session=conn.execute("SELECT 1 FROM teacher_sessions WHERE teacher_id=%s AND token_hash=%s AND expires_at>clock_timestamp() FOR SHARE",(user["id"],user.session_hash)).fetchone()
+    if not session:
+        raise HTTPException(401,"Sesión no válida")
 
 def require_roles(*allowed):
     def check(user=Depends(require_teacher)):

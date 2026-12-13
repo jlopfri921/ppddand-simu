@@ -10,7 +10,7 @@ import psycopg
 from psycopg.rows import dict_row
 from fastapi import APIRouter,Depends,HTTPException,Response
 from pydantic import BaseModel,Field,field_validator
-from teachers import require_roles, owned_draft
+from teachers import require_roles, owned_draft, recheck_teacher_write
 
 router=APIRouter(prefix="/api/teacher/convocations")
 manager=require_roles("manager")
@@ -57,6 +57,7 @@ def list_convocations(response:Response,assigned_only:bool=False,user=Depends(re
 @router.post("",status_code=201)
 def create(body:ConvocationInput,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         check_catalog(conn,body)
         row=conn.execute("INSERT INTO convocations(group_id,subject_id,created_by,title,part,scheduled_at,duration_minutes,purpose,visual_template) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,(SELECT default_visual_template FROM institution WHERE id=1)) RETURNING id",(body.group_id,body.subject_id,user["id"],body.title,body.part,body.scheduled_at,body.duration_minutes,body.purpose)).fetchone()
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_created:{row[0]}:teacher:{user['id']}",))
@@ -65,6 +66,7 @@ def create(body:ConvocationInput,user=Depends(manager)):
 @router.put("/{convocation_id}")
 def edit(convocation_id:int,body:ConvocationInput,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         owned_draft(conn,convocation_id,user)
         if conn.execute("SELECT campaign_id FROM convocations WHERE id=%s",(convocation_id,)).fetchone()[0] is not None:
             raise HTTPException(409,"La convocatoria pertenece a una campaña con condiciones comunes")
@@ -77,6 +79,7 @@ def edit(convocation_id:int,body:ConvocationInput,user=Depends(manager)):
 @router.post("/{convocation_id}/cancel")
 def cancel(convocation_id:int,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=conn.execute("UPDATE convocations SET status='cancelled' WHERE id=%s AND created_by=%s AND status='draft' RETURNING id",(convocation_id,user["id"])).fetchone()
         if not row: raise HTTPException(404,"Borrador no disponible")
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_cancelled:{convocation_id}:teacher:{user['id']}",))
@@ -89,6 +92,7 @@ class VisualTemplateInput(BaseModel):
 @router.put("/{cid}/visual-template")
 def set_visual_template(cid:int,body:VisualTemplateInput,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         owned_draft(conn,cid,user)
         conn.execute("UPDATE convocations SET visual_template=%s WHERE id=%s",(body.visual_template,cid))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_visual_template:{cid}:{body.visual_template}:teacher:{user['id']}",))
@@ -115,6 +119,7 @@ def applicators(user=Depends(manager)):
 @router.put("/{cid}/applicators")
 def assign(cid:int,body:Assignment,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         owned_draft(conn,cid,user)
         ids=sorted(set(body.teacher_ids))
         for tid in ids:
@@ -139,6 +144,7 @@ def participants(cid:int,response:Response,user=Depends(reader)):
 @router.post("/{cid}/credentials")
 def credentials(cid:int,body:Generate,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         owned_draft(conn,cid,user)
         capacity,ordinary,administrative,exceptional=conn.execute("""SELECT g.capacity,i.ordinary_capacity,i.administrative_capacity,g.exceptional_authorized
             FROM convocations c JOIN training_groups g ON g.id=c.group_id CROSS JOIN institution i
@@ -247,6 +253,7 @@ def timing_audit(conn,cid,pos,user,previous,new,reason):
 @router.put("/{cid}/timing")
 def plan_time(cid:int,body:PlannedTime,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         accessible(conn,cid,user)
         base=conn.execute("SELECT duration_minutes FROM convocations WHERE id=%s",(cid,)).fetchone()[0]
         try:new=effective_duration_seconds(base,body.custom_minutes)
@@ -264,6 +271,7 @@ def plan_time(cid:int,body:PlannedTime,user=Depends(reader)):
 @router.post("/{cid}/timing/extend")
 def extend_time(cid:int,body:ExtendTime,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Prueba cerrada")
         base,opened=conn.execute("SELECT duration_minutes,opened_at FROM convocations WHERE id=%s",(cid,)).fetchone()
         for pos in sorted(set(body.positions)):
@@ -291,6 +299,7 @@ def distribute_batch(cid:int,body:DistributionBatch,user=Depends(reader)):
     if len(positions)!=len(body.positions) or any(p<=0 for p in positions):
         raise HTTPException(422,"Posiciones duplicadas o no válidas")
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         accessible(conn,cid,user)
         found=conn.execute("SELECT position FROM participants WHERE convocation_id=%s AND position=ANY(%s) FOR UPDATE",(cid,positions)).fetchall()
         if len(found)!=len(positions):
@@ -303,6 +312,7 @@ def distribute_batch(cid:int,body:DistributionBatch,user=Depends(reader)):
 @router.put("/{cid}/participants/{position}/distributed")
 def distribute(cid:int,position:int,body:Distributed,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         accessible(conn,cid,user)
         row=conn.execute("UPDATE participants SET distributed=%s WHERE convocation_id=%s AND position=%s RETURNING position",(body.distributed,cid,position)).fetchone()
         if not row: raise HTTPException(404,"Participante inexistente")
@@ -313,6 +323,7 @@ def distribute(cid:int,position:int,body:Distributed,user=Depends(reader)):
 @router.post("/{cid}/open")
 def open_convocation(cid:int,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         accessible(conn,cid,user)
         row=conn.execute("SELECT exam_version_id,purpose FROM convocations WHERE id=%s",(cid,)).fetchone()
         if not row[0]: raise HTTPException(409,"Vincule un modelo de prueba")
@@ -337,6 +348,7 @@ def open_convocation(cid:int,user=Depends(reader)):
 @router.post("/{cid}/close")
 def close_convocation(cid:int,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=conn.execute("SELECT id,opened_at+duration_minutes*interval '1 minute' FROM convocations c WHERE id=%s AND status='open' AND ((%s AND created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) FOR UPDATE",(cid,"manager" in user["roles"],user["id"],"applicator" in user["roles"],user["id"])).fetchone()
         if not row: raise HTTPException(404,"Convocatoria abierta no disponible")
         closed_at=conn.execute("SELECT clock_timestamp()").fetchone()[0]
@@ -432,6 +444,7 @@ def application_history(cid:int,response:Response,user=Depends(reader)):
 @router.post("/{cid}/admission/close")
 def close_admission(cid:int,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Prueba cerrada")
         conn.execute("UPDATE convocations SET admission_closed_at=COALESCE(admission_closed_at,clock_timestamp()) WHERE id=%s",(cid,))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"admission_closed:{cid}:teacher:{user['id']}",))
@@ -443,6 +456,7 @@ class LateAdmissionInput(BaseModel):
 @router.post("/{cid}/participants/{position}/late-admission",status_code=201)
 def grant_late_admission(cid:int,position:int,body:LateAdmissionInput,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Convocatoria cerrada")
         mode,closed=conn.execute("SELECT individual_start,admission_closed_at FROM convocations WHERE id=%s",(cid,)).fetchone()
         if not mode or closed is None:raise HTTPException(409,"Requiere inicio individual y admisión cerrada")
@@ -457,6 +471,7 @@ def grant_late_admission(cid:int,position:int,body:LateAdmissionInput,user=Depen
 @router.delete("/{cid}/participants/{position}/late-admission")
 def revoke_late_admission(cid:int,position:int,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Convocatoria cerrada")
         row=conn.execute("UPDATE late_admissions SET revoked_at=clock_timestamp(),revoked_by=%s WHERE convocation_id=%s AND position=%s AND consumed_at IS NULL AND revoked_at IS NULL RETURNING id",(user["id"],cid,position)).fetchone()
         if not row:raise HTTPException(409,"No existe autorización pendiente")
@@ -468,6 +483,7 @@ class AttendanceInput(BaseModel):
 @router.put("/{cid}/participants/{position}/attendance")
 def set_attendance(cid:int,position:int,body:AttendanceInput,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"La convocatoria debe estar abierta")
         row=conn.execute("SELECT absent,started_at,submitted_at FROM participants WHERE convocation_id=%s AND position=%s FOR UPDATE",(cid,position)).fetchone()
         if not row:raise HTTPException(404,"Participante inexistente")
@@ -524,6 +540,7 @@ class RecoverExpired(PauseAttempt):
 def recover_expired(cid:int,position:int,body:RecoverExpired,user=Depends(reader)):
     """Recover only a timed-out attempt while its convocation remains open."""
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"La convocatoria debe permanecer abierta")
         p=conn.execute("""SELECT started_at,submitted_at,finish_reason,effective_deadline,last_seen,paused_at
             FROM participants WHERE convocation_id=%s AND position=%s FOR UPDATE""",(cid,position)).fetchone()
@@ -568,6 +585,7 @@ class BatchResume(BaseModel):
 @router.post("/{cid}/participants/pause-batch")
 def pause_batch(cid:int,body:BatchPause,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Prueba cerrada")
         if len(set(body.positions))!=len(body.positions) or any(p<=0 for p in body.positions):
             raise HTTPException(422,"Seleccione plazas positivas sin duplicados")
@@ -578,6 +596,7 @@ def pause_batch(cid:int,body:BatchPause,user=Depends(reader)):
 @router.post("/{cid}/participants/resume-batch")
 def resume_batch(cid:int,body:BatchResume,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Prueba cerrada")
         if len({e.position for e in body.entries})!=len(body.entries):
             raise HTTPException(422,"No duplique participantes")
@@ -588,12 +607,14 @@ def resume_batch(cid:int,body:BatchResume,user=Depends(reader)):
 @router.post("/{cid}/participants/{position}/pause")
 def pause_attempt(cid:int,position:int,body:PauseAttempt,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Prueba cerrada")
         return pause_one(conn,cid,position,body,user,conn.execute("SELECT clock_timestamp()").fetchone()[0])
 
 @router.post("/{cid}/participants/{position}/resume")
 def resume_attempt(cid:int,position:int,body:ResumeAttempt,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Prueba cerrada")
         return resume_one(conn,cid,position,body,user,conn.execute("SELECT clock_timestamp()").fetchone()[0])
 
@@ -644,6 +665,7 @@ class LockInput(BaseModel):
 @router.put("/{cid}/participants/{position}/lock")
 def lock_participant(cid:int,position:int,body:LockInput,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Prueba cerrada")
         row=conn.execute("UPDATE participants SET locked=%s WHERE convocation_id=%s AND position=%s AND submitted_at IS NULL RETURNING position",(body.locked,cid,position)).fetchone()
         if not row:raise HTTPException(404,"Participante no disponible")
@@ -659,6 +681,7 @@ class IncidentInput(BaseModel):
 @router.post("/{cid}/incidents",status_code=201)
 def incident(cid:int,body:IncidentInput,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Prueba cerrada")
         if body.position is not None and not conn.execute("SELECT 1 FROM participants WHERE convocation_id=%s AND position=%s",(cid,body.position)).fetchone():raise HTTPException(404,"Participante no disponible")
         row=conn.execute("INSERT INTO application_incidents(convocation_id,position,teacher_id,category) VALUES (%s,%s,%s,%s) RETURNING id",(cid,body.position,user["id"],body.category)).fetchone()
@@ -667,6 +690,7 @@ def incident(cid:int,body:IncidentInput,user=Depends(reader)):
 @router.post("/{cid}/incidents/{incident_id}/resolve")
 def resolve_incident(cid:int,incident_id:int,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         supervision_access(conn,cid,user)
         row=conn.execute("UPDATE application_incidents SET resolved_at=COALESCE(resolved_at,now()) WHERE id=%s AND convocation_id=%s RETURNING id",(incident_id,cid)).fetchone()
         if not row:raise HTTPException(404,"Incidencia inexistente")
@@ -689,6 +713,7 @@ def collective_status(cid:int,user=Depends(reader)):
 @router.post("/{cid}/listening/{mid}/content")
 def collective_audio(cid:int,mid:int,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         return authorize_play(conn,cid,0,mid,collective_policy(conn,cid,user),user["id"])
 
 class ListeningRecovery(BaseModel):
@@ -710,6 +735,7 @@ def recoverable_listening(cid:int,user=Depends(reader)):
 @router.post("/{cid}/listening/recover",status_code=201)
 def recover_listening(cid:int,body:ListeningRecovery,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if supervision_access(conn,cid,user)!="open":raise HTTPException(409,"Prueba cerrada")
         if not conn.execute("SELECT 1 FROM convocations WHERE id=%s AND opened_at+duration_minutes*interval '1 minute'>clock_timestamp()",(cid,)).fetchone():raise HTTPException(409,"Tiempo agotado")
         p=conn.execute("SELECT position,started_at,external,finished_at FROM listening_plays WHERE id=%s AND convocation_id=%s",(body.play_id,cid)).fetchone()
@@ -739,6 +765,7 @@ def collective_unit_status(cid:int,uid:str,user=Depends(reader)):
 @router.post("/{cid}/units/{uid}/listening/{mid}/content")
 def collective_unit_audio(cid:int,uid:str,mid:int,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         return authorize_play(conn,cid,0,mid,collective_unit_policy(conn,cid,uid,user),user["id"],uid)
 
 def export_audio_policy(conn,cid,user):
@@ -863,16 +890,19 @@ def download_audio_zip(cid:int,unit_id:str|None=None,application:bool=False,user
 @router.post("/{cid}/listening/{mid}/external",status_code=201)
 def start_external(cid:int,mid:int,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         return authorize_play(conn,cid,0,mid,collective_policy(conn,cid,user),user["id"],external=True)
 
 @router.post("/{cid}/units/{uid}/listening/{mid}/external",status_code=201)
 def start_external_unit(cid:int,uid:str,mid:int,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         return authorize_play(conn,cid,0,mid,collective_unit_policy(conn,cid,uid,user),user["id"],uid,external=True)
 
 @router.post("/{cid}/listening/external/{play_id}/finish")
 def finish_external(cid:int,play_id:int,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         supervision_access(conn,cid,user)
         pending=conn.execute("SELECT p.unit_id,v.content FROM listening_plays p JOIN convocations c ON c.id=p.convocation_id JOIN exam_versions v ON v.id=c.exam_version_id WHERE p.id=%s AND p.convocation_id=%s AND p.external AND p.finished_at IS NULL",(play_id,cid)).fetchone()
         if not pending:raise HTTPException(404,"Escucha externa pendiente no disponible")

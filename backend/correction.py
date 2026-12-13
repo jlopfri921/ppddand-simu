@@ -6,7 +6,7 @@ import psycopg
 from psycopg.rows import dict_row
 from fastapi import APIRouter,Depends,HTTPException,Response
 from pydantic import BaseModel,Field
-from teachers import require_roles
+from teachers import require_roles, recheck_teacher_write
 
 router=APIRouter(prefix="/api/teacher")
 manager=require_roles("manager")
@@ -66,6 +66,7 @@ class TaskDistribution(BaseModel):
 @router.put("/convocations/{cid}/correctors/tasks")
 def distribute_tasks(cid:int,body:TaskDistribution,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=access(conn,cid,user,True)
         if row[1]!="closed":raise HTTPException(409,"Cierre la convocatoria antes de distribuir tareas")
         teachers=[r[0] for r in conn.execute("""SELECT a.teacher_id FROM convocation_correctors a JOIN teachers t ON t.id=a.teacher_id
@@ -101,6 +102,7 @@ def list_tasks(cid:int,response:Response,user=Depends(reader)):
 @router.put("/convocations/{cid}/correctors")
 def assign(cid:int,body:Assignment,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=access(conn,cid,user,True)
         if row[1]=="cancelled":raise HTTPException(409,"Convocatoria cancelada")
         ids=sorted(set(body.teacher_ids))
@@ -226,6 +228,7 @@ def score_item(q,choice,text=None,choices=None):
 @router.post("/convocations/{cid}/correction/run")
 def run(cid:int,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=access(conn,cid,user)
         if row[1]!="closed" or not row[2]:raise HTTPException(409,"Cierre la convocatoria antes de corregir")
         if conn.execute("SELECT 1 FROM correction_runs WHERE convocation_id=%s",(cid,)).fetchone():
@@ -292,6 +295,7 @@ class ValidationInput(BaseModel):
 @router.put("/convocations/{cid}/correction-validation")
 def validate_correction(cid:int,body:ValidationInput,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=access(conn,cid,user,True)
         require_editable(conn,cid)
         snapshot=correction_snapshot(conn,cid,row)
@@ -309,6 +313,7 @@ def validate_correction(cid:int,body:ValidationInput,user=Depends(manager)):
 @router.post("/convocations/{cid}/correction-validation/reopen")
 def reopen_correction(cid:int,body:ValidationInput,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         access(conn,cid,user,True)
         if len(body.note.strip())<10:raise HTTPException(422,"Indique el motivo de reapertura")
         if not validation_state(conn,cid)["validated"]:raise HTTPException(409,"La corrección no está validada")
@@ -502,6 +507,7 @@ def list_statistical_references(response:Response,subject_id:int|None=None,user=
 def create_statistical_reference(body:ReferenceRevision,user=Depends(require_roles("leadership"))):
     ref=body.reference
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",("analysis_reference:"+ref.reference_key,))
         if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(ref.subject_id,)).fetchone():
             raise HTTPException(422,"Materia no disponible")
@@ -725,6 +731,7 @@ def report_preview(body:ReportRequest,response:Response,user=Depends(report_read
     from datetime import datetime,timezone
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         with conn.transaction():
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             row=conn.execute("""SELECT c.id,c.status,c.exam_version_id,c.scheduled_at,s.name,g.name,y.start_year,g.grade_code,(SELECT name FROM institution WHERE id=1),c.subject_id,c.group_id
@@ -830,6 +837,7 @@ def report_draft_detail(did:int,response:Response,user=Depends(report_reader)):
 def create_report_draft(body:ReportDraftInput,response:Response,user=Depends(report_reader)):
     content=report_draft_content(body,response,user)
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         rid=conn.execute("INSERT INTO report_drafts(owner_id,content) VALUES (%s,%s) RETURNING id",(user["id"],Jsonb(content))).fetchone()[0]
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"report_draft_created:{rid}:teacher:{user['id']}",))
     return {"id":rid,"revision":1,"content":content}
@@ -837,6 +845,7 @@ def create_report_draft(body:ReportDraftInput,response:Response,user=Depends(rep
 @router.put("/reports/drafts/{did}")
 def revise_report_draft(did:int,body:ReportDraftRevision,response:Response,user=Depends(report_reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=conn.execute("SELECT revision FROM report_drafts WHERE id=%s AND owner_id=%s FOR UPDATE",(did,user["id"])).fetchone()
         if not row:raise HTTPException(404,"Borrador no disponible")
         if row[0]!=body.expected_revision:raise HTTPException(409,"Revisión desactualizada")
@@ -1191,6 +1200,7 @@ def export_report_docx(did:int,response:Response,expected_revision:int,user=Depe
 @router.delete("/reports/drafts/{did}")
 def delete_report_draft(did:int,user=Depends(report_reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=conn.execute("DELETE FROM report_drafts WHERE id=%s AND owner_id=%s RETURNING id",(did,user["id"])).fetchone()
         if not row:raise HTTPException(404,"Borrador no disponible")
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"report_draft_deleted:{did}:teacher:{user['id']}",))
@@ -1272,6 +1282,7 @@ def save_manual_levels(conn,cid,pos,qid,user,q,levels):
 @router.put("/convocations/{cid}/correction/{pos}/{qid}")
 def manual_save(cid:int,pos:int,qid:str,body:ManualInput,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         q,item,_=manual_question(conn,cid,pos,qid,user)
         if item[2]!=body.expected_revision:raise HTTPException(409,"Otra corrección ha modificado la respuesta")
         score,maximum=save_manual_levels(conn,cid,pos,qid,user,q,body.levels)
@@ -1312,6 +1323,7 @@ def create_ai_proposal(cid:int,pos:int,qid:str,body:AiProposalInput,response:Res
     from ai_provider import propose_correction
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         q,item,_=ai_assigned_question(conn,cid,pos,qid,user)
         require_editable(conn,cid)
         if item[2]!=body.expected_revision:raise HTTPException(409,"Otra corrección ha modificado la respuesta")
@@ -1319,6 +1331,7 @@ def create_ai_proposal(cid:int,pos:int,qid:str,body:AiProposalInput,response:Res
     # a separately inspected text; no database lock is held during inference.
     draft=propose_correction(body.model,q["prompt"],body.reviewed_answer,q["rubric"],q["points"])
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         _,current,_=ai_assigned_question(conn,cid,pos,qid,user)
         require_editable(conn,cid)
         if current[2]!=body.expected_revision:raise HTTPException(409,"La corrección cambió durante la generación")
@@ -1351,6 +1364,7 @@ class AiReviewInput(BaseModel):
 def review_ai_proposal(cid:int,pos:int,qid:str,pid:int,body:AiReviewInput,response:Response,user=Depends(corrector)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         q,item,_=ai_assigned_question(conn,cid,pos,qid,user)
         proposal=conn.execute("""SELECT state,source_revision,levels FROM ai_correction_proposals
             WHERE id=%s AND convocation_id=%s AND position=%s AND question_id=%s FOR UPDATE""",(pid,cid,pos,qid)).fetchone()
@@ -1405,6 +1419,7 @@ def grouped_detail(cid:int,pos:int,gid:str,response:Response,user=Depends(reader
 @router.put("/convocations/{cid}/grouped-correction/{pos}/{gid}")
 def grouped_save(cid:int,pos:int,gid:str,body:ManualInput,user=Depends(reader)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         group,item,responses=grouped_question(conn,cid,pos,gid,user)
         require_editable(conn,cid)
         if item[0]=="omitted":raise HTTPException(409,"Bloque completamente omitido")
