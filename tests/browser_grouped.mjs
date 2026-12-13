@@ -14,7 +14,7 @@ try {
  questions[0].content.difficulty_basis="documented";
  questions[1].content.curriculum={profile:"Perfil B",specific_competencies:["CE1"]};
  questions[1].content.difficulty="intermediate";
- let saved, savedRubric, savedQuestion;
+ let saved, savedRubric, savedQuestion, inlineQuestion, inlineRevision;
  const profileFixture={schema_version:1,key:"ci-browser-profile",title:"Perfil sintético navegador",reference_kind:"synthetic_training",academic_year:null,references:[],presentation:{template:"modern",layout:"columns",density:"comfortable",palette:"neutral",show_timer:true,show_progress:true},structure:{modes:["training"],durations:[30,45],default_duration:45,listening_modes:["individual"],warning_minutes:[5,1]}};
  let profileEntries=[{id:701,owner_id:1,version_id:702,revision:1,key:profileFixture.key,status:"approved",content:profileFixture}];
  let profileImported=null;
@@ -51,7 +51,9 @@ try {
    else data={id:77,subject_id:1,revision:1,payload:{subject_id:1,code:"CI-HISTORIC",title:"Modelo histórico",instructions:"",result_scale:100,units:[{title:"Unidad histórica",stimulus_version_id:null,question_version_ids:[101,102],grouped_rubrics:[{title:"Bloque histórico",rubric_version_id:9,question_version_ids:[101,102]}],weight:null,points_override:{}}],evaluation:{mode:"faithful",duration_minutes:60,warning_minutes:[10,5,1]}}};
   }
   else if(path==="/api/teacher/bank/questions/versions/101/detail"||path==="/api/teacher/bank/questions/versions/102/detail"){historicalReads++;data=oldQuestions.find(q=>q.version_id===Number(path.split("/").at(-2)));}
-  else if(path==="/api/teacher/bank/questions"){if(method==="POST"){savedQuestion=route.request().postDataJSON();data={id:90,version_id:91,version:1};}else data={questions:questions.map(q=>({...q,subject_id:1,content:{...q.content,tags:[]}})),user_id:1};}
+  else if(path==="/api/teacher/bank/questions/versions/191/detail")data={id:190,version_id:191,version:1,subject_id:1,owner_id:1,review_status:"draft",content:inlineQuestion};
+  else if(path==="/api/teacher/bank/questions/190/versions"&&method==="POST"){inlineRevision=route.request().postDataJSON();data={id:190,version_id:192,version:2};}
+  else if(path==="/api/teacher/bank/questions"){if(method==="POST"){savedQuestion=route.request().postDataJSON();if(savedQuestion.title==="Pregunta integrada CI"){inlineQuestion=savedQuestion;data={id:190,version_id:191,version:1};}else data={id:90,version_id:91,version:1};}else data={questions:[...questions.map(q=>({...q,subject_id:1,content:{...q.content,tags:[]}})),...(inlineQuestion?[{id:190,version_id:inlineRevision?192:191,version:inlineRevision?2:1,subject_id:1,owner_id:1,review_status:"draft",content:inlineRevision??inlineQuestion}]:[])],user_id:1};}
   else if(path==="/api/teacher/ai/configuration")data={enabled:false,models:[]};
   else if(path==="/api/teacher/ai/batches")data={batches:[]};
   else if(/^\/api\/teacher\/bank\/questions\/versions\/\d+\/review$/.test(path)){await route.fulfill({status:404,json:{detail:"Sin revisión sintética"}});return;}
@@ -174,6 +176,27 @@ try {
  await page.getByRole("button",{name:"Eliminar unidad",exact:true}).click();
  assert.equal(await unitNav.getByRole("button").count(),1);
  console.log("Focused unit navigation and complete exam preview passed (mock API)");
+ await page.getByRole("button",{name:"Crear pregunta para esta unidad",exact:true}).click();
+ const inline=page.locator(".builder-inline-question");
+ await inline.getByLabel("Título",{exact:true}).fill("Pregunta integrada CI");
+ await inline.getByLabel("Enunciado",{exact:true}).fill("Pregunta de respuesta escrita");
+ await inline.getByLabel("Tipo",{exact:true}).selectOption("open_text");
+ await inline.getByLabel("Rúbrica",{exact:true}).selectOption("10");
+ await inline.getByRole("button",{name:"Guardar borrador",exact:true}).click();
+ await inline.waitFor({state:"detached"});
+ const created=page.locator(".builder-question-list>li").filter({hasText:"Pregunta integrada CI"});
+ await created.waitFor();
+ assert.equal(inlineQuestion.subject_id,1);
+ await created.getByRole("button",{name:"Editar pregunta",exact:true}).click();
+ await inline.getByLabel("Enunciado",{exact:true}).fill("Enunciado revisado CI");
+ await inline.getByRole("button",{name:"Guardar borrador",exact:true}).click();
+ await inline.waitFor({state:"detached"});
+ assert.equal(inlineRevision.expected_version,1);
+ assert.equal(inlineRevision.prompt,"Enunciado revisado CI");
+ assert.equal(inlineQuestion.prompt,"Pregunta de respuesta escrita");
+ await created.getByRole("button",{name:"Quitar",exact:true}).click();
+ console.log("Inline question creation and revision passed (mock API)");
+
  const unitCoverage=page.locator("details").filter({has:page.locator("summary").getByText("Cobertura curricular de la unidad",{exact:true})});
  const examCoverage=page.locator("details").filter({has:page.locator("summary").getByText("Cobertura curricular del examen",{exact:true})});
  for(const panel of [unitCoverage,examCoverage]){
