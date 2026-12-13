@@ -519,6 +519,64 @@ def convert_exam_tables(tables):
     except (ValueError,TypeError,KeyError,ValidationError) as exc:
         raise HTTPException(422,"Datos tabulares incompatibles: revise claves, orden, opciones y rúbricas") from exc
 
+def decode_exam_xlsx(raw:bytes):
+    """Read the six-sheet authoring contract; no formula evaluation or file extraction."""
+    import io,zipfile,stat
+    from xml.etree import ElementTree as ET
+    from openpyxl import load_workbook
+    from openpyxl.utils.exceptions import InvalidFileException
+    caps={"Prueba":1,"Unidades":20,"Preguntas":100,"Opciones":800,"Rubricas":100,"Niveles":20000}
+    try:
+        if len(raw)>2*1024*1024:raise ValueError()
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            entries=archive.infolist()
+            if len(entries)>100 or sum(x.file_size for x in entries)>8*1024*1024:raise ValueError()
+            names=set()
+            for item in entries:
+                name=item.filename
+                if name in names or item.flag_bits&1 or stat.S_ISLNK(item.external_attr>>16) or name.startswith("/") or "\\" in name or ".." in name.split("/"):raise ValueError()
+                names.add(name)
+                if any(s in name.lower() for s in ("vbaproject","externallinks/","embeddings/","activex/")):raise ValueError()
+                if name.endswith((".xml",".rels")):
+                    data=archive.read(item)
+                    if b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():raise ValueError()
+                    if name.endswith(".rels"):
+                        root=ET.fromstring(data)
+                        if any(e.get("TargetMode","").lower()=="external" for e in root):raise ValueError()
+        workbook=load_workbook(io.BytesIO(raw),read_only=True,data_only=False,keep_links=False)
+        try:
+            if set(workbook.sheetnames)!=set(EXCEL_COLUMNS):raise ValueError()
+            tables={}
+            for name,columns in EXCEL_COLUMNS.items():
+                sheet=workbook[name]
+                if sheet.max_row is None or sheet.max_column is None or sheet.max_row>caps[name]+1 or sheet.max_column>len(columns):raise ValueError()
+                rows=sheet.iter_rows(max_col=len(columns))
+                header=next(rows,None)
+                if header is None or tuple(cell.value for cell in header)!=columns:raise ValueError()
+                result=[]
+                for row in rows:
+                    if any(cell.data_type in ("f","e") or (cell.value is not None and not isinstance(cell.value,(str,int,float))) for cell in row):raise ValueError()
+                    values=[cell.value for cell in row]
+                    if any(v is not None for v in values):result.append(dict(zip(columns,values)))
+                tables[name]=result
+            return convert_exam_tables(tables)
+        finally:
+            workbook.close()
+    except (ValueError,TypeError,KeyError,AttributeError,IndexError,OverflowError,RuntimeError,zipfile.BadZipFile,InvalidFileException,ET.ParseError,UnicodeError) as exc:
+        raise HTTPException(422,"Excel incompatible: utilice la plantilla de seis hojas sin fórmulas ni vínculos externos") from exc
+
+@router.post("/exam-drafts/import-xlsx",status_code=201)
+async def import_exam_xlsx(request:Request,user=Depends(manager)):
+    from starlette.concurrency import run_in_threadpool
+    if request.headers.get("content-type","").split(";")[0] not in ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/octet-stream"):
+        raise HTTPException(415,"Se requiere un archivo XLSX")
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>2*1024*1024:raise HTTPException(413,"Excel superior a 2 MiB")
+        raw.extend(chunk)
+    body=await run_in_threadpool(decode_exam_xlsx,bytes(raw))
+    return await run_in_threadpool(import_exam_package,body,user)
+
 def decode_portable_zip(raw:bytes):
     """Read a strictly bounded archive without extracting files to disk."""
     import io,zipfile,json,base64,re,stat
