@@ -407,7 +407,29 @@ def aggregate_snapshot(snapshot):
     # Suppress the whole breakdown when a nonempty complementary cell is too small.
     cells=[len(rows)-len(submitted),len(submitted)-len(complete),len(complete)-len(ratios),len(ratios)]
     suppressed=len(rows)<MIN_AGGREGATE_SIZE or any(0<n<MIN_AGGREGATE_SIZE for n in cells)
-    return {"suppressed":suppressed,"minimum_cell_size":MIN_AGGREGATE_SIZE,
+    # Only release distributions whose nonempty bins meet the privacy threshold.
+    # Withhold complementary statistics together when the distribution is unsafe.
+    bands=[{"label":"0–<25","count":0},{"label":"25–<50","count":0},{"label":"50–<75","count":0},{"label":"75–100","count":0}]
+    for ratio in ratios:
+        bands[min(3,max(0,int(ratio//25)))]["count"]+=1
+    distribution_suppressed=suppressed or any(0<b["count"]<MIN_AGGREGATE_SIZE for b in bands)
+    # Median and dispersion are withheld for small cohorts even when the mean is available.
+    detailed=not distribution_suppressed and len(ratios)>=2*MIN_AGGREGATE_SIZE
+    median=dispersion=None
+    if detailed:
+        ordered=sorted(ratios)
+        n=len(ordered)
+        median=(ordered[(n-1)//2]+ordered[n//2])/2
+        mean=sum(ordered)/n
+        dispersion=(sum((x-mean)**2 for x in ordered)/n).sqrt()
+    def rounded(value):
+        return float(value.quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)) if value is not None else None
+    return {"distribution_suppressed":distribution_suppressed,
+        "distribution":[{"label":b["label"],"count":None if distribution_suppressed else b["count"]} for b in bands],
+        "median_percent":rounded(median),"population_sd_percent":rounded(dispersion),
+        "participation_percent":rounded(Decimal(len(submitted))*100/len(rows)) if not suppressed and rows else None,
+        "completion_percent":rounded(Decimal(len(complete))*100/len(submitted)) if not suppressed and submitted else None,
+        "suppressed":suppressed,"minimum_cell_size":MIN_AGGREGATE_SIZE,
         "registered":None if suppressed else len(rows),
         "submitted":None if suppressed else len(submitted),
         "evaluation_complete":None if suppressed else len(complete),
