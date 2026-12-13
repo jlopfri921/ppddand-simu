@@ -269,6 +269,44 @@ def correction_integrity(snapshot):
             if item.get("response_code_missing"):missing_codes+=1
     return {"inconsistency_count":len(findings),"findings":findings[:1000],"truncated":len(findings)>1000,"missing_response_codes":missing_codes}
 
+def validation_state(conn,cid):
+    row=conn.execute("SELECT validated_by,validated_at,history_acknowledged,note FROM correction_validation WHERE convocation_id=%s",(cid,)).fetchone()
+    return {"validated":bool(row),"validated_by":row[0] if row else None,"validated_at":row[1] if row else None,"history_acknowledged":row[2] if row else None,"note":row[3] if row else None}
+
+def require_editable(conn,cid):
+    if validation_state(conn,cid)["validated"]:raise HTTPException(409,"Corrección validada; solicite reapertura al gestor")
+
+class ValidationInput(BaseModel):
+    note:str=Field(min_length=10,max_length=1000)
+    acknowledge_discrepancies:bool=False
+
+@router.put("/convocations/{cid}/correction-validation")
+def validate_correction(cid:int,body:ValidationInput,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        row=access(conn,cid,user,True)
+        require_editable(conn,cid)
+        snapshot=correction_snapshot(conn,cid,row)
+        submitted=[p for p in snapshot["participants"] if p["submitted"]]
+        integrity=correction_integrity(snapshot)
+        if not snapshot["corrected"] or not submitted or any(not p["evaluation_complete"] for p in submitted):raise HTTPException(409,"Existen evaluaciones pendientes o no hay entregas")
+        if integrity["inconsistency_count"]:raise HTTPException(409,"Existen inconsistencias de puntuación")
+        count=conn.execute("""SELECT count(*) FROM correction_history WHERE convocation_id=%s AND previous_teacher_id IS NOT NULL AND previous_teacher_id<>teacher_id AND (previous_levels IS DISTINCT FROM new_levels OR previous_score IS DISTINCT FROM new_score)""",(cid,)).fetchone()[0]
+        if count and not body.acknowledge_discrepancies:raise HTTPException(409,"Revise y confirme las discrepancias")
+        if len(body.note.strip())<10:raise HTTPException(422,"Indique una justificación")
+        conn.execute("INSERT INTO correction_validation(convocation_id,validated_by,history_acknowledged,note) VALUES (%s,%s,%s,%s)",(cid,user["id"],count,body.note.strip()))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"correction_validated:{cid}:teacher:{user['id']}",))
+        return validation_state(conn,cid)
+
+@router.post("/convocations/{cid}/correction-validation/reopen")
+def reopen_correction(cid:int,body:ValidationInput,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        access(conn,cid,user,True)
+        if len(body.note.strip())<10:raise HTTPException(422,"Indique el motivo de reapertura")
+        if not validation_state(conn,cid)["validated"]:raise HTTPException(409,"La corrección no está validada")
+        conn.execute("DELETE FROM correction_validation WHERE convocation_id=%s",(cid,))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"correction_reopened:{cid}:teacher:{user['id']}:reason:{body.note.strip()}",))
+        return validation_state(conn,cid)
+
 @router.get("/convocations/{cid}/correction")
 def results(cid:int,response:Response,user=Depends(reader)):
     response.headers["Cache-Control"]="no-store"
@@ -276,6 +314,8 @@ def results(cid:int,response:Response,user=Depends(reader)):
         row=access(conn,cid,user)
         snapshot=correction_snapshot(conn,cid,row)
         snapshot["integrity"]=correction_integrity(snapshot)
+        snapshot["validation"]=validation_state(conn,cid)
+        snapshot["can_validate"]="manager" in user["roles"] and bool(conn.execute("SELECT 1 FROM convocations WHERE id=%s AND created_by=%s",(cid,user["id"])).fetchone())
         return snapshot
 
 
@@ -863,6 +903,7 @@ def correction_history(cid:int,response:Response,user=Depends(reader)):
         "discrepancy":pt is not None and pt!=t and (pl!=nl or ps!=ns)} for p,k,i,r,t,pt,pl,nl,ps,ns,at in rows[:1000]],"truncated":len(rows)>1000}
 
 def save_manual_levels(conn,cid,pos,qid,user,q,levels):
+    require_editable(conn,cid)
     rubric=Rubric.model_validate(q["rubric"])
     if len(levels)!=len(rubric.criteria) or any(not 0<=n<len(c.levels) for n,c in zip(levels,rubric.criteria)):raise HTTPException(422,"Niveles no válidos")
     score=sum(c.levels[n].points for n,c in zip(levels,rubric.criteria))
@@ -1010,6 +1051,7 @@ def grouped_detail(cid:int,pos:int,gid:str,response:Response,user=Depends(reader
 def grouped_save(cid:int,pos:int,gid:str,body:ManualInput,user=Depends(reader)):
     with psycopg.connect() as conn:
         group,item,responses=grouped_question(conn,cid,pos,gid,user)
+        require_editable(conn,cid)
         if item[0]=="omitted":raise HTTPException(409,"Bloque completamente omitido")
         if item[2]!=body.expected_revision:raise HTTPException(409,"Otra corrección ha modificado el grupo")
         rubric=Rubric.model_validate(group["rubric"])
