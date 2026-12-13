@@ -24,7 +24,10 @@ class SubjectInput(BaseModel):
     name: str = Field(min_length=1,max_length=120)
     language: str | None = Field(default=None,max_length=35,pattern=r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
 
+GradeCode = Literal['primary_1','primary_2','primary_3','primary_4','primary_5','primary_6','eso_1','eso_2','eso_3','eso_4','bach_1','bach_2','other']
+
 class GroupInput(BaseModel):
+    grade_code: GradeCode | None = None
     year_id: int
     name: str = Field(min_length=1,max_length=100)
     capacity: int | None = Field(default=None,ge=1,le=2147483647)
@@ -107,7 +110,7 @@ def add_group(body:GroupInput):
     try:
         with psycopg.connect() as conn:
             capacity,exceptional,reason=capacity_values(conn,body.capacity,body.capacity_reason)
-            row=conn.execute("INSERT INTO training_groups(year_id,name,capacity,exceptional_authorized,capacity_reason) VALUES (%s,%s,%s,%s,%s) RETURNING id",(body.year_id,body.name.strip(),capacity,exceptional,reason)).fetchone()
+            row=conn.execute("INSERT INTO training_groups(year_id,name,capacity,exceptional_authorized,capacity_reason,grade_code) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id",(body.year_id,body.name.strip(),capacity,exceptional,reason,body.grade_code)).fetchone()
             audit(conn,f"training_group_created:{row[0]}:capacity:{capacity}:reason:{reason}")
         return {"id":row[0]}
     except UniqueViolation:
