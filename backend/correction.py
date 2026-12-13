@@ -658,16 +658,24 @@ def analysis_competencies(cid:int,response:Response,user=Depends(analyst)):
 
 report_reader=require_roles("results","leadership")
 
+class ReportSections(BaseModel):
+    model_config={"extra":"forbid"}
+    statistics:bool=True
+    competencies:bool=True
+    improvement_plan:bool=True
+
 class ReportRequest(BaseModel):
     model_config={"extra":"forbid","str_strip_whitespace":True}
     convocation_id:int=Field(gt=0)
     recipient:Literal["direction","etcp","faculty","department","other"]
     recipient_detail:str|None=Field(default=None,min_length=1,max_length=150)
     purpose:str=Field(min_length=1,max_length=500)
+    sections:ReportSections=Field(default_factory=ReportSections)
     @model_validator(mode="after")
     def check_recipient(self):
         if self.recipient in ("department","other") and not self.recipient_detail:
             raise ValueError("Identifique el destinatario")
+        if not any(self.sections.model_dump().values()):raise ValueError("Seleccione al menos una sección de contenido")
         return self
 
 @router.get("/reports/convocations")
@@ -698,7 +706,7 @@ def report_preview(body:ReportRequest,response:Response,user=Depends(report_read
         "generated_at":datetime.now(timezone.utc).isoformat(),
         "recipient":body.recipient,"recipient_detail":body.recipient_detail,"purpose":body.purpose,
         "scope":{"convocation_id":row[0],"exam_version_id":row[2],"scheduled_at":row[3],"subject":row[4],"group":row[5],"academic_start_year":row[6],"grade_code":row[7],"center_name":row[8]},
-        "statistics":stats,"competencies":competencies,
+        "statistics":stats,"competencies":competencies,"sections":body.sections.model_dump(),
         "methodology":"Media de porcentajes individuales válidos, con ponderación por unidad cuando procede. Indicadores curriculares descriptivos, no escalas calibradas.",
         "limitations":["Resultados de simulación, no oficiales.","Supresión de celdas pequeñas y complementarias.","No se acredita comparabilidad externa ni causalidad.","Borrador sujeto a revisión humana; no implica envío ni concede acceso al destinatario."],
         "external_comparison_enabled":False}
@@ -803,33 +811,41 @@ def render_report_content(draft,line,heading,field):
     field("Convocatoria y versión",f'{scope["convocation_id"]} / {scope["exam_version_id"]}')
     field("Generado",report["generated_at"])
     field("Estado de la evaluación al generar el informe","Validada" if stats.get("validated") is True else "Provisional / no consta validación")
-    heading("1. Resultados agregados")
-    if stats["suppressed"]:line("Datos suprimidos por privacidad.")
-    else:
-        for key,label in (("registered","Inscritos"),("submitted","Entregadas"),("evaluation_complete","Evaluaciones completas"),("global_score_eligible","Resultados válidos"),("mean_percent","Rendimiento medio (%)")):
-            field(label,stats[key])
-    heading("2. Indicadores curriculares y competenciales")
-    if not report["competencies"]["indicators"]:line("No hay indicadores curriculares disponibles.")
-    for i in report["competencies"]["indicators"]:
-        line(f'{dimensions.get(i["dimension"],i["dimension"])}: {i["label"]}',"Heading3")
-        field("Perfil y base",f'{i["profile"] or "Sin perfil"} / {i["mapping_basis"]}')
-        field("Ítems o rúbricas",i["item_count"])
-        if i["suppressed"]:line("Datos suprimidos por privacidad.")
+    sections=report.get("sections") or {}
+    number=0
+    if sections.get("statistics",True):
+        number+=1
+        heading(f"{'{number}'}. Resultados agregados")
+        if stats["suppressed"]:line("Datos suprimidos por privacidad.")
         else:
-            field("Resultados válidos",i["eligible"])
-            field("Media (%)",i["mean_percent"])
-    heading("3. Propuestas y plan de mejora")
-    if not content["actions"]:line("No se han incorporado actuaciones.")
-    for n,a in enumerate(content["actions"],1):
-        line(f"Actuación {n} — pendiente de aprobación","Heading3")
-        e=a.get("evidence")
-        if e and not e["suppressed"]:field("Evidencia",f'{e["label"]} · {e["mean_percent"]} % (n={e["eligible"]})')
-        else:line("Observación docente sin indicador asociado.")
-        for key,label in (("need","Necesidad"),("action","Actuación"),("responsible","Responsable"),("deadline","Fecha prevista"),("indicator","Indicador"),("target","Meta"),("review","Revisión")):
-            field(label,a.get(key) or "Pendiente")
-    heading("4. Metodología")
+            for key,label in (("registered","Inscritos"),("submitted","Entregadas"),("evaluation_complete","Evaluaciones completas"),("global_score_eligible","Resultados válidos"),("mean_percent","Rendimiento medio (%)")):
+                field(label,stats[key])
+    if sections.get("competencies",True):
+        number+=1
+        heading(f"{'{number}'}. Indicadores curriculares y competenciales")
+        if not report["competencies"]["indicators"]:line("No hay indicadores curriculares disponibles.")
+        for i in report["competencies"]["indicators"]:
+            line(f'{dimensions.get(i["dimension"],i["dimension"])}: {i["label"]}',"Heading3")
+            field("Perfil y base",f'{i["profile"] or "Sin perfil"} / {i["mapping_basis"]}')
+            field("Ítems o rúbricas",i["item_count"])
+            if i["suppressed"]:line("Datos suprimidos por privacidad.")
+            else:
+                field("Resultados válidos",i["eligible"])
+                field("Media (%)",i["mean_percent"])
+    if sections.get("improvement_plan",True):
+        number+=1
+        heading(f"{'{number}'}. Propuestas y plan de mejora")
+        if not content["actions"]:line("No se han incorporado actuaciones.")
+        for n,a in enumerate(content["actions"],1):
+            line(f"Actuación {n} — pendiente de aprobación","Heading3")
+            e=a.get("evidence")
+            if e and not e["suppressed"]:field("Evidencia",f'{e["label"]} · {e["mean_percent"]} % (n={e["eligible"]})')
+            else:line("Observación docente sin indicador asociado.")
+            for key,label in (("need","Necesidad"),("action","Actuación"),("responsible","Responsable"),("deadline","Fecha prevista"),("indicator","Indicador"),("target","Meta"),("review","Revisión")):
+                field(label,a.get(key) or "Pendiente")
+    heading(f"{number+1}. Metodología")
     line(report["methodology"])
-    heading("5. Limitaciones")
+    heading(f"{number+2}. Limitaciones")
     for item in report["limitations"]:line(item)
 
 
