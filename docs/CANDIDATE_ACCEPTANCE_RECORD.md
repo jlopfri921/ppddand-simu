@@ -47,3 +47,7 @@ SHA evaluado: `12eb4759eb00915464946f6dc10eb1561834cc44`; esquema 0061. Los doce
 | Frontend dependency lock | [49127726960](https://github.com/jlopfri921/ppddand-simu/actions/runs/49127726960) | Superado |
 
 Pendientes: aceptación local, Ollama real, revisión visual y accesibilidad, autorización institucional, DNS/TLS/ACL, conservación y custodia, decisión de licencia propia y derechos de distribución. No hay autorización de publicación, etiqueta, fusión ni tratamiento de datos reales.
+
+## E12 — Resultado comunicado por el usuario (2026-12-13)
+
+42/42 comprobaciones comunicadas como correctas: diseño e interfaces 8/8; resoluciones y accesibilidad 10/10; seguridad 9/9; privacidad y auditoría 7/7; calidad general 8/8. Sin fallos comunicados. Referencia prevista del ensayo: 1.0.0-rc.1, SHA 12eb4759eb00915464946f6dc10eb1561834cc44. SHA efectivamente ejecutado y evidencias del entorno no verificados independientemente. Resultado declarado, no certificación formal de accesibilidad o seguridad. E1–E11 no se dan por aceptados por este registro. No autoriza publicación ni tratamiento de datos reales.
