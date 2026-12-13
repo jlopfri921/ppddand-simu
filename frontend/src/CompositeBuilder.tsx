@@ -1,3 +1,4 @@
+import {gradeOptions} from "./educationGrades";
 import {useEffect,useState,useRef} from "react";
 import QuestionBank from "./QuestionBank";
 import QuestionPreview,{type PreviewQuestion} from "./QuestionPreview";
@@ -7,7 +8,7 @@ import UnitListeningEditor from "./UnitListeningEditor";
 import UnitResources,{type VisualResources} from "./UnitResources";
 type Subject={id:number;name:string;code?:string};
 type CurriculumCoverage={profile?:string;specific_competencies?:string[];assessment_criteria?:string[];basic_knowledge?:string[];cognitive_processes?:string[];skill?:string;mapping_basis?:string};
-const gradeOptions=[...Array.from({length:6},(_,i)=>({code:`primary_${i+1}`,label:`${i+1}.º Primaria`})),...Array.from({length:4},(_,i)=>({code:`eso_${i+1}`,label:`${i+1}.º ESO`})),...Array.from({length:2},(_,i)=>({code:`bach_${i+1}`,label:`${i+1}.º Bachillerato`})),{code:"other",label:"Otros"}];
+
 type Question={id:number;version_id:number;version:number;review_status:string;content:{grade_code?:string|null;title:string;prompt:string;type:string;points:string;stimulus:string;curriculum?:CurriculumCoverage|null;difficulty?:string;difficulty_basis?:string}};
 function Coverage({ids,known,title}:{ids:number[];known:Record<number,Question>;title:string}){
  const unique=Array.from(new Set(ids)),loaded=unique.map(id=>known[id]).filter((q):q is Question=>!!q);
