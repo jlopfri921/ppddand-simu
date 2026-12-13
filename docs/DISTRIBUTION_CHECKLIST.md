@@ -75,3 +75,18 @@ SHA inspeccionado: `552065135fb911bfdd6e04109ba4041cb725c8fe`. Árbol Git recurs
 ## Herramienta interna de empaquetado
 
 Desde una copia Git autorizada con Python 3, ejecutar `python tools/build_source_package.py --commit SHA_COMPLETO --output ../ppdd-source-check` (sustituir SHA y elegir un directorio nuevo fuera del repositorio). Genera ZIP, SHA256SUMS y manifest.json; compara dos archivos y verifica todos los miembros contra blobs Git. Rechaza rutas restringidas, enlaces y colisiones de nombres. Un fallo puede dejar un directorio parcial: no distribuirlo. Workflow Source package checks comprueba rutas y empaquetado sin subir artefactos ni publicar. Es una nueva herramienta de distribución, no una prueba de derechos, contenido privado o aceptación funcional. Estado interno no aprobado hasta completar puertas de publicación.
+
+## F7.06.06a — Delimitación del paquete fuente (2026-12-13)
+
+Revisión documental del árbol Git no truncado de `1f0c85bbf63e7177cfed1615b9a07bb645dce6b3` y de frontend/Dockerfile, frontend/Dockerfile.student, backend/Dockerfile, THIRD_PARTY_NOTICES.md y SOURCE_COMPLIANCE.md. No se ha inspeccionado el contenido de cada blob ni generado un ZIP de esta revisión.
+
+| Elemento | Evidencia y alcance | Pendiente |
+|---|---|---|
+| Código y recetas | LICENSE Apache-2.0; manifiestos npm y Python, Dockerfiles y Compose versionados | Confirmar procedencia de código, fragmentos, CSS, documentación y ejemplos; conservar avisos originales si se incorporaron materiales ajenos |
+| Dependencias npm | Ambos Dockerfiles ejecutan npm ci y copian únicamente dist o dist-student al nginx final | Revisar avisos del bundle si se distribuye; comprobar ausencia efectiva de esbuild en imágenes, no inferirla solo de la receta |
+| Dependencias Python y APK | Dockerfile descarga dependencias y ffmpeg/poppler-utils, copia la etapa de construcción a scratch | Inventario efectivo y obligaciones de binarios si se distribuyen imágenes; scratch no elimina obligaciones |
+| Ejemplos educativos | Cuatro JSON versionados en examples/portable-exams; eng.json declara material sintético no oficial | Revisar los cuatro contenidos y su procedencia; la declaración no acredita por sí sola derechos |
+| Recursos oficiales | No se observan archivos de recursos oficiales por nombre en el árbol examinado | Inspeccionar contenido, rutas y exclusiones del ZIP exacto y revisar historial antes de abrir visibilidad |
+| Paquete fuente | Herramienta reproducible existente; no incluye dependencias descargadas durante instalación por diseño | Verificar ZIP exacto, avisos incorporados, SHA-256 y extracción limpia |
+
+**Puerta B (fuente):** mantener abierta hasta revisar procedencia y avisos de archivos efectivamente entregados, revisar recursos, verificar paquete exacto y completar aceptación y autorización de publicación. **Puerta C (imágenes):** diferida, no autorizada; conservar abiertas todas las obligaciones de avisos y fuentes correspondientes. Las evidencias históricas sobre @esbuild/linux-x64, ReportLab, Psycopg, FFmpeg y Poppler permanecen pendientes; no se declara compatibilidad jurídica global. No cambiar visibilidad, publicar, etiquetar ni fusionar.
