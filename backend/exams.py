@@ -570,6 +570,66 @@ def exam_xlsx_template(subject_code:str,user=Depends(manager)):
     workbook.close()
     return Response(content=output.getvalue(),media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",headers={"Content-Disposition":'attachment; filename="plantilla-prueba.xlsx"',"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
 
+def decode_exam_docx(raw:bytes):
+    """Read six explicitly named tables from a restricted OOXML Word document."""
+    import io,zipfile,stat
+    from xml.etree import ElementTree as ET
+    ns={"w":"http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    def cell_text(cell):
+        if cell.find(".//w:tbl",ns) is not None or cell.find(".//w:gridSpan",ns) is not None or cell.find(".//w:vMerge",ns) is not None:
+            raise ValueError()
+        return "\n".join("".join(t.text or "" for t in p.findall(".//w:t",ns)) for p in cell.findall("w:p",ns)).strip()
+    try:
+        if len(raw)>2*1024*1024:raise ValueError()
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            entries=archive.infolist()
+            if len(entries)>100 or sum(x.file_size for x in entries)>8*1024*1024:raise ValueError()
+            names=set()
+            for item in entries:
+                name=item.filename
+                if name in names or item.flag_bits&1 or stat.S_ISLNK(item.external_attr>>16) or name.startswith("/") or "\\" in name or ".." in name.split("/"):raise ValueError()
+                names.add(name)
+                if any(s in name.lower() for s in ("vbaproject","embeddings/","activex/","altchunk","word/media/")):raise ValueError()
+                if name.endswith((".xml",".rels")):
+                    data=archive.read(item)
+                    # Reject non-UTF8 XML and declarations before parsing.
+                    decoded=data.decode("utf-8-sig")
+                    if "\x00" in decoded or "<!DOCTYPE" in decoded.upper() or "<!ENTITY" in decoded.upper():raise ValueError()
+                    if name.endswith(".rels"):
+                        root=ET.fromstring(decoded)
+                        if any(e.get("TargetMode","").lower()=="external" for e in root):raise ValueError()
+            root=ET.fromstring(archive.read("word/document.xml").decode("utf-8-sig"))
+            body=root.find("w:body",ns)
+            if body is None:raise ValueError()
+            forbidden=("ins","del","fldSimple","fldChar","instrText","drawing","object","altChunk","sdt")
+            if any(body.find(".//w:"+tag,ns) is not None for tag in forbidden):raise ValueError()
+            tables={};heading=None
+            for node in body:
+                if node.tag=="{"+ns["w"]+"}p":
+                    heading="".join(t.text or "" for t in node.findall(".//w:t",ns)).strip()
+                elif node.tag=="{"+ns["w"]+"}tbl":
+                    if heading not in EXCEL_COLUMNS or heading in tables:raise ValueError()
+                    columns=EXCEL_COLUMNS[heading]
+                    rows=[[cell_text(cell) for cell in row.findall("w:tc",ns)] for row in node.findall("w:tr",ns)]
+                    if not rows or tuple(rows[0])!=columns or any(len(row)!=len(columns) for row in rows):raise ValueError()
+                    tables[heading]=[dict(zip(columns,row)) for row in rows[1:] if any(row)]
+                    heading=None
+            return convert_exam_tables(tables)
+    except (ValueError,TypeError,KeyError,AttributeError,IndexError,OverflowError,RuntimeError,zipfile.BadZipFile,ET.ParseError,UnicodeError) as exc:
+        raise HTTPException(422,"Word incompatible: utilice seis tablas identificadas, sin celdas combinadas, imágenes ni vínculos externos") from exc
+
+@router.post("/exam-drafts/import-docx",status_code=201)
+async def import_exam_docx(request:Request,user=Depends(manager)):
+    from starlette.concurrency import run_in_threadpool
+    if request.headers.get("content-type","").split(";")[0] not in ("application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/octet-stream"):
+        raise HTTPException(415,"Se requiere un archivo DOCX")
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>2*1024*1024:raise HTTPException(413,"Word superior a 2 MiB")
+        raw.extend(chunk)
+    body=await run_in_threadpool(decode_exam_docx,bytes(raw))
+    return await run_in_threadpool(import_exam_package,body,user)
+
 def decode_exam_xlsx(raw:bytes):
     """Read the six-sheet authoring contract; no formula evaluation or file extraction."""
     import io,zipfile,stat
