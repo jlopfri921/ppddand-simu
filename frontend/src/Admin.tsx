@@ -29,6 +29,10 @@ export default function Admin(){
  const [password,setPassword]=useState("");
  const [message,setMessage]=useState("");
  const [busy,setBusy]=useState(false);
+ const [maintenance,setMaintenance]=useState<{database:string;schema_revisions:string[];database_bytes:number;open_convocations:number;active_academic_years:number;backup_status:string;restore_method:string;read_only:boolean}|null>(null);
+ const [maintenanceError,setMaintenanceError]=useState(""),[maintenanceBusy,setMaintenanceBusy]=useState(false),[maintenanceChecked,setMaintenanceChecked]=useState("");
+ async function refreshMaintenance(){setMaintenanceBusy(true);setMaintenanceError("");setMaintenance(null);setMaintenanceChecked("");try{const d=await api("/institution/maintenance");if(d.read_only!==true||d.database!=="available"||!Array.isArray(d.schema_revisions)||!Number.isFinite(d.database_bytes))throw Error("Respuesta de diagnóstico incompatible");setMaintenance(d);setMaintenanceChecked(new Date().toLocaleString("es-ES",{timeZone:"Europe/Madrid"}))}catch(e){setMaintenanceError(e instanceof Error?e.message:"Diagnóstico no disponible")}finally{setMaintenanceBusy(false)}}
+
  const [year,setYear]=useState(()=>{const now=new Date();return now.getFullYear()-(now.getMonth()<8?1:0)});
  const [groupYearFilter,setGroupYearFilter]=useState("active"),[groupSearch,setGroupSearch]=useState(""),[subjectSearch,setSubjectSearch]=useState("");
  const [gradeFilter,setGradeFilter]=useState("all"),[stageFilter,setStageFilter]=useState("all");
@@ -86,7 +90,7 @@ export default function Admin(){
  <button disabled={busy}>Autorizar capacidad</button><button type="button" disabled={busy} onClick={()=>setEditing(null)}>Cancelar</button></form>}
  </>}
  {page==="teachers"&&<AdminTeachers onDirtyChange={setTeachersDirty}/>}
- {page==="maintenance"&&<article><h3>Mantenimiento y recuperación</h3><p>Las copias de seguridad y la recuperación administrativa se realizan desde la consola autorizada del servidor. No introduzca códigos privados en esta interfaz.</p><p>Consulte las guías de instalación y copias de seguridad de la distribución.</p></article>}
+ {page==="maintenance"&&<><h2>Mantenimiento y diagnóstico</h2><p>Consulta administrativa de solo lectura. No modifica la configuración ni interrumpe las pruebas.</p><article><h3>Estado del sistema</h3><button type="button" disabled={maintenanceBusy} onClick={()=>void refreshMaintenance()}>{maintenanceBusy?"Consultando…":"Consultar diagnóstico"}</button><p role="status">{maintenanceBusy?"Consultando estado del sistema":maintenanceError|| (maintenanceChecked?"Última consulta: "+maintenanceChecked:"Diagnóstico todavía no consultado")}</p>{maintenance&&<div className="admin-metrics">{[{label:"Base de datos",value:"Disponible"},{label:"Esquema instalado",value:maintenance.schema_revisions.join(", ")||"Sin revisión registrada"},{label:"Tamaño de base de datos",value:(maintenance.database_bytes/1048576).toLocaleString("es-ES",{maximumFractionDigits:2})+" MiB"},{label:"Convocatorias abiertas",value:maintenance.open_convocations},{label:"Cursos activos",value:maintenance.active_academic_years}].map(m=><div key={m.label}><small>{m.label}</small><p><strong>{m.value}</strong></p></div>)}</div>}{maintenance&&maintenance.active_academic_years!==1&&<p role="status">Revise la configuración del curso académico activo.</p>}</article><article><h3>Copias de seguridad y recuperación</h3><p><strong>Copias: no verificadas desde esta interfaz.</strong> El diagnóstico no comprueba archivos externos, su antigüedad ni la capacidad de restauración.</p><p>Realice las copias y la recuperación desde la consola autorizada del servidor siguiendo las guías de la distribución. No introduzca códigos privados en esta interfaz.</p>{maintenance&&maintenance.open_convocations>0&&<p role="status">Hay pruebas abiertas. Evite operaciones de mantenimiento que interrumpan el servicio.</p>}</article></>}
  </div></div>
  </>}</div>
 }
