@@ -55,7 +55,7 @@ def audit(conn,event):
 @router.get("")
 def get_config():
     with psycopg.connect(row_factory=dict_row) as conn:
-        return {"institution":conn.execute("SELECT name,code,locality,province,contact_email,ordinary_capacity,administrative_capacity FROM institution WHERE id=1").fetchone(),
+        return {"institution":conn.execute("SELECT name,code,locality,province,contact_email,ordinary_capacity,administrative_capacity,default_duration_minutes,default_visual_template FROM institution WHERE id=1").fetchone(),
                 "years":conn.execute("""SELECT y.*,
                     (SELECT count(*) FROM training_groups g WHERE g.year_id=y.id) AS group_count,
                     (SELECT count(*) FROM convocations c JOIN training_groups g ON g.id=c.group_id WHERE g.year_id=y.id AND c.status='draft') AS draft_count,
@@ -224,4 +224,16 @@ def update_group_grade(group_id:int,body:GroupGrade):
             raise HTTPException(409,"El nivel es incompatible con un examen vinculado")
         conn.execute("UPDATE training_groups SET grade_code=%s WHERE id=%s",(body.grade_code,group_id))
         audit(conn,f"group_grade_updated:{group_id}:{old[0]}:{body.grade_code}")
+    return {"ok":True}
+
+class InstitutionDefaults(BaseModel):
+    model_config={"extra":"forbid","strict":True}
+    default_duration_minutes:int=Field(ge=5,le=240)
+    default_visual_template:Literal["classic","modern"]
+
+@router.put("/defaults")
+def update_defaults(body:InstitutionDefaults):
+    with psycopg.connect() as conn:
+        conn.execute("UPDATE institution SET default_duration_minutes=%s,default_visual_template=%s WHERE id=1",(body.default_duration_minutes,body.default_visual_template))
+        audit(conn,f"institution_defaults_updated:{body.default_duration_minutes}:{body.default_visual_template}")
     return {"ok":True}
