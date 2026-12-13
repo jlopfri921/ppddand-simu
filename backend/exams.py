@@ -519,6 +519,57 @@ def convert_exam_tables(tables):
     except (ValueError,TypeError,KeyError,ValidationError) as exc:
         raise HTTPException(422,"Datos tabulares incompatibles: revise claves, orden, opciones y rúbricas") from exc
 
+@router.get("/exam-drafts/xlsx-template")
+def exam_xlsx_template(subject_code:str,user=Depends(manager)):
+    import io
+    from openpyxl import Workbook
+    from openpyxl.styles import Font,PatternFill,Alignment
+    from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.datavalidation import DataValidation
+    with psycopg.connect() as conn:
+        subject=conn.execute("SELECT code,name FROM subjects WHERE code=%s AND active",(subject_code,)).fetchone()
+        if not subject:raise HTTPException(422,"Materia no disponible")
+    samples={
+        "Prueba":[["DEMO-XLSX",subject[0],"Ejemplo de prueba","Lea y responda. Material sintético no oficial.",15,"training",100]],
+        "Unidades":[["U01",1,"Biblioteca escolar","La biblioteca abre dos tardes por semana.",100]],
+        "Preguntas":[["P01","U01",1,"single_choice","Comprensión","¿Cuántas tardes abre la biblioteca?",1,None,None,None,None,None,None,"basic"],
+                     ["P02","U01",2,"open_text","Justificación","Explique una ventaja de ampliar el horario.",2,None,None,"R01",None,None,None,"intermediate"]],
+        "Opciones":[["P01",1,"Una",0],["P01",2,"Dos",1],["P01",3,"Tres",0]],
+        "Rubricas":[["R01","Justificación",None]],
+        "Niveles":[["R01","Argumentación",1,"Insuficiente","No identifica una ventaja.",0],
+                   ["R01","Argumentación",2,"Parcial","Identifica una ventaja sin explicarla.",1],
+                   ["R01","Argumentación",3,"Completa","Identifica y explica una ventaja razonable.",2]],
+    }
+    workbook=Workbook()
+    workbook.remove(workbook.active)
+    for name,columns in EXCEL_COLUMNS.items():
+        sheet=workbook.create_sheet(name)
+        sheet.append(columns)
+        for row in samples[name]:sheet.append(row)
+        sheet.freeze_panes="A2"
+        sheet.auto_filter.ref=sheet.dimensions
+        sheet.sheet_view.showGridLines=False
+        for cell in sheet[1]:
+            cell.font=Font(bold=True,color="FFFFFF")
+            cell.fill=PatternFill("solid",fgColor="20543B")
+            cell.alignment=Alignment(wrap_text=True,vertical="center")
+        sheet.row_dimensions[1].height=30
+        for i,col in enumerate(columns,1):
+            sheet.column_dimensions[get_column_letter(i)].width=55 if col in ("instrucciones","estimulo","enunciado","descriptor") else 24
+        for row in sheet.iter_rows(min_row=2):
+            for cell in row:
+                cell.alignment=Alignment(wrap_text=True,vertical="top")
+                cell.fill=PatternFill("solid",fgColor="EFF6F1")
+            sheet.row_dimensions[row[0].row].height=45
+    for name,range_,choices in [("Preguntas","D2:D101","single_choice,multiple_choice,true_false,numeric,open_text"),("Preguntas","N2:N101","basic,intermediate,advanced"),("Prueba","F2","training,faithful"),("Opciones","D2:D801","0,1")]:
+        validation=DataValidation(type="list",formula1='"'+choices+'"',allow_blank=False,showErrorMessage=True)
+        workbook[name].add_data_validation(validation)
+        validation.add(range_)
+    output=io.BytesIO()
+    workbook.save(output)
+    workbook.close()
+    return Response(content=output.getvalue(),media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",headers={"Content-Disposition":'attachment; filename="plantilla-prueba.xlsx"',"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+
 def decode_exam_xlsx(raw:bytes):
     """Read the six-sheet authoring contract; no formula evaluation or file extraction."""
     import io,zipfile,stat
