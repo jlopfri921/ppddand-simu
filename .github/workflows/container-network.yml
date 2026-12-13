@@ -10,6 +10,7 @@ on:
       - deploy/Dockerfile.caddy
       - backend/Dockerfile
       - frontend/Dockerfile
+      - frontend/Dockerfile.student
       - frontend/.dockerignore
       - 'frontend/scripts/**'
       - frontend/package.json
@@ -28,31 +29,38 @@ jobs:
       - name: Validate normalized Compose topology
         run: |
           set -eu
-          unset BIND_HOST
+          unset BIND_HOST STUDENT_BIND_HOST HTTPS_PORT STUDENT_HTTPS_PORT HTTP_PORT
           mkdir -p evidence
-          for mode in http https ai https-ai; do
+          for mode in http https ai https-ai dual dual-ai; do
             case "$mode" in
               http) docker compose config --format json ;;
               https) docker compose -f compose.yml -f compose.https.yml config --format json ;;
               ai) docker compose -f compose.yml -f compose.ai.yml config --format json ;;
               https-ai) docker compose -f compose.yml -f compose.https.yml -f compose.ai.yml config --format json ;;
+              dual) docker compose -f compose.yml -f compose.https.yml -f compose.student.yml config --format json ;;
+              dual-ai) docker compose -f compose.yml -f compose.https.yml -f compose.student.yml -f compose.ai.yml config --format json ;;
             esac > "$RUNNER_TEMP/$mode.json"
           done
           python - <<'PY' | tee evidence/network-policy.txt
           import os,json,pathlib
-          for mode in ("http","https","ai","https-ai"):
+          for mode in ("http","https","ai","https-ai","dual","dual-ai"):
               d=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/f"{mode}.json").read_text())
               services=d["services"]
-              expected="gateway" if "https" in mode else "frontend"
-              assert set(services)==({"db","backend","frontend","gateway"} if expected=="gateway" else {"db","backend","frontend"})
+              dual=mode.startswith("dual")
+              expected="gateway" if "https" in mode or dual else "frontend"
+              expected_services={"db","backend","frontend"} | ({"gateway"} if expected=="gateway" else set()) | ({"student_frontend","student_gateway"} if dual else set())
+              assert set(services)==expected_services
+              published={expected:443 if expected=="gateway" else 80}
+              if dual: published["student_gateway"]=443
               for name,s in services.items():
                   assert not s.get("privileged"), (mode,name,"privileged")
                   assert s.get("network_mode") != "host", (mode,name,"host network")
                   assert s.get("pid") != "host", (mode,name,"host PID")
                   ports=s.get("ports",[])
-                  if name==expected:
+                  if name in published:
                       assert len(ports)==1 and ports[0].get("host_ip")=="127.0.0.1", (mode,name,ports)
-                      assert int(ports[0]["target"])==(443 if expected=="gateway" else 80)
+                      assert int(ports[0]["target"])==published[name]
+                      if dual: assert int(ports[0]["published"])==(8444 if name=="student_gateway" else 8443)
                   else:
                       assert not ports, (mode,name,"unexpected published ports")
               backend=services["backend"]
