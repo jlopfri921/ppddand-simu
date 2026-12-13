@@ -10,6 +10,13 @@ import psycopg
 router = APIRouter(prefix="/api/admin")
 hasher = PasswordHasher()
 COOKIE = "ppdd_admin"
+
+# All administrative credential mutations and login share this transaction lock.
+ADMIN_AUTH_LOCK = 27002026
+
+def lock_admin_auth(conn):
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (ADMIN_AUTH_LOCK,))
+
 def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -31,10 +38,11 @@ def status():
 
 @router.post("/login")
 def login(body: Login, response: Response):
-    now=datetime.now(timezone.utc)
     token=secrets.token_urlsafe(32)
     error=None
     with psycopg.connect() as conn:
+        lock_admin_auth(conn)
+        now=datetime.now(timezone.utc)
         guard=conn.execute("SELECT failures,blocked_until FROM admin_login_guard WHERE id=1 FOR UPDATE").fetchone()
         row=conn.execute("SELECT password_hash,configured FROM admin_credentials WHERE id=1").fetchone()
         if not row or not row[1]:
