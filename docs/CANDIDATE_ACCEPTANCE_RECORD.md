@@ -72,3 +72,17 @@ SHA evaluado: `c81e88879e6e5af5532b2641abc27ef9d3dcf631`, versión 1.0.0-rc.1, e
 | Secret review | [49142042610](https://github.com/jlopfri921/ppddand-simu/actions/runs/49142042610) | Superado |
 
 El empaquetador verificó rutas, repetición del ZIP, contenido frente a blobs Git y SHA256SUMS en un entorno temporal, sin publicación de artefactos. No se han repetido los doce workflows originales sobre este SHA: su evidencia permanece asociada a 12eb4759eb00915464946f6dc10eb1561834cc44. La aceptación E12 comunicada por el usuario (42/42) no acredita el entorno ni el SHA de ejecución; E1–E11 siguen pendientes. Pendientes igualmente cumplimiento de terceros y revisión del paquete final, autorización de publicación, y requisitos institucionales independientes. No se autoriza etiqueta, release ni fusión.
+
+## F7.06.07a — Consolidación de evidencias e integridad (2026-12-13)
+
+Comparación de árboles Git no truncados: 12eb4759eb00915464946f6dc10eb1561834cc44 (291 entradas) frente a 0fea60eb6bce03bfc108036c2c09af407786b6a5 (300 entradas). 21 rutas diferentes, 9 altas netas, ninguna modificación de backend, frontend, migraciones, Compose ni scripts de instalación. Cambios: 13 rutas documentales/licencia, cuatro de pruebas, tres workflows y un empaquetador. No equivale a repetir las pruebas sobre un SHA único.
+
+| Evidencia | SHA evaluado | Resultado |
+|---|---|---|
+| CI ampliado y carga | 1f0c85bbf63e7177cfed1615b9a07bb645dce6b3 | [49158821755](https://github.com/jlopfri921/ppddand-simu/actions/runs/49158821755), 43/43; 300 alumnos, 20 ciclos, cero errores en ciclos |
+| Recuperación BD | 1f0c85bbf63e7177cfed1615b9a07bb645dce6b3 | [49158821752](https://github.com/jlopfri921/ppddand-simu/actions/runs/49158821752), superada |
+| Empaquetador | bb037410033de35a93bc2fdbcbed79075ca77e18 | [49167052480](https://github.com/jlopfri921/ppddand-simu/actions/runs/49167052480), 7/7 |
+| Inventario dependencias | 29912efe2d2ea8853cefeca582080f5ceb3b1426 | [49167498619](https://github.com/jlopfri921/ppddand-simu/actions/runs/49167498619), superado, 52 registros y 59 avisos verificados |
+| CI corregido por error externo APT 403 | 5bf1ed84b131b0fdab6e494318d58bd666632c85 | [49167644260](https://github.com/jlopfri921/ppddand-simu/actions/runs/49167644260), pendiente de conclusión al registrar |
+
+Alcance de fuente autorizado, no publicación. Licencia upstream de esbuild conservada; revisión de procedencia, avisos y paquete exacto abierta. Imágenes precompiladas diferidas. E12 42/42 declaradas por titular, E1–E11 sin confirmar. No autorizar tratamiento real, etiqueta, fusión, publicación o cambio de visibilidad. Repetir controles requeridos sobre revisión definitiva y conservar evidencia. No prolongar desarrollo con funcionalidades nuevas salvo defectos verificados; priorizar aceptación pendiente.
