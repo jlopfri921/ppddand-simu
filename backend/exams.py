@@ -361,7 +361,7 @@ class WorkingDraft(BaseModel):
         return self
 
 # Portable complete exams use question positions, never database identifiers.
-from bank import LinkedQuestionPackage, PackageRubric, insert_linked_package
+from bank import LinkedQuestionPackage, PackageRubric, PackageImage, insert_linked_package
 
 from media import PortableAudio, prepare_portable_audio, insert_portable_audio
 
@@ -385,6 +385,7 @@ class PortableExamUnit(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     question_positions:list[int]=Field(min_length=1,max_length=100)
     points_override:dict[int,Decimal]=Field(default_factory=dict,max_length=100)
+    image_keys:list[str]=Field(default_factory=list,max_length=10)
     stimulus_key:str|None=Field(default=None,max_length=64)
     listening:PortableListening|None=None
     grouped_rubrics:list[PortableGroupedRubric]=Field(default_factory=list,max_length=20)
@@ -409,6 +410,7 @@ class PortableExam(BaseModel):
     result_scale:Literal[10,100,500,1000]|None=None
     audio:list[PortableAudio]=Field(default_factory=list,max_length=20)
     package:LinkedQuestionPackage
+    unit_images:dict[str,PackageImage]=Field(default_factory=dict,max_length=50)
     units:list[PortableExamUnit]=Field(min_length=1,max_length=20)
     @model_validator(mode="after")
     def check_layout(self):
@@ -423,6 +425,9 @@ class PortableExam(BaseModel):
         if any(w is not None for w in weights) and (any(w is None for w in weights) or sum(w for w in weights if w is not None)!=100):
             raise ValueError("Los pesos deben sumar 100")
         EvaluationPolicy(mode=self.mode,duration_minutes=self.duration_minutes,show_timer=self.show_timer,show_progress=self.show_progress,warning_minutes=self.warning_minutes if self.warning_minutes is not None else [n for n in (10,5,1) if n<self.duration_minutes])
+        import re
+        if len(self.unit_images)+len(self.package.images)>50 or any(not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",k) for k in self.unit_images):raise ValueError("Imágenes de unidad fuera de límites")
+        if {k for u in self.units for k in u.image_keys}!=set(self.unit_images) or any(len(set(u.image_keys))!=len(u.image_keys) for u in self.units):raise ValueError("Referencias de imágenes de unidad incompatibles")
         audio_refs=set()
         for unit in self.units:
             grouped={p for g in unit.grouped_rubrics for p in g.question_positions}
@@ -779,9 +784,11 @@ def decode_portable_zip(raw:bytes):
             if not isinstance(document,dict) or not isinstance(document.get("package"),dict):raise ValueError()
             images=document["package"].get("images",{})
             audio=document.get("audio",[])
+            unit_images=document.get("unit_images",{})
+            if not isinstance(unit_images,dict) or len(unit_images)>50:raise ValueError()
             if not isinstance(images,dict) or not isinstance(audio,list) or len(images)>50 or len(audio)>20:raise ValueError()
             used={"exam.json"}
-            for media in [*images.values(),*audio]:
+            for media in [*images.values(),*unit_images.values(),*audio]:
                 if not isinstance(media,dict) or "data_base64" in media:raise ValueError()
                 filename=media.pop("file",None)
                 if not isinstance(filename,str) or filename not in names-used:raise ValueError()
@@ -809,12 +816,13 @@ def prepare_exam_package(body:PortableExam):
     if sum(map(len,payloads.values()))>10*1024*1024:
         raise HTTPException(422,"Imágenes normalizadas superiores a 10 MiB")
     prepared_audio=prepare_portable_audio(body.audio)
-    if sum(map(len,payloads.values()))+sum(len(p) for _,p in prepared_audio)>10*1024*1024:
+    unit_payloads={k:image.verified_payload() for k,image in body.unit_images.items()}
+    if sum(map(len,payloads.values()))+sum(map(len,unit_payloads.values()))+sum(len(p) for _,p in prepared_audio)>10*1024*1024:
         raise HTTPException(422,"Recursos multimedia normalizados superiores a 10 MiB")
-    return payloads,prepared_audio
+    return payloads,prepared_audio,unit_payloads
 
 def inspect_exam_package(body:PortableExam):
-    payloads,prepared_audio=prepare_exam_package(body)
+    payloads,prepared_audio,unit_payloads=prepare_exam_package(body)
     with psycopg.connect() as conn:
         conn.execute("SET TRANSACTION READ ONLY")
         if not conn.execute("SELECT 1 FROM subjects WHERE code=%s AND active",(body.package.subject_code,)).fetchone():
@@ -825,7 +833,7 @@ def inspect_exam_package(body:PortableExam):
         "subject":body.package.subject_code,"grade_code":body.grade_code,"duration_minutes":body.duration_minutes,
         "mode":body.mode,"questions":len(body.package.questions),"units":len(body.units),
         "rubrics":len(body.package.rubrics)+sum(len(u.grouped_rubrics) for u in body.units),
-        "images":len(payloads),"audio":len(prepared_audio),
+        "images":len(payloads)+len(unit_payloads),"audio":len(prepared_audio),
         "warnings":["La importación repetirá las validaciones y comprobará la composición final. No acredita derechos de uso ni revisión docente."]}
 
 @router.post("/exam-drafts/validate-package")
@@ -853,7 +861,7 @@ async def validate_exam_file(kind:Literal["zip","xlsx","docx"],request:Request,r
 @router.post("/exam-drafts/import-package",status_code=201)
 def import_exam_package(body:PortableExam,user=Depends(manager)):
     from pydantic import ValidationError
-    payloads,prepared_audio=prepare_exam_package(body)
+    payloads,prepared_audio,unit_payloads=prepare_exam_package(body)
     try:
         with psycopg.connect() as conn:
             if conn.execute("SELECT 1 FROM exam_models WHERE code=%s",(body.code,)).fetchone():
@@ -865,6 +873,11 @@ def import_exam_package(body:PortableExam,user=Depends(manager)):
             imported=insert_linked_package(conn,package,user,payloads)
             ids=[q["version_id"] for q in imported["questions"]]
             audio_ids=insert_portable_audio(conn,imported["subject_id"],user,prepared_audio)
+            import hashlib
+            unit_image_ids={}
+            for k,image in body.unit_images.items():
+                raw=unit_payloads[k]
+                unit_image_ids[k]=conn.execute("""INSERT INTO bank_media(subject_id,owner_id,title,mime_type,sha256,payload,description,transcript,source_note) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(imported["subject_id"],user["id"],image.title,image.mime_type,hashlib.sha256(raw).hexdigest(),raw,image.description,"",("Importado sin acreditar: "+image.source_note)[:500])).fetchone()[0]
             units=[]
             for u in body.units:
                 groups=[]
@@ -873,7 +886,7 @@ def import_exam_package(body:PortableExam,user=Depends(manager)):
                     rv=conn.execute("INSERT INTO rubric_versions(rubric_id,version,content) VALUES (%s,1,%s) RETURNING id",(rid,Jsonb({**g.rubric.model_dump(mode="json"),"provenance":"imported_unverified"}))).fetchone()[0]
                     groups.append(GroupedRubricInput(title=g.title,question_version_ids=[ids[p] for p in g.question_positions],rubric_version_id=rv,competency_only=g.competency_only))
                 listening=ListeningPolicy(**u.listening.model_dump(exclude={"audio_positions"}),media_ids=[audio_ids[p] for p in u.listening.audio_positions]) if u.listening else None
-                units.append(UnitInput(title=u.title,question_version_ids=[ids[p] for p in u.question_positions],listening=listening,
+                units.append(UnitInput(title=u.title,question_version_ids=[ids[p] for p in u.question_positions],listening=listening,image_ids=[unit_image_ids[k] for k in u.image_keys],
                     stimulus_version_id=imported["stimulus_keys"].get(u.stimulus_key),weight=u.weight,grouped_rubrics=groups,points_override={ids[p]:v for p,v in u.points_override.items()},
                     geometries=u.geometries,expressions=u.expressions,charts=u.charts,tables=u.tables))
             model=CompositeModel(grade_code=body.grade_code,subject_id=imported["subject_id"],code=body.code,title=body.title,
@@ -972,8 +985,21 @@ def export_working_exam(did:int,expected_revision:int,user=Depends(manager)):
                 if model.subject_id!=row["subject_id"]:raise HTTPException(422,"Materia incompatible")
                 if model.evaluation.profile_version_id:
                     raise HTTPException(422,"El formato portable actual no conserva esta configuración temporal")
-                if any(u.image_ids for u in model.units):
-                    raise HTTPException(422,"El exportador todavía no admite imágenes de unidad")
+                import base64,hashlib
+                unit_images={}
+                image_keys={}
+                for mid in dict.fromkeys(mid for u in model.units for mid in u.image_ids):
+                    resource=conn.execute("""SELECT m.mime_type,m.sha256,m.payload,m.title,m.description,m.source_note,
+                        (SELECT decision FROM media_reviews WHERE media_id=m.id ORDER BY id DESC LIMIT 1) AS decision,
+                        EXISTS(SELECT 1 FROM released_media_transfers WHERE media_id=m.id) AS released
+                        FROM bank_media m WHERE m.id=%s AND m.subject_id=%s""",(mid,model.subject_id)).fetchone()
+                    if not resource or resource["mime_type"] not in ("image/png","image/jpeg") or resource["decision"]!="validated" or resource["released"] or resource["source_note"].startswith("Importado sin acreditar:"):
+                        raise HTTPException(422,"Imagen de unidad sin revisión favorable o de procedencia incompatible")
+                    raw=bytes(resource["payload"])
+                    if hashlib.sha256(raw).hexdigest()!=resource["sha256"]:raise HTTPException(422,"Integridad de imagen de unidad no válida")
+                    k=f"ui{len(unit_images)+1}"
+                    unit_images[k]=PackageImage(**{f:resource[f] for f in ("mime_type","sha256","title","description","source_note")},data_base64=base64.b64encode(raw).decode("ascii"))
+                    image_keys[mid]=k
                 ids=[vid for u in model.units for vid in u.question_version_ids]
                 package=build_linked_export(conn,ids)
                 subject=conn.execute("SELECT code FROM subjects WHERE id=%s",(model.subject_id,)).fetchone()
@@ -1002,8 +1028,8 @@ def export_working_exam(did:int,expected_revision:int,user=Depends(manager)):
                         rubric=PackageRubric.model_validate({k:v for k,v in dep["content"].items() if k in PackageRubric.model_fields})
                         groups.append(PortableGroupedRubric(title=g.title,question_positions=[ids.index(v) for v in g.question_version_ids],rubric=rubric,competency_only=g.competency_only))
                     listening=PortableListening(**u.listening.model_dump(exclude={"media_ids"}),audio_positions=[audio_ids.index(mid) for mid in u.listening.media_ids]) if u.listening else None
-                    units.append(PortableExamUnit(title=u.title,question_positions=positions,points_override={ids.index(vid):v for vid,v in u.points_override.items()},stimulus_key=stimulus_key,listening=listening,weight=u.weight,grouped_rubrics=groups,geometries=u.geometries,expressions=u.expressions,charts=u.charts,tables=u.tables))
-                result=PortableExam(schema_version=1,grade_code=model.grade_code,code=model.code,title=model.title,instructions=model.instructions,duration_minutes=model.evaluation.duration_minutes,mode=model.evaluation.mode,show_timer=model.evaluation.show_timer,show_progress=model.evaluation.show_progress,warning_minutes=model.evaluation.warning_minutes,result_scale=model.result_scale,package=package,units=units,audio=audio)
+                    units.append(PortableExamUnit(title=u.title,question_positions=positions,image_keys=[image_keys[mid] for mid in u.image_ids],points_override={ids.index(vid):v for vid,v in u.points_override.items()},stimulus_key=stimulus_key,listening=listening,weight=u.weight,grouped_rubrics=groups,geometries=u.geometries,expressions=u.expressions,charts=u.charts,tables=u.tables))
+                result=PortableExam(schema_version=1,grade_code=model.grade_code,code=model.code,title=model.title,instructions=model.instructions,duration_minutes=model.evaluation.duration_minutes,mode=model.evaluation.mode,show_timer=model.evaluation.show_timer,show_progress=model.evaluation.show_progress,warning_minutes=model.evaluation.warning_minutes,result_scale=model.result_scale,package=package,units=units,audio=audio,unit_images=unit_images)
                 prepare_exam_package(result)
             except ValidationError as exc:
                 raise HTTPException(422,"Borrador incompleto o incompatible con el formato portable") from exc
