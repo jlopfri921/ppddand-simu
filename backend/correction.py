@@ -595,6 +595,50 @@ def competency_snapshot(snapshot,model):
     return {"indicators":output,"minimum_cell_size":MIN_AGGREGATE_SIZE,"reference_kind":"simulator",
         "method":"descriptive_item_percentages","grouped_items_excluded_from_curriculum":len(grouped_members)}
 
+def item_analysis_snapshot(snapshot,model):
+    """Descriptive item and unit statistics; never return participant records."""
+    rows=snapshot["participants"]
+    submitted=[p for p in rows if p["submitted"]]
+    minimum=MIN_AGGREGATE_SIZE
+    def summarise(identifier,title,records,with_status=True):
+        eligible=[r for r in records if r["score"] is not None and r["max_score"] and r["max_score"]>0]
+        counts={status:sum(r.get("status")==status for r in eligible) for status in ("correct","partial","incorrect","omitted")} if with_status else {}
+        n=len(eligible)
+        cells=[n,len(rows)-n]+list(counts.values())
+        suppressed=aggregate_snapshot(snapshot)["suppressed"] or any(0<x<minimum for x in cells)
+        ratios=[Decimal(str(r["score"]))*100/Decimal(str(r["max_score"])) for r in eligible]
+        return {"id":identifier,"title":title,"eligible":None if suppressed else n,
+            "mean_percent":None if suppressed or not ratios else float((sum(ratios)/n).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)),
+            "counts":{k:None if suppressed else v for k,v in counts.items()},"suppressed":suppressed}
+    units=model.get("units",[])
+    grouped_members={qid for u in units for g in u.get("grouped_rubrics",[]) for qid in g["question_ids"]}
+    items=[]
+    for q in model.get("questions",[]):
+        if q["id"] in grouped_members:continue
+        items.append({**summarise(q["id"],q["prompt"],[i for p in submitted for i in p["items"] if i["question_id"]==q["id"]]),"kind":"question","unit_id":q.get("unit_id")})
+    for u in units:
+        for g in u.get("grouped_rubrics",[]):
+            items.append({**summarise(g["id"],g["title"],[i for p in submitted for i in p["grouped_items"] if i["group_id"]==g["id"]]),"kind":"competency" if g.get("competency_only") else "grouped","unit_id":u["id"]})
+    unit_rows=[summarise(u["id"],u["title"],[i for p in submitted for i in p["unit_results"] if i["id"]==u["id"]],False) for u in units]
+    # Conservative complementary suppression across all related item/unit outputs.
+    if any(i["suppressed"] for i in items+unit_rows):
+        for i in items+unit_rows:
+            i.update(suppressed=True,eligible=None,mean_percent=None,counts={k:None for k in i["counts"]})
+    return {"items":items,"units":unit_rows,"minimum_cell_size":minimum,"reference_kind":"simulator"}
+
+@router.get("/analysis/convocations/{cid}/items")
+def analysis_items(cid:int,response:Response,user=Depends(analyst)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        with conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            row=conn.execute("SELECT id,status,exam_version_id FROM convocations WHERE id=%s AND status='closed' AND exam_version_id IS NOT NULL",(cid,)).fetchone()
+            if not row:raise HTTPException(404,"Convocatoria cerrada no disponible")
+            model=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]
+            result=item_analysis_snapshot(correction_snapshot(conn,cid,row),model)
+            result["validated"]=validation_state(conn,cid)["validated"]
+            return result
+
 @router.get("/analysis/convocations/{cid}/competencies")
 def analysis_competencies(cid:int,response:Response,user=Depends(analyst)):
     response.headers["Cache-Control"]="no-store"
