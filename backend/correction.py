@@ -764,6 +764,21 @@ class ImprovementActionInput(BaseModel):
     indicator:str=Field(default="",max_length=500)
     target:str=Field(default="",max_length=500)
     review:str=Field(default="",max_length=500)
+    start_date:str=Field(default="",pattern=r"^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})?$")
+    review_date:str=Field(default="",pattern=r"^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})?$")
+    baseline:str=Field(default="",max_length=500)
+    followup_status:Literal["not_started","in_progress","completed","deferred"]="not_started"
+    followup_notes:str=Field(default="",max_length=500)
+    @model_validator(mode="after")
+    def check_schedule(self):
+        from datetime import date
+        try:
+            start,end,review=(date.fromisoformat(v) if v else None for v in (self.start_date,self.deadline,self.review_date))
+        except ValueError:
+            raise ValueError("Fecha de actuación no válida")
+        if start and end and start>end:raise ValueError("El inicio debe ser anterior o igual al plazo previsto")
+        if start and review and start>review:raise ValueError("La revisión no puede ser anterior al inicio")
+        return self
 
 class ReportDraftInput(BaseModel):
     model_config={"extra":"forbid"}
@@ -949,8 +964,10 @@ def render_report_content(draft,line,heading,field,chart=None):
             e=a.get("evidence")
             if e and not e["suppressed"]:field("Evidencia",f'{e["label"]} · {e["mean_percent"]} % (n={e["eligible"]})')
             else:line("Observación docente sin indicador asociado.")
-            for key,label in (("need","Necesidad"),("action","Actuación"),("responsible","Responsable"),("deadline","Fecha prevista"),("indicator","Indicador"),("target","Meta"),("review","Revisión")):
+            for key,label in (("need","Necesidad"),("action","Actuación"),("responsible","Responsable"),("start_date","Inicio previsto"),("deadline","Fecha prevista"),("baseline","Situación de partida"),("indicator","Indicador"),("target","Meta"),("review_date","Fecha de revisión"),("review","Revisión"),("followup_notes","Observaciones de seguimiento")):
                 field(label,a.get(key) or "Pendiente")
+            field("Estado de seguimiento declarado",{"not_started":"Sin iniciar","in_progress":"En curso","completed":"Realizada","deferred":"Aplazada"}.get(a.get("followup_status"),"No consta"))
+            line("El estado declarado no acredita aprobación ni ejecución verificada.")
     if sections.get("comparison",False):
         number+=1
         heading(f"{number}. Comparación y evolución")
