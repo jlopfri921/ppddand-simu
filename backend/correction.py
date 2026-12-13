@@ -731,7 +731,6 @@ def report_preview(body:ReportRequest,response:Response,user=Depends(report_read
     from datetime import datetime,timezone
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect() as conn:
-        recheck_teacher_write(conn,user)
         with conn.transaction():
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             row=conn.execute("""SELECT c.id,c.status,c.exam_version_id,c.scheduled_at,s.name,g.name,y.start_year,g.grade_code,(SELECT name FROM institution WHERE id=1),c.subject_id,c.group_id
