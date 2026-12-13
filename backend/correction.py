@@ -60,6 +60,44 @@ def corrector_workload(cid:int,response:Response,user=Depends(manager)):
             EXISTS(SELECT 1 FROM correction_runs WHERE convocation_id=%s) AS started""",(cid,cid,cid)).fetchone()
     return {"teachers":rows,"pending":pending}
 
+class TaskDistribution(BaseModel):
+    mode: str = Field(pattern="^(individual|grouped|participant|shared)$")
+
+@router.put("/convocations/{cid}/correctors/tasks")
+def distribute_tasks(cid:int,body:TaskDistribution,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        row=access(conn,cid,user,True)
+        if row[1]!="closed":raise HTTPException(409,"Cierre la convocatoria antes de distribuir tareas")
+        teachers=[r[0] for r in conn.execute("""SELECT a.teacher_id FROM convocation_correctors a JOIN teachers t ON t.id=a.teacher_id
+            WHERE a.convocation_id=%s AND t.enabled AND 'corrector'=ANY(t.roles) ORDER BY a.teacher_id""",(cid,)).fetchall()]
+        if body.mode!="shared" and not teachers:raise HTTPException(409,"Asigne correctores activos")
+        if body.mode!="shared" and not conn.execute("SELECT 1 FROM correction_runs WHERE convocation_id=%s",(cid,)).fetchone():raise HTTPException(409,"Ejecute primero la corrección automática")
+        conn.execute("DELETE FROM correction_tasks WHERE convocation_id=%s",(cid,))
+        tasks=[]
+        if body.mode!="shared":
+            tasks=conn.execute("""SELECT position,'individual',question_id FROM correction_items WHERE convocation_id=%s AND status='pending'
+                UNION ALL SELECT position,'grouped',group_id FROM grouped_correction_items WHERE convocation_id=%s AND status='pending' ORDER BY 2,3,1""",(cid,cid)).fetchall()
+            keys={}
+            for pos,kind,item in tasks:
+                key=pos if body.mode=="participant" else (kind,item) if body.mode=="individual" or (body.mode=="grouped" and kind=="grouped") else (kind,item,pos)
+                if key not in keys:keys[key]=teachers[len(keys)%len(teachers)]
+                conn.execute("INSERT INTO correction_tasks VALUES (%s,%s,%s,%s,%s)",(cid,pos,kind,item,keys[key]))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"correction_tasks:{cid}:{body.mode}:teacher:{user['id']}",))
+    return {"assigned_count":len(tasks),"mode":body.mode}
+
+@router.get("/convocations/{cid}/correctors/tasks")
+def list_tasks(cid:int,response:Response,user=Depends(reader)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        access(conn,cid,user)
+        rows=conn.execute("""SELECT x.position,x.kind,x.item_id,x.teacher_id FROM correction_tasks x
+            JOIN convocation_correctors a ON a.convocation_id=x.convocation_id AND a.teacher_id=x.teacher_id
+            JOIN teachers t ON t.id=a.teacher_id AND t.enabled AND 'corrector'=ANY(t.roles)
+            WHERE x.convocation_id=%s AND ((x.kind='individual' AND EXISTS(SELECT 1 FROM correction_items i WHERE i.convocation_id=x.convocation_id AND i.position=x.position AND i.question_id=x.item_id AND i.status='pending'))
+            OR (x.kind='grouped' AND EXISTS(SELECT 1 FROM grouped_correction_items g WHERE g.convocation_id=x.convocation_id AND g.position=x.position AND g.group_id=x.item_id AND g.status='pending')))
+            ORDER BY x.kind,x.item_id,x.position""",(cid,)).fetchall()
+    return {"teacher_id":user["id"],"tasks":[{"position":p,"kind":k,"item_id":i,"teacher_id":t} for p,k,i,t in rows]}
+
 @router.put("/convocations/{cid}/correctors")
 def assign(cid:int,body:Assignment,user=Depends(manager)):
     with psycopg.connect() as conn:
