@@ -4,6 +4,7 @@ from psycopg.rows import dict_row
 from fastapi import APIRouter,Depends,HTTPException,Response,Request
 from pydantic import BaseModel,Field,model_validator
 from teachers import require_roles, owned_draft
+from institution import GradeCode
 
 router=APIRouter(prefix="/api/teacher")
 manager=require_roles("manager")
@@ -33,6 +34,9 @@ def bind(cid:int,body:SelectVersion,user=Depends(manager)):
             raise HTTPException(409,"La campaña fija la versión común del modelo")
         if not conn.execute("SELECT 1 FROM convocations c JOIN exam_models m ON m.subject_id=c.subject_id JOIN exam_versions v ON v.model_id=m.id WHERE c.id=%s AND v.id=%s",(cid,body.exam_version_id)).fetchone():
             raise HTTPException(422,"Modelo incompatible con la materia")
+        grades=conn.execute("SELECT g.grade_code,v.content->>'grade_code' FROM convocations c JOIN training_groups g ON g.id=c.group_id CROSS JOIN exam_versions v WHERE c.id=%s AND v.id=%s",(cid,body.exam_version_id)).fetchone()
+        if grades and grades[1] is not None and grades[0]!=grades[1]:
+            raise HTTPException(422,"Modelo incompatible con el nivel educativo del grupo")
         conn.execute("UPDATE convocations SET exam_version_id=%s,duration_minutes=COALESCE((SELECT (content->\'evaluation\'->>\'duration_minutes\')::integer FROM exam_versions WHERE id=%s),duration_minutes) WHERE id=%s",(body.exam_version_id,body.exam_version_id,cid))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"exam_version_selected:{cid}:teacher:{user['id']}",))
     return {"ok":True}
@@ -241,6 +245,7 @@ class UnitInput(BaseModel):
         return self
 
 class CompositeModel(BaseModel):
+    grade_code:GradeCode|None=None
     subject_id:int=Field(gt=0)
     code:str=Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{2,39}$")
     title:str=Field(min_length=1,max_length=160)
@@ -289,12 +294,14 @@ def compose_units(conn,body):
             if row[0] in seen:raise HTTPException(422,"Una pregunta no puede aparecer varias veces")
             seen.add(row[0])
             data=row[1]
+            if body.grade_code is not None and data.get('grade_code')!=body.grade_code:
+                raise HTTPException(422,"Pregunta sin clasificar o de nivel educativo incompatible")
             # Do not silently discard a question's own stimulus.
             own=data.get("stimulus","")
             if common is not None and own and own!=common:raise HTTPException(422,"Estímulo de pregunta distinto del estímulo común")
             question={k:data[k] for k in ("type","prompt","options","points")}
             question.update({"id":f"q{len(questions)+1}","unit_id":uid,"bank_question_version_id":vid,"stimulus_text":"" if common is not None else own})
-            for k in ("correct_index","correct_indices","scoring","selection_score_rules","short_text_policy","left_items","gaps","case_sensitive","numeric_value","numeric_tolerance","image_id","image_alt","option_images","zones","table_headers","table_rows","rubric","rubric_version_id","response_coding","curriculum","competency","criterion","content_area","difficulty","difficulty_basis","difficulty_reference","reference_answer","reference_requires_review","provenance","ai_generation"):
+            for k in ("correct_index","correct_indices","scoring","selection_score_rules","short_text_policy","left_items","gaps","case_sensitive","numeric_value","numeric_tolerance","image_id","image_alt","option_images","zones","table_headers","table_rows","rubric","rubric_version_id","response_coding","curriculum","competency","criterion","content_area","difficulty","difficulty_basis","difficulty_reference","reference_answer","reference_requires_review","provenance","ai_generation","grade_code"):
                 if k in data:question[k]=data[k]
             original=Decimal(str(question["points"]))
             if vid in u.points_override and original<=0:raise HTTPException(422,"La rúbrica debe tener puntuación máxima positiva")
@@ -328,7 +335,7 @@ def compose_units(conn,body):
             if sum(Decimal(str(q["points"])) for q in questions if q["unit_id"]==uid)<=0:raise HTTPException(422,"Unidad ponderada sin puntuación positiva")
             unit["weight"]=float(u.weight)
         units.append(unit)
-    return {"schema_version":2,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.instructions},"units":units,"questions":questions,"result_scale":body.result_scale,"evaluation":evaluation_snapshot(conn,body.evaluation,[u.listening.mode for u in body.units if u.listening])}
+    return {"schema_version":2,"grade_code":body.grade_code,"provenance":"teacher_original","review_status":"technical_only","stimulus":{"type":"text","text":body.instructions},"units":units,"questions":questions,"result_scale":body.result_scale,"evaluation":evaluation_snapshot(conn,body.evaluation,[u.listening.mode for u in body.units if u.listening])}
 
 @router.post("/exam-models/composite",status_code=201)
 def create_composite(body:CompositeModel,user=Depends(manager)):
