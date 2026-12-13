@@ -528,23 +528,27 @@ def analysis_catalog(response:Response,user=Depends(analyst)):
     return {"convocations":rows,"limit":200,"reference_kind":"simulator"}
 
 @router.get("/analysis/comparison")
-def analysis_comparison(response:Response,exam_version_id:int, user=Depends(analyst)):
+def analysis_comparison(response:Response,exam_version_id:int, academic_start_year:int|None=None, grade_code:str|None=None, subject_id:int|None=None, validated_only:bool=False, user=Depends(analyst)):
     """Compare only fixed exam versions; do not pool repeated attempts or incompatible scales."""
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect() as conn:
         with conn.transaction():
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            candidates=conn.execute("""SELECT c.id,c.status,c.exam_version_id,c.scheduled_at,g.name,s.name
+            candidates=conn.execute("""SELECT c.id,c.status,c.exam_version_id,c.scheduled_at,g.name,s.name,g.id,y.start_year,g.grade_code,s.id
                 FROM convocations c JOIN training_groups g ON g.id=c.group_id
-                JOIN subjects s ON s.id=c.subject_id
+                JOIN subjects s ON s.id=c.subject_id JOIN academic_years y ON y.id=g.year_id
                 WHERE c.status='closed' AND c.exam_version_id=%s
-                ORDER BY c.scheduled_at DESC,c.id DESC LIMIT 51""",(exam_version_id,)).fetchall()
+                AND (%s::integer IS NULL OR y.start_year=%s)
+                AND (%s::text IS NULL OR (%s='unclassified' AND g.grade_code IS NULL) OR g.grade_code=%s)
+                AND (%s::integer IS NULL OR s.id=%s)
+                AND (NOT %s OR EXISTS(SELECT 1 FROM correction_validation v WHERE v.convocation_id=c.id))
+                ORDER BY c.scheduled_at DESC,c.id DESC LIMIT 51""",(exam_version_id,academic_start_year,academic_start_year,grade_code,grade_code,grade_code,subject_id,subject_id,validated_only)).fetchall()
             if not candidates:raise HTTPException(404,"Versión sin convocatorias cerradas")
             entries=[]
             for row in candidates[:50]:
                 stats=aggregate_snapshot(correction_snapshot(conn,row[0],row[:3]))
                 stats["validated"]=validation_state(conn,row[0])["validated"]
-                entries.append({"convocation_id":row[0],"scheduled_at":row[3],"group_name":row[4],"subject_name":row[5],"statistics":stats})
+                entries.append({"convocation_id":row[0],"scheduled_at":row[3],"group_name":row[4],"subject_name":row[5],"group_id":row[6],"academic_start_year":row[7],"grade_code":row[8],"subject_id":row[9],"statistics":stats})
     return {"exam_version_id":exam_version_id,"convocations":entries,"truncated":len(candidates)>50,
         "reference_kind":"simulator","aggregation":"separate_convocations","pooled_result":None}
 
