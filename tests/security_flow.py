@@ -1858,6 +1858,36 @@ assert list(saved_whole["payload"]["units"][0]["points_override"].values())==["2
 call(teacher,draft_path+"/"+str(created_whole["id"])+"/export-package?expected_revision=1",expected=422)
 print("Whole-exam prevalidation, permissions and persisted configuration passed",flush=True)
 
+# Exercise the common quota using a disposable manager, isolated from other fixtures.
+quota_staff=call(admin,"/api/admin/teachers","POST",{"idea_id":"ci_quota_manager","email":"quota@example.invalid","roles":["manager"]},201)
+quota_client=client()
+quota_password=secrets.token_urlsafe(24)
+call(quota_client,"/api/teacher/activate","POST",{"code":quota_staff["activation_code"],"password":quota_password})
+call(quota_client,"/api/teacher/login","POST",{"idea_id":"ci_quota_manager","password":quota_password})
+quota_body={"subject_id":subject,"title":"Borrador de cuota CI","payload":{}}
+quota_ids=[call(quota_client,draft_path,"POST",quota_body,201)["id"] for _ in range(99)]
+# Two concurrent creation attempts must share the final available slot.
+from concurrent.futures import ThreadPoolExecutor
+def quota_attempt():
+    try:
+        req=urllib.request.Request(base+draft_path,data=json.dumps(quota_body).encode(),method="POST",headers={"Content-Type":"application/json"})
+        with quota_client.open(req,timeout=30) as response:return response.status,json.load(response)
+    except urllib.error.HTTPError as error:return error.code,json.load(error)
+with ThreadPoolExecutor(max_workers=2) as pool:
+    results=list(pool.map(lambda _:quota_attempt(),range(2)))
+assert sorted(status for status,_ in results)==[201,409],results
+quota_ids.extend(result["id"] for status,result in results if status==201)
+assert len(call(quota_client,draft_path)["drafts"])==100
+quota_before=call(teacher,bankpath+"/inventory")["counts"]
+call(quota_client,draft_path+"/import-package","POST",whole,409)
+call(quota_client,listening_draft_path,"POST",listening_import,409)
+assert call(teacher,bankpath+"/inventory")["counts"]==quota_before
+for ident in quota_ids:
+    call(quota_client,draft_path+"/"+str(ident)+"?expected_revision=1","DELETE")
+assert not call(quota_client,draft_path)["drafts"]
+print("Shared draft quota, concurrent last slot and import rejection passed",flush=True)
+
+
 # Administrative CSV: preview must not write, duplicates must roll back.
 csv_path="/api/admin/institution/groups/import-csv"
 csv_body={"year_id":year,"csv_text":"nombre;nivel;capacidad;motivo\\nCSV CI A;eso_2;25;\\nCSV CI B;eso_3;26;".replace("\\n","\n")}
