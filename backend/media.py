@@ -52,6 +52,7 @@ def normalize(raw):
                 cleaned.info.clear()
                 out=io.BytesIO()
                 cleaned.save(out,format=fmt)
+                if out.tell()>MAX_BYTES:raise ValueError()
                 return ("image/png" if fmt=="PNG" else "image/jpeg"),out.getvalue()
     except (UnidentifiedImageError,OSError,ValueError,Image.DecompressionBombError,Image.DecompressionBombWarning):
         raise HTTPException(422,"Solo PNG, JPEG, WAV PCM, MP3 y OGG válidos")

@@ -74,6 +74,8 @@ for _ in range(10):
     call(anonymous,"/api/teacher/login","POST",{"idea_id":"CI_LIMITED","password":"invalid-test-password"},401)
 call(anonymous,"/api/teacher/login","POST",{"idea_id":"ci_limited","password":limited_pw},429)
 call(limited,"/api/teacher/me")
+# Earlier smoke requests use this same singleton; reset only the disposable fixture.
+subprocess.run(["docker","compose","exec","-T","db","psql","-U","ppdd","-d","ppdd","-v","ON_ERROR_STOP=1","-c","UPDATE teacher_login_guard SET failures=0,blocked_until=NULL WHERE id=1"],check=True,timeout=30)
 for i in range(10):
     call(anonymous,"/api/teacher/login","POST",{"idea_id":f"ci_unknown_{i}","password":"invalid-test-password"},401)
 call(anonymous,"/api/teacher/login","POST",{"idea_id":"ci_unknown_extra","password":"invalid-test-password"},429)
