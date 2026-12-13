@@ -14,3 +14,13 @@ class SourcePathTests(unittest.TestCase):
         for name in ("../a", "/a", "a//b", "a/./b", "a\\b", "a:b", ".env", ".env.local", "x/.env.prod", "backups/x.txt", "a/RELEASED-PRIVATE/a.txt", "a.pdf", "secret.pem", "model.gguf"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 validate_path(name)
+
+    def test_windows_nonportable_paths(self):
+        for name in ("CON", "docs/nul.txt", "a/COM1.py", "LPT9", "COM¹.txt", "AUX .txt",
+                     "dir./x", "file ", "x?.txt", "a|b", "bad\nname", "a\x7fb", "CONOUT$"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                validate_path(name)
+
+    def test_windows_portable_paths(self):
+        for name in ("docs/CONTEXT.md", "COM10.txt", "LPT0.txt", "THIRD_PARTY_NOTICES.md"):
+            validate_path(name)

@@ -23,6 +23,13 @@ def validate_path(name):
     p = PurePosixPath(name.lower())
     if not name or "\\" in name or ":" in name or any(x in {"", ".", ".."} for x in parts):
         raise ValueError("Unsafe path: " + repr(name))
+    # Reject Windows device aliases and names that normalize on extraction.
+    for part in parts:
+        stem = part.split(".", 1)[0].rstrip(" ").upper()
+        if (part.endswith((" ", ".")) or any(ord(c) < 32 or ord(c) == 127 or c in '<>"|?*' for c in part)
+                or stem in {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+                or re.fullmatch(r"(COM|LPT)[1-9¹²³]", stem)):
+            raise ValueError("Nonportable path: " + repr(name))
     if PRIVATE.intersection(p.parts) or p.suffix in BLOCKED:
         raise ValueError("Restricted path: " + name)
     if any(x.startswith(".env") and x != ".env.example" for x in p.parts):
@@ -46,7 +53,7 @@ def build(commit, output):
             raise ValueError("Unsupported or colliding path: " + path)
         seen.add(path.casefold())
         expected[path] = oid
-    if not {"LICENSE", "README.md", "compose.yml", ".env.example"}.issubset(expected):
+    if not {"LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "compose.yml", ".env.example"}.issubset(expected):
         raise ValueError("Required source files missing")
     output = output.resolve()
     root = Path(git("rev-parse", "--show-toplevel").decode().strip()).resolve()
