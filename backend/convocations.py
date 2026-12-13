@@ -281,6 +281,24 @@ def extend_time(cid:int,body:ExtendTime,user=Depends(reader)):
             timing_audit(conn,cid,pos,user,previous,new,body.reason)
     return {"ok":True}
 
+class DistributionBatch(Distributed):
+    positions:list[int]=Field(min_length=1,max_length=1000)
+
+@router.put("/{cid}/participants/distribution-batch")
+def distribute_batch(cid:int,body:DistributionBatch,user=Depends(reader)):
+    positions=sorted(set(body.positions))
+    if len(positions)!=len(body.positions) or any(p<=0 for p in positions):
+        raise HTTPException(422,"Posiciones duplicadas o no válidas")
+    with psycopg.connect() as conn:
+        accessible(conn,cid,user)
+        found=conn.execute("SELECT position FROM participants WHERE convocation_id=%s AND position=ANY(%s) FOR UPDATE",(cid,positions)).fetchall()
+        if len(found)!=len(positions):
+            raise HTTPException(404,"Uno o más participantes no existen en la convocatoria")
+        changed=conn.execute("UPDATE participants SET distributed=%s WHERE convocation_id=%s AND position=ANY(%s) AND distributed IS DISTINCT FROM %s RETURNING position",(body.distributed,cid,positions,body.distributed)).fetchall()
+        for (position,) in changed:
+            conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"distribution_updated:{cid}:{position}:teacher:{user['id']}",))
+    return {"ok":True,"requested":len(positions),"changed":len(changed)}
+
 @router.put("/{cid}/participants/{position}/distributed")
 def distribute(cid:int,position:int,body:Distributed,user=Depends(reader)):
     with psycopg.connect() as conn:
