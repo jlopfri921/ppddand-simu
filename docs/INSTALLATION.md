@@ -22,9 +22,9 @@ Copiar .env.example a .env (PowerShell: `Copy-Item .env.example .env`; Linux/mac
 ## 3. Arranque HTTPS local
 
 ```sh
-docker compose -f compose.yml -f compose.https.yml up --build -d
-docker compose -f compose.yml -f compose.https.yml ps
-docker compose -f compose.yml -f compose.https.yml logs --tail=100 backend
+docker compose -f compose.yml -f compose.https.yml -f compose.student.yml up --build -d
+docker compose -f compose.yml -f compose.https.yml -f compose.student.yml ps
+docker compose -f compose.yml -f compose.https.yml -f compose.student.yml logs --tail=100 backend
 ```
 
 El backend aplica las migraciones Alembic antes de arrancar. PostgreSQL y el backend no publican puertos propios; el perfil HTTPS elimina la exposición HTTP directa del frontend. La CA interna de Caddy necesita confianza explícita en los clientes de prueba.
@@ -32,7 +32,7 @@ El backend aplica las migraciones Alembic antes de arrancar. PostgreSQL y el bac
 Extraer únicamente el certificado raíz público de esta instalación:
 
 ```sh
-docker compose -f compose.yml -f compose.https.yml cp gateway:/data/caddy/pki/authorities/local/root.crt ./ppdd-local-root.crt
+docker compose -f compose.yml -f compose.https.yml -f compose.student.yml cp gateway:/data/caddy/pki/authorities/local/root.crt ./ppdd-local-root.crt
 ```
 
 Verificar su procedencia y huella antes de confiar en él. Importarlo solo en un cliente de pruebas autorizado según su sistema operativo. No copiar la clave privada ni desactivar la validación TLS. Acceder a https://localhost:8443. En PowerShell usar curl.exe si se quiere invocar curl:
@@ -42,6 +42,29 @@ curl --cacert ppdd-local-root.crt https://localhost:8443/api/health
 ```
 
 Esperar database=postgresql. La interfaz debe mostrar SIMULADOR EDUCATIVO · NO OFICIAL.
+
+### Portal independiente del alumnado
+
+El arranque anterior incluye compose.student.yml. Con los valores locales de .env.example, gestión usa https://localhost:8443 y alumnado https://localhost:8444. Distribuir únicamente la URL raíz del portal estudiantil. No añadir /prueba. Ambos enlaces son locales y solo accesibles desde el servidor con los valores por defecto.
+
+Extraer la segunda CA pública, una vez iniciado el gateway:
+
+```sh
+docker compose -f compose.yml -f compose.https.yml -f compose.student.yml cp student_gateway:/data/caddy/pki/authorities/local/root.crt ./ppdd-student-root.crt
+curl --cacert ppdd-student-root.crt https://localhost:8444/api/health
+curl --cacert ppdd-student-root.crt https://localhost:8444/
+curl --cacert ppdd-student-root.crt -o /dev/null -w '%{http_code}\n' https://localhost:8444/api/admin/status
+```
+
+La última solicitud debe devolver 404. Verificar cada CA por separado; nunca desactivar TLS. El modo localhost con puertos diferentes es solo una prueba funcional: las cookies no se aíslan por puerto.
+
+### Requisitos para una futura red institucional autorizada
+
+Asignar dos nombres DNS distintos, por ejemplo gestion.simulador.example y prueba.simulador.example (nombres ilustrativos, no operativos). Configurar PPDD_SITE y PPDD_STUDENT_SITE respectivamente, con resolución DNS y certificados válidos para cada nombre. No compartir el atributo Domain de cookies. Configurar BIND_HOST y STUDENT_BIND_HOST únicamente sobre interfaces autorizadas, conforme al plan de red aprobado. No publicar directamente en Internet.
+
+Aplicar reglas de firewall/ACL con denegación por defecto: segmento de alumnado únicamente al ingreso estudiantil; segmento docente autorizado al ingreso de gestión; acceso técnico a consola solo desde red administrativa. No permitir acceso directo a PostgreSQL, backend, Docker o frontend interno. Comprobar desde un equipo estudiantil que el destino de gestión no es alcanzable, incluso conociendo su nombre, IP y puerto. Comprobar también IPv6 y rutas alternativas si existen. Conservar evidencia sin credenciales. Si no puede garantizarse el aislamiento exigido, no abrir el servicio a equipos del alumnado.
+
+Los dos gateways comparten backend y base de datos; la separación de red no sustituye autorización por objeto. La prueba local no acredita las reglas del centro. Mantener el mismo conjunto de archivos Compose, incluidos los opcionales, para todas las operaciones de ciclo de vida.
 
 ## 4. Inicialización administrativa
 
@@ -68,9 +91,9 @@ La instalación básica no incluye materiales oficiales y no activa IA. Consulta
 ## 6. Verificación y operación
 
 - Confirmar nombre de centro y carácter no oficial, acceso por perfiles, selección de plantilla antes de abrir convocatoria y sesión ficticia.
-- Comprobar esquema actual: `docker compose exec -T db psql -U ppdd -d ppdd -Atc "SELECT version_num FROM alembic_version"` debe devolver 0054 en esta base documental.
-- Detener conservando datos: `docker compose -f compose.yml -f compose.https.yml stop`.
-- Reanudar con los mismos archivos y entorno: `docker compose -f compose.yml -f compose.https.yml up -d`.
+- Comprobar esquema actual: `docker compose exec -T db psql -U ppdd -d ppdd -Atc "SELECT version_num FROM alembic_version"` debe coincidir con la revisión de esquema prevista para el SHA instalado; 0054 es una referencia histórica.
+- Detener conservando datos: `docker compose -f compose.yml -f compose.https.yml -f compose.student.yml stop`.
+- Reanudar con los mismos archivos y entorno: `docker compose -f compose.yml -f compose.https.yml -f compose.student.yml up -d`.
 - No utilizar `down -v` en una instalación que deba conservarse: elimina volúmenes, incluidos datos y CA interna.
 - Antes de actualizar, respaldar PostgreSQL, configuración y recursos externos autorizados, comprobar restauración y conservar la referencia de código anterior. No ejecutar migraciones sobre la única copia de datos.
 
