@@ -1839,6 +1839,41 @@ assert listening_unit["listening"]=={"mode":"collective","repetitions":2,"readin
 assert not any(m["code"]==listening_import["code"] for m in call(teacher,"/api/teacher/exam-models")["models"])
 print("Portable listening unit draft reconstruction passed",flush=True)
 
+# Whole-exam prevalidation and export through authenticated HTTP.
+draft_path="/api/teacher/exam-drafts"
+linked=call(teacher,bankpath+"/packages/export-linked","POST",export_request)
+whole={"schema_version":1,"code":"CI-WHOLE-PORTABLE","title":"Prueba sintética CI","mode":"training","duration_minutes":45,"show_timer":False,"warning_minutes":[5,1],"package":linked,"units":[{"title":"Unidad CI","question_positions":[0],"points_override":{"0":"2"}}]}
+before=call(teacher,bankpath+"/inventory")["counts"]
+call(anonymous,draft_path+"/validate-package","POST",whole,401)
+call(applicator,draft_path+"/validate-package","POST",whole,403)
+preview=call(teacher,draft_path+"/validate-package","POST",whole)
+assert preview["persisted"] is False and preview["questions"]==1
+assert call(teacher,bankpath+"/inventory")["counts"]==before
+created_whole=call(teacher,draft_path+"/import-package","POST",whole,201)
+saved_whole=call(teacher,draft_path+"/"+str(created_whole["id"]))
+assert saved_whole["payload"]["evaluation"]["show_timer"] is False
+assert saved_whole["payload"]["evaluation"]["warning_minutes"]==[5,1]
+assert list(saved_whole["payload"]["units"][0]["points_override"].values())==["2"]
+# Imported questions must not acquire original validated provenance.
+call(teacher,draft_path+"/"+str(created_whole["id"])+"/export-package?expected_revision=1",expected=422)
+print("Whole-exam prevalidation, permissions and persisted configuration passed",flush=True)
+
+# Administrative CSV: preview must not write, duplicates must roll back.
+csv_path="/api/admin/institution/groups/import-csv"
+csv_body={"year_id":year,"csv_text":"nombre;nivel;capacidad;motivo\\nCSV CI A;eso_2;25;\\nCSV CI B;eso_3;26;".replace("\\n","\n")}
+before_groups=call(admin,"/api/admin/institution")["groups"]
+call(anonymous,csv_path,"POST",csv_body,401)
+call(teacher,csv_path,"POST",csv_body,401)
+preview_groups=call(admin,csv_path,"POST",csv_body)
+assert preview_groups["persisted"] is False and preview_groups["created"]==0 and len(preview_groups["groups"])==2
+assert call(admin,"/api/admin/institution")["groups"]==before_groups
+created_groups=call(admin,csv_path+"?confirm=true","POST",csv_body)
+assert created_groups["created"]==2
+call(admin,csv_path+"?confirm=true","POST",csv_body,409)
+assert len(call(admin,"/api/admin/institution")["groups"])==len(before_groups)+2
+print("Administrative CSV preview, permissions and duplicate rejection passed",flush=True)
+
+
 
 
 print("Difficulty provenance and historical isolation passed",flush=True)
