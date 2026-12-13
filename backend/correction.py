@@ -498,9 +498,9 @@ def create_statistical_reference(body:ReferenceRevision,user=Depends(require_rol
 def analysis_catalog(response:Response,user=Depends(analyst)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
-        rows=conn.execute("""SELECT c.id,c.exam_version_id,c.scheduled_at,s.name AS subject_name,g.name AS group_name, EXISTS(SELECT 1 FROM correction_validation v WHERE v.convocation_id=c.id) AS validated
+        rows=conn.execute("""SELECT c.id,c.exam_version_id,c.scheduled_at,s.id AS subject_id,s.name AS subject_name,g.id AS group_id,g.name AS group_name,g.grade_code,y.start_year AS academic_start_year, EXISTS(SELECT 1 FROM correction_validation v WHERE v.convocation_id=c.id) AS validated
             FROM convocations c JOIN subjects s ON s.id=c.subject_id
-            JOIN training_groups g ON g.id=c.group_id
+            JOIN training_groups g ON g.id=c.group_id JOIN academic_years y ON y.id=g.year_id
             WHERE c.status='closed' AND c.exam_version_id IS NOT NULL
             ORDER BY c.scheduled_at DESC,c.id DESC LIMIT 200""").fetchall()
     return {"convocations":rows,"limit":200,"reference_kind":"simulator"}
