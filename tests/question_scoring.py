@@ -311,7 +311,49 @@ def capture_report(item):
     return lines
 expected_lines=capture_report(draft)
 actual_word=word_text(report_docx(draft))
-assert all(line in actual_word for line in expected_lines)
+# Field labels and values now occupy adjacent native Word table cells.
+with ZipFile(BytesIO(report_docx(draft))) as archive:
+    document=ET.fromstring(archive.read("word/document.xml"))
+    header=ET.fromstring(archive.read("word/header1.xml"))
+    assert document.find(".//w:headerReference",ns) is not None
+    assert "Centro educativo" in "".join(header.itertext())
+    pairs=[]
+    for row in document.findall(".//w:tr",ns):
+        cells=row.findall("w:tc",ns)
+        if len(cells)==2:
+            pairs.append(": ".join("\n".join(t.text or "" for t in cell.findall(".//w:t",ns)) for cell in cells))
+    comparable=actual_word+"\n"+"\n".join(pairs)
+    for expected in expected_lines:
+        assert expected in comparable,expected
+
 assert "987654" not in "\n".join(capture_report(hidden))
 assert "private-token-sentinel" not in "\n".join(expected_lines)
 print("Word presentation and shared report content regression checks passed",flush=True)
+
+# Expanded report options, charts and action schedule validation.
+from correction import ReportRequest, ImprovementActionInput, report_chart_series
+from pydantic import ValidationError
+expanded=deepcopy(draft)
+rep=expanded["content"]["report"]
+rep["scope"].update(center_name="Centro CI & pruebas",academic_start_year=2026,grade_code="eso_2")
+rep["sections"]={"statistics":True,"competencies":True,"item_analysis":False,"improvement_plan":False,"charts":True}
+rep["statistics"].update(distribution_suppressed=False,distribution=[{"label":"0–<25","count":0},{"label":"75–100","count":10}],median_percent=75,population_sd_percent=0,participation_percent=100,completion_percent=100)
+assert len(report_chart_series(rep))==2
+rendered="\n".join(capture_report(expanded))
+assert "2026-2027" in rendered and "Mediana (%)" in rendered
+assert "Reforzar comprensión" not in rendered
+with ZipFile(BytesIO(report_docx(expanded))) as archive:
+    root=ET.fromstring(archive.read("word/document.xml"))
+    assert root.findall(".//w:tbl",ns)
+    assert "Centro CI & pruebas" in "".join(ET.fromstring(archive.read("word/header1.xml")).itertext())
+assert report_pdf(expanded).startswith(b"%PDF-")
+rep["statistics"]["distribution_suppressed"]=True
+assert all(title!="Distribución de puntuaciones" for title,*_ in report_chart_series(rep))
+rep["statistics"]["suppressed"]=True
+assert report_chart_series(rep)==[]
+for values in ({"deadline":"2027-02-30"},{"start_date":"2027-03-01","deadline":"2027-02-01"},{"start_date":"2027-03-01","review_date":"2027-02-01"}):
+    try:ImprovementActionInput(**values)
+    except ValidationError:pass
+    else:raise AssertionError("Invalid improvement schedule accepted")
+assert ImprovementActionInput(start_date="2027-01-01",deadline="2027-02-01",review_date="2027-03-01").followup_status=="not_started"
+print("Expanded report configuration, chart privacy and action schedules passed",flush=True)
