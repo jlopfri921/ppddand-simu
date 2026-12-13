@@ -55,7 +55,7 @@ async function api(path:string,body?:unknown,method=body===undefined?"GET":"POST
  const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Revise los campos del formulario ("+r.status+")");return d;
 }
 function move<T,>(items:T[],i:number,delta:number){const n=[...items];[n[i],n[i+delta]]=[n[i+delta],n[i]];return n}
-export default function CompositeBuilder(){
+export default function CompositeBuilder({initialImport=false}:{initialImport?:boolean}={}){
  const [subjects,setSubjects]=useState<Subject[]>([]),[subject,setSubject]=useState(0),[code,setCode]=useState(""),[title,setTitle]=useState(""),[instructions,setInstructions]=useState(""),[mode,setMode]=useState("faithful"),[duration,setDuration]=useState(60);
  const [units,setUnits]=useState<Unit[]>([{key:1,title:"Unidad 1",stimulus_version_id:null,question_version_ids:[]}]),[nextKey,setNextKey]=useState(2),[active,setActive]=useState(1);
  const [questions,setQuestions]=useState<Question[]>([]),[stimuli,setStimuli]=useState<Stimulus[]>([]),[known,setKnown]=useState<Record<number,Question>>({}),[search,setSearch]=useState(""),[offset,setOffset]=useState(0),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
@@ -160,7 +160,7 @@ export default function CompositeBuilder(){
 
  const [drafts,setDrafts]=useState<{id:number;subject_id:number;title:string;revision:number;updated_at:string}[]>([]);
  const [showDrafts,setShowDrafts]=useState(false);
- const [packageOpen,setPackageOpen]=useState(false);
+ const [packageOpen,setPackageOpen]=useState(initialImport);
  const [listeningImportOpen,setListeningImportOpen]=useState(false),[listeningImportSubject,setListeningImportSubject]=useState(0),[listeningImportCode,setListeningImportCode]=useState(""),[listeningImportManifest,setListeningImportManifest]=useState(""),[listeningImportQuestions,setListeningImportQuestions]=useState(""),[listeningImportAudio,setListeningImportAudio]=useState("");
  function parsePackageIds(value:string){const parts=value.trim().split(/[\s,;]+/);if(!value.trim()||parts.some(p=>!/^\d+$/.test(p)||!Number.isSafeInteger(Number(p))||Number(p)<=0))throw Error("Indique identificadores numéricos positivos separados por comas");return parts.map(Number)}
  async function reconstructListening(){
