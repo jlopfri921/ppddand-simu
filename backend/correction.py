@@ -167,7 +167,7 @@ def score_item(q,choice,text=None,choices=None):
         if hits==len(cells):return "correct",maximum,maximum
         if q.get("scoring")!="partial":return "incorrect",Decimal(0),maximum
         score=(maximum*Decimal(hits)/Decimal(len(cells))).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP)
-        return ("partial" if score>0 else "incorrect"),score,maximum
+        return ("correct" if score==maximum else "partial" if score>0 else "incorrect"),score,maximum
     if q["type"]=="cloze":
         if not text:return "omitted",Decimal(0),maximum
         answers=json.loads(text)
@@ -179,14 +179,14 @@ def score_item(q,choice,text=None,choices=None):
         if hits==len(q["gaps"]):return "correct",maximum,maximum
         if q.get("scoring")!="partial":return "incorrect",Decimal(0),maximum
         score=(maximum*Decimal(hits)/Decimal(len(q["gaps"]))).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP)
-        return ("partial" if score>0 else "incorrect"),score,maximum
+        return ("correct" if score==maximum else "partial" if score>0 else "incorrect"),score,maximum
     if q["type"] in ("matching","ordering"):
         if not choices or all(v<0 for v in choices):return "omitted",Decimal(0),maximum
         hits=sum(a==b for a,b in zip(choices,q["correct_indices"]))
         if hits==len(q["correct_indices"]):return "correct",maximum,maximum
         if q.get("scoring")!="partial":return "incorrect",Decimal(0),maximum
         score=(maximum*Decimal(hits)/Decimal(len(q["correct_indices"]))).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP)
-        return ("partial" if score>0 else "incorrect"),score,maximum
+        return ("correct" if score==maximum else "partial" if score>0 else "incorrect"),score,maximum
     if q["type"]=="multiple_choice":
         if not choices:return "omitted",Decimal(0),maximum
         selected,correct=set(choices),set(q["correct_indices"])
@@ -203,7 +203,7 @@ def score_item(q,choice,text=None,choices=None):
         if q.get("scoring")!="partial":return "incorrect",Decimal(0),maximum
         hits=max(0,len(selected&correct)-len(selected-correct))
         score=(maximum*Decimal(hits)/Decimal(len(correct))).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP)
-        return ("partial" if score>0 else "incorrect"),score,maximum
+        return ("correct" if score==maximum else "partial" if score>0 else "incorrect"),score,maximum
     if q["type"]=="short_text" and q.get("short_text_policy") is not None:
         if not text or not text.strip():return "omitted",Decimal(0),maximum
         # Validate the immutable policy before applying it; do not infer tolerances.
@@ -925,8 +925,8 @@ def save_manual_levels(conn,cid,pos,qid,user,q,levels):
     score=sum(c.levels[n].points for n,c in zip(levels,rubric.criteria))
     rubric_maximum=sum(c.levels[-1].points for c in rubric.criteria)
     maximum=Decimal(str(q["points"]))
-    status="correct" if score==rubric_maximum else "incorrect" if score==0 else "partial"
     score=(score*maximum/rubric_maximum).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP) if rubric_maximum>0 else Decimal(0)
+    status="correct" if score==maximum else "incorrect" if score==0 else "partial"
     record_correction_revision(conn,cid,pos,"individual",qid,user,levels,score)
     conn.execute("UPDATE correction_items SET status=%s,score=%s,manual_levels=%s,corrected_by=%s,corrected_at=now(),revision=revision+1 WHERE convocation_id=%s AND position=%s AND question_id=%s",(status,score,Jsonb(levels),user["id"],cid,pos,qid))
     conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"manual_correction:{cid}:{pos}:{qid}:teacher:{user['id']}",))
