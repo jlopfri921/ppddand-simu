@@ -128,6 +128,10 @@ class Answer(BaseModel):
     review:bool=False
     text:str|None=Field(default=None,max_length=8000)
 
+def public_stimulus(stimulus):
+    # Apply the same explicit projection to general and unit stimuli.
+    return {"type":"text","text":stimulus["text"],"geometries":[{k:g[k] for k in ("title","kind","a","b","c","unit","show_dimensions","alt")} for g in stimulus.get("geometries",[])],"expressions":[{k:e[k] for k in ("kind","a","b")} for e in stimulus.get("expressions",[])],"charts":[{k:c[k] for k in ("title","kind","unit","labels","values")} for c in stimulus.get("charts",[])],"tables":[{"caption":t["caption"],"headers":t["headers"],"rows":t["rows"]} for t in stimulus.get("tables",[])],"images":[{"id":i["id"],"alt":i["alt"]} for i in stimulus.get("images",[])]}
+
 @router.get("/exam")
 def exam(request:Request,response:Response):
     response.headers["Cache-Control"]="no-store"
@@ -153,7 +157,7 @@ def exam(request:Request,response:Response):
             for public,source in zip(questions,content["questions"]):
                 public["unit_id"]=source["unit_id"]
                 public["stimulus_text"]=source.get("stimulus_text","")
-        units=[{"id":u["id"],"title":u["title"],"stimulus":{"type":"text","text":u["stimulus"]["text"],**{k:u["stimulus"].get(k,[]) for k in ("images","geometries","expressions","charts","tables")}},"question_ids":u["question_ids"]} for u in content.get("units",[])]
+        units=[{"id":u["id"],"title":u["title"],"stimulus":public_stimulus(u["stimulus"]),"question_ids":u["question_ids"]} for u in content.get("units",[])]
 
         for public,source in zip(units,content.get("units",[])):
             lp=source.get("listening")
@@ -173,7 +177,7 @@ def exam(request:Request,response:Response):
             if listening["mode"]=="individual":public_listening["media_ids"]=listening["media_ids"]
         cloze_ids={q["id"] for q in content["questions"] if q["type"] in ("cloze","table_fill")}
         public_answers={q:{"choice":a,"review":r,**({"gaps":json.loads(t)} if q in cloze_ids and t is not None else {"text":t} if t is not None else {}),**({"choices":cs} if cs is not None else {})} for q,a,r,t,cs in answers}
-        return {"units":units,"listening":public_listening,"timer":timer,"presentation":presentation,"stimulus":{"type":"text","text":content["stimulus"]["text"],"geometries":[{k:g[k] for k in ("title","kind","a","b","c","unit","show_dimensions","alt")} for g in content["stimulus"].get("geometries",[])],"expressions":[{k:e[k] for k in ("kind","a","b")} for e in content["stimulus"].get("expressions",[])],"charts":[{k:c[k] for k in ("title","kind","unit","labels","values")} for c in content["stimulus"].get("charts",[])],"tables":[{"caption":t["caption"],"headers":t["headers"],"rows":t["rows"]} for t in content["stimulus"].get("tables",[])],"images":[{"id":i["id"],"alt":i["alt"]} for i in content["stimulus"].get("images",[])]},"questions":questions,"answers":public_answers,"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
+        return {"units":units,"listening":public_listening,"timer":timer,"presentation":presentation,"stimulus":public_stimulus(content["stimulus"]),"questions":questions,"answers":public_answers,"submitted":submitted is not None,"server_now":datetime.now(timezone.utc)}
 
 @router.put("/answers/{question_id}")
 def save_answer(question_id:str,body:Answer,request:Request):
