@@ -894,7 +894,19 @@ call(applicator,opath+"/open","POST",{})
 objective=client()
 ologin={"convocation":f"SIM-{ocid}","username":f"SIM{ocid}-01","password":opw[0]}
 call(objective,"/api/student/login","POST",ologin)
+# Check structural fields recursively, including nested answer option metadata.
+def assert_public_exam_fields(value):
+    private_fields={"correct_index","correct_indices","numeric_value","numeric_tolerance","accepted_answers","short_text_policy","rubric","grouped_rubrics","selection_score_rules","scoring","points","provenance","released_source"}
+    if isinstance(value,dict):
+        assert not (private_fields & value.keys()),"Private assessment field in student payload"
+        for child in value.values():
+            assert_public_exam_fields(child)
+    elif isinstance(value,list):
+        for child in value:
+            assert_public_exam_fields(child)
+
 ox=call(objective,"/api/student/exam")
+assert_public_exam_fields(ox)
 assert len(ox["questions"])==len(fixtures)
 for q,(spec,valid,invalid,score) in zip(ox["questions"],fixtures):
     assert q["type"]==spec["type"]
@@ -921,6 +933,7 @@ for q,(spec,valid,invalid,score) in zip(ox["questions"],fixtures):
 call(objective,"/api/student/logout","POST",{})
 call(objective,"/api/student/login","POST",ologin)
 ox2=call(objective,"/api/student/exam")
+assert_public_exam_fields(ox2)
 for q,(_,valid,_,_) in zip(ox2["questions"],fixtures):
     saved=ox2["answers"][q["id"]]
     assert saved["review"]
