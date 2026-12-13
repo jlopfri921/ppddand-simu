@@ -81,6 +81,7 @@ def score_item(q,choice,text=None,choices=None):
     if q["type"]=="table_fill":
         if not text:return "omitted",Decimal(0),maximum
         values=json.loads(text)
+        if not any(v.strip() for v in values):return "omitted",Decimal(0),maximum
         cells=[c for r in q["table_rows"] for c in r if c["answers"] or c["numeric_value"] is not None]
         def norm(v):
             v=unicodedata.normalize("NFC",v.strip())
@@ -99,6 +100,7 @@ def score_item(q,choice,text=None,choices=None):
     if q["type"]=="cloze":
         if not text:return "omitted",Decimal(0),maximum
         answers=json.loads(text)
+        if not any(v.strip() for v in answers):return "omitted",Decimal(0),maximum
         def normalize(v):
             v=unicodedata.normalize("NFC",v.strip())
             return v if q.get("case_sensitive") else v.casefold()
