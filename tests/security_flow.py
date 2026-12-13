@@ -2034,3 +2034,27 @@ call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":pass
 call(admin,"/api/admin/logout","POST",{})
 call(admin,"/api/admin/me",expected=401)
 print("Security integration flow passed")
+
+# Educational grade integration: use separate fixtures to preserve legacy flow.
+grade_path=f"/api/admin/institution/groups/{group}/grade"
+call(teacher,grade_path,"PUT",{"grade_code":"eso_2"},401)
+call(admin,grade_path,"PUT",{"grade_code":"invalid"},422)
+call(admin,grade_path,"PUT",{"grade_code":"eso_2"})
+assert next(g for g in call(admin,"/api/admin/institution")["groups"] if g["id"]==group)["grade_code"]=="eso_2"
+call(admin,grade_path,"PUT",{"grade_code":"eso_4"},409)
+grade_question=call(teacher,bankpath,"POST",{**bankq,"subject_id":subject,"title":"Nivel educativo CI","grade_code":"eso_2"},201)
+assert any(q["id"]==grade_question["id"] for q in call(teacher,bankpath+"?grade_code=eso_2&search=Nivel educativo CI")["questions"])
+assert not call(teacher,bankpath+"?grade_code=primary_4&search=Nivel educativo CI")["questions"]
+call(teacher,bankpath+"?grade_code=invalid",expected=422)
+grade_model_body={"subject_id":subject,"code":"CI-GRADE-CHECK","title":"Nivel educativo CI","grade_code":"eso_2","units":[{"title":"Unidad","question_version_ids":[grade_question["version_id"]]}]}
+call(teacher,"/api/teacher/exam-models/composite","POST",{**grade_model_body,"grade_code":"primary_4"},422)
+grade_model=call(teacher,"/api/teacher/exam-models/composite","POST",grade_model_body,201)
+assert call(teacher,f"/api/teacher/exam-models/versions/{grade_model['version_id']}")["content"]["grade_code"]=="eso_2"
+grade_group=call(admin,"/api/admin/institution/groups","POST",{"year_id":year,"name":"4 Primaria nivel CI","capacity":25,"grade_code":"primary_4"},201)["id"]
+grade_cid=call(teacher,"/api/teacher/convocations","POST",{**payload,"group_id":grade_group,"title":"Nivel incompatible CI"},201)["id"]
+call(teacher,f"/api/teacher/convocations/{grade_cid}/exam-version","PUT",{"exam_version_id":grade_model["version_id"]},422)
+grade_row=next(v for v in call(teacher,"/api/teacher/convocations")["convocations"] if v["id"]==grade_cid)
+assert grade_row["academic_start_year"]==2026 and grade_row["grade_code"]=="primary_4"
+call(teacher,"/api/teacher/campaigns","POST",{"title":"Campaña incompatible CI","exam_version_id":grade_model["version_id"],"groups":[{"group_id":grade_group,"scheduled_at":payload["scheduled_at"]}]},422)
+call(teacher,f"/api/teacher/convocations/{grade_cid}/cancel","POST",{})
+print("Educational grade integration checks passed")
