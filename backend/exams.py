@@ -659,7 +659,7 @@ def decode_exam_docx(raw:bytes):
             names=set()
             for item in entries:
                 name=item.filename
-                if name in names or item.flag_bits&1 or stat.S_ISLNK(item.external_attr>>16) or name.startswith("/") or "\\" in name or ".." in name.split("/"):raise ValueError()
+                if name in names or item.flag_bits&1 or stat.S_ISLNK(item.external_attr>>16) or name.startswith("/") or "\\" in name or ".." in name.split("/") or item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError()
                 names.add(name)
                 if any(s in name.lower() for s in ("vbaproject","embeddings/","activex/","altchunk","word/media/")):raise ValueError()
                 if name.endswith((".xml",".rels")):
@@ -717,12 +717,13 @@ def decode_exam_xlsx(raw:bytes):
             names=set()
             for item in entries:
                 name=item.filename
-                if name in names or item.flag_bits&1 or stat.S_ISLNK(item.external_attr>>16) or name.startswith("/") or "\\" in name or ".." in name.split("/"):raise ValueError()
+                if name in names or item.flag_bits&1 or stat.S_ISLNK(item.external_attr>>16) or name.startswith("/") or "\\" in name or ".." in name.split("/") or item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError()
                 names.add(name)
                 if any(s in name.lower() for s in ("vbaproject","externallinks/","embeddings/","activex/")):raise ValueError()
                 if name.endswith((".xml",".rels")):
                     data=archive.read(item)
-                    if b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():raise ValueError()
+                    decoded=data.decode("utf-8-sig")
+                    if "\x00" in decoded or "<!DOCTYPE" in decoded.upper() or "<!ENTITY" in decoded.upper():raise ValueError()
                     if name.endswith(".rels"):
                         root=ET.fromstring(data)
                         if any(e.get("TargetMode","").lower()=="external" for e in root):raise ValueError()
@@ -810,13 +811,20 @@ def decode_portable_zip(raw:bytes):
                 names.add(name)
             if "exam.json" not in names or sum(i.file_size for i in entries)>12*1024*1024 or archive.getinfo("exam.json").file_size>2*1024*1024:
                 raise ValueError()
-            document=json.loads(archive.read("exam.json").decode("utf-8"))
+            def unique_object(pairs):
+                result={}
+                for key,value in pairs:
+                    if key in result:raise ValueError("Clave JSON repetida")
+                    result[key]=value
+                return result
+            def reject_constant(value):raise ValueError("Constante JSON incompatible")
+            document=json.loads(archive.read("exam.json").decode("utf-8"),object_pairs_hook=unique_object,parse_constant=reject_constant)
             if not isinstance(document,dict) or not isinstance(document.get("package"),dict):raise ValueError()
             images=document["package"].get("images",{})
             audio=document.get("audio",[])
             unit_images=document.get("unit_images",{})
             if not isinstance(unit_images,dict) or len(unit_images)>50:raise ValueError()
-            if not isinstance(images,dict) or not isinstance(audio,list) or len(images)>50 or len(audio)>20:raise ValueError()
+            if not isinstance(images,dict) or not isinstance(audio,list) or len(images)+len(unit_images)>50 or len(audio)>20:raise ValueError()
             used={"exam.json"}
             for media in [*images.values(),*unit_images.values(),*audio]:
                 if not isinstance(media,dict) or "data_base64" in media:raise ValueError()
