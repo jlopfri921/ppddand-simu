@@ -675,6 +675,7 @@ class ReportSections(BaseModel):
     model_config={"extra":"forbid"}
     executive_summary:bool=False
     item_analysis:bool=False
+    charts:bool=False
     statistics:bool=True
     competencies:bool=True
     improvement_plan:bool=True
@@ -690,7 +691,7 @@ class ReportRequest(BaseModel):
     def check_recipient(self):
         if self.recipient in ("department","other") and not self.recipient_detail:
             raise ValueError("Identifique el destinatario")
-        if not any(self.sections.model_dump().values()):raise ValueError("Seleccione al menos una sección de contenido")
+        if not any(v for k,v in self.sections.model_dump().items() if k!="charts"):raise ValueError("Seleccione al menos una sección de contenido")
         return self
 
 @router.get("/reports/convocations")
@@ -806,7 +807,26 @@ def revise_report_draft(did:int,body:ReportDraftRevision,response:Response,user=
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"report_draft_revised:{did}:teacher:{user['id']}",))
     return {"id":did,"revision":body.expected_revision+1,"content":content}
 
-def render_report_content(draft,line,heading,field):
+def report_chart_series(report):
+    """Only chart released values in selected sections, from the saved revision."""
+    sections=report.get("sections") or {}
+    if not sections.get("charts",False):return []
+    stats=report["statistics"]
+    if stats["suppressed"]:return []
+    series=[]
+    if sections.get("statistics",True) and stats.get("distribution_suppressed") is False:
+        bands=stats.get("distribution") or []
+        if bands and all(b["count"] is not None for b in bands):
+            series.append(("Distribución de puntuaciones",[(b["label"]+" %",b["count"]) for b in bands],max(1,max(b["count"] for b in bands))," participantes"))
+    if sections.get("competencies",True):
+        rows=[(i["label"],i["mean_percent"]) for i in report["competencies"]["indicators"] if not i["suppressed"] and i["mean_percent"] is not None]
+        if rows:series.append(("Rendimiento curricular (primeras 20 referencias)",rows[:20],100," %"))
+    if sections.get("item_analysis",False):
+        rows=[(i["title"],i["mean_percent"]) for i in (report.get("item_analysis") or {}).get("units",[]) if not i["suppressed"] and i["mean_percent"] is not None]
+        if rows:series.append(("Rendimiento por unidades (primeras 20)",rows[:20],100," %"))
+    return series
+
+def render_report_content(draft,line,heading,field,chart=None):
     """Single content source for PDF and editable Word exports."""
     content=draft["content"]
     report=content["report"]
@@ -908,6 +928,17 @@ def render_report_content(draft,line,heading,field):
             else:line("Observación docente sin indicador asociado.")
             for key,label in (("need","Necesidad"),("action","Actuación"),("responsible","Responsable"),("deadline","Fecha prevista"),("indicator","Indicador"),("target","Meta"),("review","Revisión")):
                 field(label,a.get(key) or "Pendiente")
+    if sections.get("charts",False):
+        number+=1
+        heading(f"{number}. Representación gráfica")
+        series=report_chart_series(report)
+        if not series:line("No hay datos gráficos disponibles para las secciones seleccionadas.")
+        for title,points,maximum,unit in series:
+            line(title,"Heading3")
+            field("Escala",f"0–{maximum}{unit}")
+            if chart:chart(points,maximum,unit)
+            else:
+                for label,value in points:field(label,f"{value}{unit}")
     heading(f"{number+1}. Metodología")
     line(report["methodology"])
     heading(f"{number+2}. Limitaciones")
@@ -931,7 +962,15 @@ def report_pdf(draft):
         story.append(Paragraph(escape(str(value)).replace("\n","<br/>"),styles[style]))
     def heading(value):line(value,"Heading2")
     def field(label,value):line(f"{label}: {value if value is not None else 'No calculable'}")
-    render_report_content(draft,line,heading,field)
+    def chart(points,maximum,unit):
+        from reportlab.graphics.shapes import Drawing,Rect
+        from reportlab.platypus import KeepTogether
+        for label,value in points:
+            bar=Drawing(420,14)
+            bar.add(Rect(0,2,420,9,fillColor=colors.HexColor("#E2E8F0"),strokeColor=None))
+            if value>0:bar.add(Rect(0,2,420*min(1,max(0,value/maximum)),9,fillColor=colors.HexColor("#426B85"),strokeColor=None))
+            story.append(KeepTogether([Paragraph(escape(str(label))+": "+escape(str(value)+unit),styles["BodyText"]),bar,Spacer(1,4)]))
+    render_report_content(draft,line,heading,field,chart)
     def footer(canvas,doc):
         canvas.saveState()
         canvas.setFont("Helvetica",8)
@@ -967,7 +1006,17 @@ def report_docx(draft):
         paragraphs.append(f'<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr><w:r>{runs}</w:r></w:p>')
     def heading(value):line(value,"Heading2")
     def field(label,value):line(f"{label}: {value if value is not None else 'No calculable'}")
-    render_report_content(draft,line,heading,field)
+    def chart(points,maximum,unit):
+        # Editable native Word table bars, rather than external images or linked data.
+        for label,value in points:
+            line(f"{label}: {value}{unit}")
+            filled=round(8000*min(1,max(0,value/maximum)))
+            cells=[]
+            for width,color in ((filled,"426B85"),(8000-filled,"E2E8F0")):
+                if width>0:cells.append(f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="{color}"/></w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:rPr><w:sz w:val="8"/></w:rPr></w:pPr></w:p></w:tc>')
+            grid="".join(f'<w:gridCol w:w="{width}"/>' for width in (filled,8000-filled) if width>0)
+            paragraphs.append('<w:tbl><w:tblPr><w:tblW w:w="8000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>'+grid+'</w:tblGrid><w:tr>'+"".join(cells)+'</w:tr></w:tbl>')
+    render_report_content(draft,line,heading,field,chart)
     ns="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     pkg="http://schemas.openxmlformats.org/package/2006/relationships"
