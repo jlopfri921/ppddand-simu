@@ -796,6 +796,53 @@ for classroom_count in (2,4,6,10):
             return elapsed
         saves=list(pool.map(multi_save,active))
     elapsed=perf_counter()-start
+    # Accelerated sustained-load scenario on the largest existing fixture.
+    # 20 total answer/heartbeat cycles per participant (including the first).
+    # Bounded parallelism, no production data, no artificial deadline changes.
+    if classroom_count==10 and os.environ.get("CI_STUDENT_BROWSER")=="1":
+        sustained_start=perf_counter()
+        all_save_times=list(saves)
+        heartbeat_times=[]
+        read_times=[]
+        for cycle in range(2,21):
+            def sustained_write(entry):
+                mid,pos,pupil,_=entry
+                value=f"CI sostenida {mid}-{pos}-{cycle}"
+                t=perf_counter()
+                call(pupil,"/api/student/answers/"+qid2,"PUT",{"text":value})
+                save_time=perf_counter()-t
+                t=perf_counter()
+                heartbeat=call(pupil,"/api/student/heartbeat","POST",{})
+                heartbeat_time=perf_counter()-t
+                assert heartbeat["expires_at"] and heartbeat["server_now"]
+                t=perf_counter()
+                observed=call(pupil,"/api/student/exam")
+                read_time=perf_counter()-t
+                assert observed["answers"][qid2]["text"]==value
+                assert not observed["submitted"]
+                return save_time,heartbeat_time,read_time
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                # A separate staff client for polling, never share a cookie
+                # jar concurrently with another thread.
+                pending=[pool.submit(sustained_write,entry) for entry in active]
+                for _,staff_path,_ in fixtures:
+                    observed=call(applicator,staff_path+"/supervision")
+                    assert len(observed["participants"])==30
+                    assert all(p["started"] and p["answered"]==1 and not p["submitted"] for p in observed["participants"])
+                for future in pending:
+                    st,ht,rt=future.result()
+                    all_save_times.append(st)
+                    heartbeat_times.append(ht)
+                    read_times.append(rt)
+            print(f"SUSTAINED CI cycle={cycle}/20 students={len(active)}",flush=True)
+            if cycle<20:
+                time.sleep(2)
+        assert len(all_save_times)==6000
+        assert len(heartbeat_times)==len(read_times)==5700
+        def latency_summary(values):
+            ordered=sorted(values)
+            return {"count":len(ordered),"median_ms":round(median(ordered)*1000,1),"p95_ms":round(ordered[(95*len(ordered)+99)//100-1]*1000,1),"max_ms":round(ordered[-1]*1000,1)}
+        print("SUSTAINED CI metrics:",json.dumps({"students":300,"classrooms":10,"workers":workers,"cycles":20,"elapsed_seconds":round(perf_counter()-sustained_start,2),"saves":latency_summary(all_save_times),"additional_heartbeats":latency_summary(heartbeat_times),"additional_reads":latency_summary(read_times),"errors":0}),flush=True)
     for _,path,_ in fixtures:
         snapshot=call(applicator,path+"/supervision")
         assert len(snapshot["participants"])==30
