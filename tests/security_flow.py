@@ -153,6 +153,15 @@ student_password=re.search(r"Clave: ([A-Za-z0-9_-]+)",card_text).group(1)
 student_login={"convocation":f"SIM-{cid}","username":f"SIM{cid}-01","password":student_password}
 assert len(call(teacher,f"/api/teacher/convocations/{cid}/participants")["participants"])==33
 call(teacher,f"/api/teacher/convocations/{cid}/participants/1/distributed","PUT",{"distributed":True})
+batch_path=f"/api/teacher/convocations/{cid}/participants/distribution-batch"
+call(anonymous,batch_path,"PUT",{"positions":[2,3],"distributed":True},401)
+call(teacher,batch_path,"PUT",{"positions":[2,2],"distributed":True},422)
+call(teacher,batch_path,"PUT",{"positions":[2,999999],"distributed":True},404)
+assert not next(p for p in call(teacher,f"/api/teacher/convocations/{cid}/participants")["participants"] if p["position"]==2)["distributed"]
+assert call(teacher,batch_path,"PUT",{"positions":[2,3],"distributed":True})["changed"]==2
+assert call(teacher,batch_path,"PUT",{"positions":[2,3],"distributed":True})["changed"]==0
+assert call(teacher,batch_path,"PUT",{"positions":[2,3],"distributed":False})["changed"]==2
+
 call(teacher,f"/api/teacher/convocations/{cid}/credentials","POST",{"count":33},409)
 call(anonymous,f"/api/teacher/convocations/{cid}/participants",expected=401)
 call(teacher,f"/api/teacher/convocations/{cid}/open","POST",{},409)
@@ -566,6 +575,21 @@ assert snapshot["participants"][2]["started_at"]==late_attempt["started_at"]
 assert call(late_student,"/api/student/exam")["answers"][qid2]["text"]=="Respuesta del acceso tardío CI"
 call(late_student,"/api/student/submit","POST",{})
 call(applicator,tpath+"/close","POST",{})
+# Closed application: scoped audit and aggregate PDF.
+call(anonymous,tpath+"/application-history",expected=401)
+call(anonymous,tpath+"/application-summary.pdf",expected=401)
+audit_data=call(applicator,tpath+"/application-history")
+assert any(h["position"]==2 and h["new_seconds"]==5400 for h in audit_data["time_changes"])
+with applicator.open(base+tpath+"/application-summary.pdf",timeout=30) as result:
+    assert result.headers.get_content_type()=="application/pdf"
+    assert result.headers.get("Cache-Control")=="no-store"
+    application_pdf=result.read()
+assert application_pdf.startswith(b"%PDF")
+from pypdf import PdfReader as ApplicationPdfReader
+from io import BytesIO as ApplicationBytesIO
+application_text=" ".join(page.extract_text() for page in ApplicationPdfReader(ApplicationBytesIO(application_pdf)).pages)
+assert "Acta final de aplicación" in application_text and "Documento interno no oficial" in application_text
+
 # Capacity and concurrent authenticated traffic in independent CI fixtures.
 from concurrent.futures import ThreadPoolExecutor
 from time import perf_counter
@@ -2028,13 +2052,6 @@ call(teacher,"/api/student/me",expected=401)
 call(admin,"/api/student/me",expected=401)
 print("Session expiration, cookie attributes, isolated logout and namespace separation verified",flush=True)
 
-call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
-call(teacher,"/api/teacher/me",expected=401)
-call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)
-call(admin,"/api/admin/logout","POST",{})
-call(admin,"/api/admin/me",expected=401)
-print("Security integration flow passed")
-
 # Educational grade integration: use separate fixtures to preserve legacy flow.
 grade_path=f"/api/admin/institution/groups/{group}/grade"
 call(teacher,grade_path,"PUT",{"grade_code":"eso_2"},401)
@@ -2058,3 +2075,11 @@ assert grade_row["academic_start_year"]==2026 and grade_row["grade_code"]=="prim
 call(teacher,"/api/teacher/campaigns","POST",{"title":"Campaña incompatible CI","exam_version_id":grade_model["version_id"],"groups":[{"group_id":grade_group,"scheduled_at":payload["scheduled_at"]}]},422)
 call(teacher,f"/api/teacher/convocations/{grade_cid}/cancel","POST",{})
 print("Educational grade integration checks passed")
+
+call(admin,f"/api/admin/teachers/{teacher_id}/permissions","PUT",{"enabled":False,"roles":["manager"]})
+call(teacher,"/api/teacher/me",expected=401)
+call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)
+call(admin,"/api/admin/logout","POST",{})
+call(admin,"/api/admin/me",expected=401)
+print("Security integration flow passed")
+
