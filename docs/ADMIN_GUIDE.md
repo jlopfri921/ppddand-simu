@@ -53,6 +53,10 @@ Con cuentas sintéticas independientes, comprobar identidad pública, curso acti
 
 Desde consola autorizada: docker compose exec backend python recovery.py recover. Requiere respuesta secreta y código no utilizado de la matriz privada; establece nueva contraseña, consume el código y revoca sesiones anteriores. No existe recuperación administrativa pública por web. Regenerar matriz mediante enroll exige contraseña actual e invalida códigos anteriores. Custodiar copia privada fuera del servidor según INSTALLATION.md. La candidata #36 verificó las funciones reales de recuperación con códigos sintéticos y entrada interactiva simulada, incluyendo rechazo de códigos usados, cambio de contraseña, revocación de sesiones y registro de auditoría. La lectura manual de la matriz PDF no formó parte de esa prueba.
 
+## Mantenimiento administrativo
+
+Consultar el diagnóstico de mantenimiento como información de apoyo. No permite certificar copias externas ni restaurarlas; estas tareas corresponden exclusivamente al responsable técnico desde consola autorizada. Ante una alerta, registrar la incidencia sin secretos, comprobar si existen convocatorias activas y coordinar la intervención. Consultar [Mantenimiento, copia y restauración](BACKUP_RESTORE.md) para el procedimiento y la lista de comprobación. No interpretar ausencia de alertas como garantía de recuperación.
+
 ## Límites
 
 No exponer el servicio a Internet ni incorporar datos reales sin autorización institucional, revisión de privacidad y despliegue aprobado. No declarar cumplimiento normativo por configurar permisos. Consultar F3_02_CANDIDATE_ACCEPTANCE.md para evidencias y pendientes, y DISTRIBUTION_CHECKLIST.md para condiciones de publicación.
