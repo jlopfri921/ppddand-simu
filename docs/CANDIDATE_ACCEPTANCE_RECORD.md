@@ -59,3 +59,16 @@ Comparación de árboles Git completos (sin truncamiento), incluyendo SHA de obj
 ## Decisión de distribución — 2026-12-13
 
 Decisión del titular comunicada el 2026-12-13: Apache-2.0 para el código propio sobre el que pueda conceder derechos; distribución inicial mediante código fuente y recetas Docker; recursos oficiales de la Junta excluidos del paquete; imágenes Docker precompiladas diferidas. No autoriza publicación estable, etiqueta, fusión ni cambio de visibilidad. Los derechos y avisos de terceros, el paquete exacto y la aceptación E1–E11 siguen pendientes.
+
+## Validación posterior de distribución interna
+
+SHA evaluado: `c81e88879e6e5af5532b2641abc27ef9d3dcf631`, versión 1.0.0-rc.1, esquema 0061. Tras la incorporación de Apache-2.0 para código propio y el empaquetador interno, las cuatro ejecuciones push observadas finalizaron correctamente:
+
+| Workflow | Evidencia | Resultado |
+|---|---|---|
+| CI | [49142042593](https://github.com/jlopfri921/ppddand-simu/actions/runs/49142042593) | Superado, 43/43 pasos con conclusión success |
+| Source package checks | [49142042662](https://github.com/jlopfri921/ppddand-simu/actions/runs/49142042662) | Superado |
+| Resource distribution review | [49142042629](https://github.com/jlopfri921/ppddand-simu/actions/runs/49142042629) | Superado |
+| Secret review | [49142042610](https://github.com/jlopfri921/ppddand-simu/actions/runs/49142042610) | Superado |
+
+El empaquetador verificó rutas, repetición del ZIP, contenido frente a blobs Git y SHA256SUMS en un entorno temporal, sin publicación de artefactos. No se han repetido los doce workflows originales sobre este SHA: su evidencia permanece asociada a 12eb4759eb00915464946f6dc10eb1561834cc44. La aceptación E12 comunicada por el usuario (42/42) no acredita el entorno ni el SHA de ejecución; E1–E11 siguen pendientes. Pendientes igualmente cumplimiento de terceros y revisión del paquete final, autorización de publicación, y requisitos institucionales independientes. No se autoriza etiqueta, release ni fusión.
