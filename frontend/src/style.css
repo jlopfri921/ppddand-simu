@@ -226,3 +226,10 @@ main:has(.student-template-modern){max-width:1320px;padding-block:1.5rem}
 .student-space[data-layout=stacked] .student-workspace{grid-template-columns:minmax(0,1fr)}
 .student-space .student-reading-settings :is(button,input,select,summary):focus-visible{outline:3px solid currentColor;outline-offset:3px}
 .student-space[data-palette=high_contrast] .student-reading-settings{background:#fff;color:#111;border-color:#111}
+
+/* Shared rubric evaluation, using the active teacher theme. */
+.rubric-evaluation{margin:1rem 0;min-width:0}.rubric-evaluation>progress{width:100%;height:.8rem;accent-color:var(--accent,currentColor)}
+.rubric-criterion{margin:1rem 0;padding:1rem;border:1px solid var(--line);border-radius:10px;min-width:0}.rubric-criterion legend{font-weight:650;max-width:100%;overflow-wrap:anywhere}.rubric-criterion-status{margin:.25rem 0 .75rem}
+.rubric-level-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.6rem;align-items:stretch}
+.rubric-level{display:flex;align-items:flex-start;gap:.6rem;padding:.8rem;margin:0;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer;min-width:0;overflow-wrap:anywhere}.rubric-level>span{display:grid;gap:.35rem;flex:1;min-width:0}.rubric-level input{width:auto;margin:.2rem 0;flex:none}.rubric-level[data-selected=true]{outline:2px solid currentColor;outline-offset:-2px}.rubric-level:focus-within{outline:3px solid currentColor;outline-offset:2px}.rubric-points{font-weight:600}.rubric-descriptor{white-space:pre-wrap;line-height:1.55}.rubric-criterion:disabled .rubric-level{cursor:default}
+@media(max-width:640px){.rubric-level-grid{grid-template-columns:1fr}.rubric-criterion{padding:.75rem}}
