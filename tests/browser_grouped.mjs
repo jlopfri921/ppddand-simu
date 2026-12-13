@@ -788,8 +788,10 @@ try {
  await editStaff.getByLabel("Configuración predefinida").selectOption({label:"Equipo directivo (gestión, análisis e informes)"});
  assert.equal(updatedStaff,null);
  assert.equal(await editStaff.getByRole("checkbox",{name:"Aplicador",exact:true}).isChecked(),false);
- await editStaff.getByRole("button",{name:"Guardar permisos"}).click();
- await staffAdmin.getByRole("heading",{name:"ci_staff",exact:true}).waitFor();
+ const permissionDialog=staffAdmin.waitForEvent("dialog").then(async dialog=>{assert.equal(dialog.type(),"confirm");assert.match(dialog.message(),/revocarán las sesiones/);await dialog.accept()});
+ const permissionResponse=staffAdmin.waitForResponse(response=>response.request().method()==="PUT"&&new URL(response.url()).pathname.endsWith("/permissions"));
+ await Promise.all([permissionDialog,permissionResponse,editStaff.getByRole("button",{name:"Guardar permisos"}).click()]);
+ await editStaff.getByText("Permisos guardados",{exact:true}).waitFor();
  assert.deepEqual(updatedStaff,{roles:["manager","leadership"],enabled:true});
  await staffAdmin.close();
  for(const roleSet of [["applicator"],["manager"],["manager","applicator"]]){
