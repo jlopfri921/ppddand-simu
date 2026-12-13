@@ -1126,7 +1126,13 @@ def report_docx(draft):
         runs="<w:br/>".join('<w:t xml:space="preserve">'+escape(part)+'</w:t>' for part in value.replace("\r\n","\n").replace("\r","\n").split("\n"))
         paragraphs.append(f'<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr><w:r>{runs}</w:r></w:p>')
     def heading(value):line(value,"Heading2")
-    def field(label,value):line(f"{label}: {value if value is not None else 'No calculable'}")
+    def field(label,value):
+        def cell(text,width,shade,bold):
+            clean=re.sub(r"[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]","",str(text))
+            runs="<w:br/>".join('<w:t xml:space="preserve">'+escape(p)+'</w:t>' for p in clean.replace("\r\n","\n").replace("\r","\n").split("\n"))
+            emphasis="<w:b/>" if bold else ""
+            return f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="{shade}"/></w:tcPr><w:p><w:pPr><w:pStyle w:val="FieldText"/></w:pPr><w:r><w:rPr>{emphasis}</w:rPr>{runs}</w:r></w:p></w:tc>'
+        paragraphs.append('<w:tbl><w:tblPr><w:tblW w:w="9600" w:type="dxa"/><w:tblBorders><w:bottom w:val="single" w:sz="4" w:color="CBD5E1"/></w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="3072"/><w:gridCol w:w="6528"/></w:tblGrid><w:tr>'+cell(label,3072,"F1F5F9",True)+cell(value if value is not None else "No calculable",6528,"FFFFFF",False)+'</w:tr></w:tbl>')
     def chart(points,maximum,unit):
         # Editable native Word table bars, rather than external images or linked data.
         for label,value in points:
@@ -1144,22 +1150,27 @@ def report_docx(draft):
     ct="http://schemas.openxmlformats.org/package/2006/content-types"
     declaration='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     styles=[]
-    for name,size,bold in (("Normal",22,False),("BodyText",22,False),("Title",36,True),("Heading2",28,True),("Heading3",24,True)):
-        heading_level={"Heading2":1,"Heading3":2}.get(name)
+    for name,size,bold in (("Normal",20,False),("BodyText",20,False),("FieldText",20,False),("Title",44,True),("Heading2",28,True),("Heading3",22,True)):
+        heading_level={"Heading2":0,"Heading3":1}.get(name)
         style_attrs=' w:default="1"' if name=="Normal" else ""
         inheritance="" if name=="Normal" else '<w:basedOn w:val="Normal"/><w:next w:val="BodyText"/>'
         keep='<w:keepNext/><w:keepLines/>' if bold else ""
         outline=f'<w:outlineLvl w:val="{heading_level}"/>' if heading_level is not None else ""
         ppr=f'<w:pPr>{keep}<w:spacing w:before="{180 if bold else 0}" w:after="120"/>{outline}</w:pPr>'
         color="243B53" if bold else "202124"
-        styles.append(f'<w:style w:type="paragraph" w:styleId="{name}"{style_attrs}><w:name w:val="{name}"/>{inheritance}{ppr}<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>'+("<w:b/>" if bold else "")+f'<w:color w:val="{color}"/><w:sz w:val="{size}"/><w:lang w:val="es-ES"/></w:rPr></w:style>')
+        styles.append(f'<w:style w:type="paragraph" w:styleId="{name}"{style_attrs}><w:name w:val="{name}"/>{inheritance}{ppr}<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>'+("<w:b/>" if bold else "")+f'<w:color w:val="{color}"/><w:sz w:val="{size}"/><w:lang w:val="es-ES"/></w:rPr></w:style>')
+    scope=draft["content"]["report"]["scope"]
+    centre=escape(re.sub(r"[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]","",str(scope.get("center_name") or "Centro educativo")))
+    year=scope.get("academic_start_year")
+    context=f"Curso {year}-{year+1}" if isinstance(year,int) else "Simulador de pruebas de diagnóstico"
     parts={
-        "[Content_Types].xml":f'<Types xmlns="{ct}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>',
+        "[Content_Types].xml":f'<Types xmlns="{ct}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>',
         "_rels/.rels":f'<Relationships xmlns="{pkg}"><Relationship Id="rId1" Type="{rel}/officeDocument" Target="word/document.xml"/></Relationships>',
-        "word/_rels/document.xml.rels":f'<Relationships xmlns="{pkg}"><Relationship Id="rId1" Type="{rel}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="{rel}/footer" Target="footer1.xml"/></Relationships>',
+        "word/_rels/document.xml.rels":f'<Relationships xmlns="{pkg}"><Relationship Id="rId1" Type="{rel}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="{rel}/footer" Target="footer1.xml"/><Relationship Id="rId3" Type="{rel}/header" Target="header1.xml"/></Relationships>',
         "word/styles.xml":f'<w:styles xmlns:w="{ns}">{"".join(styles)}</w:styles>',
+        "word/header1.xml":f'<w:hdr xmlns:w="{ns}"><w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="5" w:color="CBD5E1"/></w:pBdr></w:pPr><w:r><w:rPr><w:b/><w:color w:val="243B53"/><w:sz w:val="18"/></w:rPr><w:t>{centre}</w:t></w:r><w:r><w:t xml:space="preserve"> · {context}</w:t></w:r></w:p></w:hdr>',
         "word/footer1.xml":f'<w:ftr xmlns:w="{ns}"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t xml:space="preserve">SIMULADOR · BORRADOR · NO OFICIAL · Página </w:t></w:r><w:fldSimple w:instr="PAGE"><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>',
-        "word/document.xml":f'<w:document xmlns:w="{ns}" xmlns:r="{rel}"><w:body>{"".join(paragraphs)}<w:sectPr><w:footerReference w:type="default" r:id="rId2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1020" w:right="1020" w:bottom="1134" w:left="1020" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>'
+        "word/document.xml":f'<w:document xmlns:w="{ns}" xmlns:r="{rel}"><w:body>{"".join(paragraphs)}<w:sectPr><w:headerReference w:type="default" r:id="rId3"/><w:footerReference w:type="default" r:id="rId2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1361" w:right="1020" w:bottom="1304" w:left="1020" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>'
     }
     buffer=BytesIO()
     with ZipFile(buffer,"w",compression=ZIP_DEFLATED) as archive:
