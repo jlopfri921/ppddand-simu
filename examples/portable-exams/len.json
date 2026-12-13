@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "code": "DEMO-LEN-01",
+  "title": "Lengua Castellana · ejemplo de importación",
+  "instructions": "Lea el estímulo y responda. Material sintético no oficial.",
+  "duration_minutes": 15,
+  "mode": "training",
+  "result_scale": 100,
+  "package": {
+    "schema_version": 2,
+    "subject_code": "LEN",
+    "rights_confirmed": true,
+    "stimuli": {},
+    "rubrics": {
+      "r1": {
+        "title": "Justificación de la respuesta",
+        "criteria": [
+          {
+            "title": "Precisión y explicación",
+            "levels": [
+              {
+                "label": "Insuficiente",
+                "descriptor": "No responde correctamente.",
+                "points": 0
+              },
+              {
+                "label": "Parcial",
+                "descriptor": "Respuesta parcialmente correcta o incompleta.",
+                "points": 1
+              },
+              {
+                "label": "Completa",
+                "descriptor": "Relaciona la ampliación horaria con las posibilidades de acceso de los estudiantes.",
+                "points": 2
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "questions": [
+      {
+        "question": {
+          "title": "Interpretación",
+          "prompt": "¿Qué medida favoreció el aumento de préstamos?",
+          "stimulus": "La biblioteca amplió su horario dos tardes para facilitar el préstamo. El número de préstamos aumentó de 80 a 120 en un mes.",
+          "type": "single_choice",
+          "options": [
+            "La ampliación del horario",
+            "La reducción de libros",
+            "El cierre de la biblioteca"
+          ],
+          "correct_index": 0,
+          "points": 1,
+          "curriculum": {
+            "profile": "2.º ESO · ejemplo sintético",
+            "skill": "Comprensión escrita",
+            "mapping_basis": "teacher_estimate",
+            "assessment_criteria": [
+              "Interpretar información y justificar la respuesta"
+            ],
+            "cognitive_processes": [
+              "Comprensión",
+              "Aplicación"
+            ]
+          },
+          "difficulty": "basic",
+          "difficulty_basis": "teacher_estimate",
+          "source_note": "Ejemplo sintético original no oficial"
+        }
+      },
+      {
+        "question": {
+          "title": "Justificación",
+          "prompt": "Explica por qué la medida pudo mejorar el acceso a la lectura.",
+          "stimulus": "La biblioteca amplió su horario dos tardes para facilitar el préstamo. El número de préstamos aumentó de 80 a 120 en un mes.",
+          "type": "open_text",
+          "points": 2,
+          "curriculum": {
+            "profile": "2.º ESO · ejemplo sintético",
+            "skill": "Comprensión escrita",
+            "mapping_basis": "teacher_estimate",
+            "assessment_criteria": [
+              "Interpretar información y justificar la respuesta"
+            ],
+            "cognitive_processes": [
+              "Comprensión",
+              "Aplicación"
+            ]
+          },
+          "difficulty": "intermediate",
+          "difficulty_basis": "teacher_estimate",
+          "source_note": "Ejemplo sintético original no oficial"
+        },
+        "rubric_key": "r1"
+      }
+    ]
+  },
+  "units": [
+    {
+      "title": "Biblioteca escolar",
+      "question_positions": [
+        0,
+        1
+      ]
+    }
+  ]
+}
