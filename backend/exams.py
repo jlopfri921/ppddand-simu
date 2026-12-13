@@ -456,8 +456,10 @@ EXCEL_COLUMNS={
 def convert_exam_tables(tables):
     from pydantic import ValidationError
     import re
+    location="Estructura general"
+    class TableContractError(ValueError):pass
     def require(ok,message):
-        if not ok:raise ValueError(message)
+        if not ok:raise TableContractError(message)
     def text(v):
         return "" if v is None else str(v).strip()
     def key(v):
@@ -471,9 +473,11 @@ def convert_exam_tables(tables):
         pairs=sorted((integer(r[column]),i,r) for i,r in enumerate(rows))
         require([p[0] for p in pairs]==list(range(1,len(rows)+1)),"Orden debe comenzar en 1 y ser consecutivo")
         return [p[2] for p in pairs]
-    def index(rows):
+    def index(rows,sheet):
+        nonlocal location
         result={}
-        for row in rows:
+        for number,row in enumerate(rows,1):
+            location=f"{sheet}, registro {number}"
             k=key(row["clave"])
             require(k not in result,"Clave repetida")
             result[k]=row
@@ -483,22 +487,29 @@ def convert_exam_tables(tables):
         require(len(tables["Prueba"])==1,"Una sola fila de prueba")
         require(1<=len(tables["Unidades"])<=20 and 1<=len(tables["Preguntas"])<=100,"Número de unidades o preguntas no válido")
         m=tables["Prueba"][0]
-        units=index(tables["Unidades"]);questions=index(tables["Preguntas"]);rubrics=index(tables["Rubricas"])
+        units=index(tables["Unidades"],"Unidades");questions=index(tables["Preguntas"],"Preguntas");rubrics=index(tables["Rubricas"],"Rubricas")
         options={k:[] for k in questions};levels={k:{} for k in rubrics}
-        for row in tables["Opciones"]:
+        for number,row in enumerate(tables["Opciones"],1):
+            location=f"Opciones, registro {number}"
             k=key(row["pregunta"]);require(k in options,"Opción sin pregunta");options[k].append(row)
-        for row in tables["Niveles"]:
+        for number,row in enumerate(tables["Niveles"],1):
+            location=f"Niveles, registro {number}"
             k=key(row["rubrica"]);require(k in levels,"Nivel sin rúbrica")
             levels[k].setdefault(text(row["criterio"]),[]).append(row)
+        location="Niveles y Rubricas"
         rubric_data={k:{"title":text(r["titulo"]),"competency":text(r["competencia"]) or None,
             "criteria":[{"title":title,"levels":[{"label":text(l["etiqueta"]),"descriptor":text(l["descriptor"]),"points":text(l["puntos"])} for l in ordered(ls,"orden")]} for title,ls in levels[k].items()]} for k,r in rubrics.items()}
         out_questions=[];out_units=[]
+        location="Preguntas"
         require(all(key(q["unidad"]) in units for q in questions.values()),"Pregunta sin unidad")
-        for u in ordered(list(units.values()),"orden"):
+        location="Unidades"
+        for unit_number,u in enumerate(ordered(list(units.values()),"orden"),1):
+            location=f"Unidad {unit_number}, orden de preguntas"
             members=ordered([q for q in questions.values() if key(q["unidad"])==key(u["clave"])],"orden")
             unit={"title":text(u["titulo"]),"question_positions":[]}
             if text(u["peso"]):unit["weight"]=text(u["peso"])
-            for q in members:
+            for question_number,q in enumerate(members,1):
+                location=f"Unidad {unit_number}, pregunta {question_number}"
                 kind=text(q["tipo"]);require(kind in ("single_choice","multiple_choice","true_false","numeric","open_text"),"Tipo no admitido en Excel")
                 item={"title":text(q["titulo"]),"prompt":text(q["enunciado"]),"stimulus":text(u["estimulo"]),"type":kind,"points":text(q["puntos"]),
                     "competency":text(q["competencia"]),"criterion":text(q["criterio"]),"content_area":text(q["saber"]),
@@ -522,12 +533,15 @@ def convert_exam_tables(tables):
                 else:require(not text(q["rubrica"]),"Rúbrica incompatible")
                 unit["question_positions"].append(len(out_questions));out_questions.append(entry)
             out_units.append(unit)
+        location="Prueba y validación del paquete convertido"
         return PortableExam.model_validate({"schema_version":1,"code":text(m["codigo"]),"title":text(m["titulo"]),
             "instructions":text(m["instrucciones"]),"duration_minutes":integer(m["duracion"]),"mode":text(m["modalidad"]),
             "result_scale":integer(m["escala"]) if text(m["escala"]) else None,
             "package":{"schema_version":2,"subject_code":text(m["materia"]),"rights_confirmed":True,"questions":out_questions,"rubrics":rubric_data},"units":out_units})
+    except TableContractError as exc:
+        raise HTTPException(422,f"{location}: {exc}. Revise la plantilla y vuelva a prevalidar.") from exc
     except (ValueError,TypeError,KeyError,ValidationError) as exc:
-        raise HTTPException(422,"Datos tabulares incompatibles: revise claves, orden, opciones y rúbricas") from exc
+        raise HTTPException(422,f"{location}: datos tabulares incompatibles. Revise claves, orden, opciones y rúbricas.") from exc
 
 def exam_template_rows(subject_code,code):
     samples={
