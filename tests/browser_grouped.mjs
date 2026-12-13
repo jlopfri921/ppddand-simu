@@ -64,6 +64,7 @@ try {
  await page.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
  await page.getByRole("button",{name:"Acceso docente"}).click();
  await page.locator("article").filter({has:page.getByRole("heading",{name:"Gestor",exact:true})}).getByRole("button",{name:"Consultar espacio",exact:true}).click();
+ await page.getByRole("navigation",{name:"Herramientas de gestión"}).getByRole("button",{name:"Convocatorias",exact:true}).click();
  const picker=page.getByRole("group",{name:"Plantilla visual de la prueba"});
  await picker.waitFor();
  assert.equal(await picker.getByRole("radio",{name:/Moderna/}).isChecked(),true);
@@ -624,14 +625,17 @@ try {
 
  // Staff administration and workspace grouping; API fixtures only.
  const staffAdmin=await browser.newPage();
- let accounts=[],createdStaff=null,updatedStaff=null;
+ let accounts=[],createdStaff=null,updatedStaff=null,academicYears=[],createdYear=null,createdGroup=null,trainingGroups=[];
  await staffAdmin.route("**/api/**",async route=>{
   const path=new URL(route.request().url()).pathname,method=route.request().method();
   const reply=(json,status=200)=>route.fulfill({json,status});
   if(path==="/api/health")return reply({database:"postgresql"});
   if(path==="/api/spaces")return reply({spaces:[{id:"admin",name:"Administración",description:"CI"}]});
   if(path==="/api/admin/status")return reply({configured:true});
-  if(path==="/api/admin/institution")return reply({institution:{name:"Centro CI",code:"",locality:"",province:"",contact_email:"",ordinary_capacity:30,administrative_capacity:33},years:[],subjects:[],groups:[]});
+  if(path==="/api/admin/institution")return reply({institution:{name:"Centro CI",code:"",locality:"",province:"",contact_email:"",ordinary_capacity:30,administrative_capacity:33},years:academicYears,subjects:[],groups:trainingGroups});
+  if(path==="/api/admin/institution/years"&&method==="POST"){createdYear=route.request().postDataJSON();academicYears=[{id:71,start_year:createdYear.start_year,active:false}];return reply({id:71},201);}
+  if(path==="/api/admin/institution/years/71/activate"&&method==="PUT"){academicYears[0].active=true;return reply({ok:true});}
+  if(path==="/api/admin/institution/groups"&&method==="POST"){createdGroup=route.request().postDataJSON();trainingGroups=[{id:72,...createdGroup,exceptional_authorized:false}];return reply({id:72},201);}
   if(path==="/api/admin/teachers"&&method==="POST"){
    createdStaff=route.request().postDataJSON();accounts=[{id:501,...createdStaff,enabled:true,activated:false}];
    return reply({id:501,activation_code:"synthetic-activation-code",expires_at:"2027-01-01T10:00:00Z"},201);
@@ -644,6 +648,24 @@ try {
  });
  await staffAdmin.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
  await staffAdmin.getByRole("button",{name:"Abrir administración"}).click();
+ const adminNav=staffAdmin.getByRole("navigation",{name:"Menú de administración"});
+ await adminNav.getByRole("button",{name:"Cursos académicos",exact:true}).click();
+ await staffAdmin.getByLabel("Curso académico",{exact:true}).selectOption("2026");
+ await staffAdmin.getByRole("button",{name:"Añadir curso 2026-2027"}).click();
+ await staffAdmin.getByText("Curso activo: 2026-2027",{exact:true}).waitFor();
+ assert.deepEqual(createdYear,{start_year:2026});
+ await adminNav.getByRole("button",{name:"Grupos",exact:true}).click();
+ assert.equal(await staffAdmin.getByLabel("Curso",{exact:true}).inputValue(),"71");
+ await staffAdmin.getByLabel("Grupo",{exact:true}).fill("2 ESO A");
+ await staffAdmin.getByRole("button",{name:"Crear grupo",exact:true}).click();
+ await staffAdmin.getByRole("button",{name:"Editar capacidad",exact:true}).waitFor();
+ assert.equal(createdGroup.year_id,71);
+ await adminNav.getByRole("button",{name:"Inicio",exact:true}).click();
+ await staffAdmin.getByRole("button",{name:"Grupos del curso activo 1"}).waitFor();
+ await staffAdmin.getByRole("button",{name:"Plegar menú"}).click();
+ await staffAdmin.getByRole("button",{name:"Expandir menú"}).click();
+ for(const width of [390,768,1366]){await staffAdmin.setViewportSize({width,height:844});assert.ok(await staffAdmin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));}
+ await adminNav.getByRole("button",{name:"Profesorado",exact:true}).click();
  const createStaff=staffAdmin.locator("form").filter({has:staffAdmin.getByRole("heading",{name:"Alta docente",exact:true})});
  await createStaff.getByLabel("Identificador IdEA").fill("ci_staff");
  await createStaff.getByLabel("Correo corporativo").fill("staff@example.invalid");
