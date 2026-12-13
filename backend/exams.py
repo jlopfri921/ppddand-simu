@@ -354,13 +354,21 @@ class WorkingDraft(BaseModel):
         return self
 
 # Portable complete exams use question positions, never database identifiers.
-from bank import LinkedQuestionPackage, insert_linked_package
+from bank import LinkedQuestionPackage, PackageRubric, insert_linked_package
+
+class PortableGroupedRubric(BaseModel):
+    model_config={"extra":"forbid"}
+    title:str=Field(min_length=1,max_length=160)
+    question_positions:list[int]=Field(min_length=2,max_length=20)
+    rubric:PackageRubric
+    competency_only:bool=False
 
 class PortableExamUnit(BaseModel):
     model_config={"extra":"forbid"}
     title:str=Field(min_length=1,max_length=160)
     question_positions:list[int]=Field(min_length=1,max_length=100)
     stimulus_key:str|None=Field(default=None,max_length=64)
+    grouped_rubrics:list[PortableGroupedRubric]=Field(default_factory=list,max_length=20)
     weight:Decimal|None=Field(default=None,gt=0,le=100,decimal_places=2)
     geometries:list[Geometry]=Field(default_factory=list,max_length=10)
     expressions:list[MathExpression]=Field(default_factory=list,max_length=20)
@@ -388,6 +396,14 @@ class PortableExam(BaseModel):
         weights=[u.weight for u in self.units]
         if any(w is not None for w in weights) and (any(w is None for w in weights) or sum(w for w in weights if w is not None)!=100):
             raise ValueError("Los pesos deben sumar 100")
+        for unit in self.units:
+            for group in unit.grouped_rubrics:
+                if not group.title.strip() or len(set(group.question_positions))!=len(group.question_positions) or not set(group.question_positions)<=set(unit.question_positions):
+                    raise ValueError("Rúbrica conjunta fuera de su unidad o miembros duplicados")
+                if any(self.package.questions[p].question.get("type") not in ("open_text","short_text") or self.package.questions[p].question.get("short_text_policy") is not None for p in group.question_positions):
+                    raise ValueError("La rúbrica conjunta requiere respuestas escritas")
+                if group.competency_only and not group.rubric.competency:
+                    raise ValueError("Identifique la competencia de la rúbrica conjunta")
         if not self.title.strip() or (self.mode=="faithful" and self.duration_minutes not in (30,60)):
             raise ValueError("Título o duración incompatible")
         return self
@@ -404,9 +420,16 @@ def import_exam_package(body:PortableExam,user=Depends(manager)):
                 raise HTTPException(409,"Código de modelo existente")
             imported=insert_linked_package(conn,body.package,user,payloads)
             ids=[q["version_id"] for q in imported["questions"]]
-            units=[UnitInput(title=u.title,question_version_ids=[ids[p] for p in u.question_positions],
-                stimulus_version_id=imported["stimulus_keys"].get(u.stimulus_key),weight=u.weight,
-                geometries=u.geometries,expressions=u.expressions,charts=u.charts,tables=u.tables) for u in body.units]
+            units=[]
+            for u in body.units:
+                groups=[]
+                for g in u.grouped_rubrics:
+                    rid=conn.execute("INSERT INTO rubrics(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(imported["subject_id"],user["id"])).fetchone()[0]
+                    rv=conn.execute("INSERT INTO rubric_versions(rubric_id,version,content) VALUES (%s,1,%s) RETURNING id",(rid,Jsonb({**g.rubric.model_dump(mode="json"),"provenance":"imported_unverified"}))).fetchone()[0]
+                    groups.append(GroupedRubricInput(title=g.title,question_version_ids=[ids[p] for p in g.question_positions],rubric_version_id=rv,competency_only=g.competency_only))
+                units.append(UnitInput(title=u.title,question_version_ids=[ids[p] for p in u.question_positions],
+                    stimulus_version_id=imported["stimulus_keys"].get(u.stimulus_key),weight=u.weight,grouped_rubrics=groups,
+                    geometries=u.geometries,expressions=u.expressions,charts=u.charts,tables=u.tables))
             model=CompositeModel(subject_id=imported["subject_id"],code=body.code,title=body.title,
                 instructions=body.instructions,result_scale=body.result_scale,units=units,
                 evaluation=EvaluationPolicy(mode=body.mode,duration_minutes=body.duration_minutes,
