@@ -47,6 +47,27 @@ for invalid in ("NaN","Infinity","1e3","1/2","1.000,25","abc"):
     try:parse_number(invalid)
     except ValueError:pass
     else:raise AssertionError(invalid)
+# Quantization boundary regression: exercise the scoring function directly
+# with synthetic tiny maxima, independently of authoring input restrictions.
+from correction import correction_integrity
+for kind, kwargs in [
+    ("multiple_choice",{"choices":[0],"correct_indices":[0,1]}),
+    ("matching",{"choices":[0,-1],"correct_indices":[0,1]}),
+    ("ordering",{"choices":[0,-1],"correct_indices":[0,1]}),
+    ("cloze",{"text":json.dumps(["Paris",""]),"gaps":[["Paris"],["Rome"]]}),
+    ("table_fill",{"text":json.dumps(["Paris",""]),"table_rows":cells}),
+]:
+    answer={k:v for k,v in kwargs.items() if k in ("choices","text")}
+    definition={k:v for k,v in kwargs.items() if k not in answer}
+    for maximum,expected in [("0.0001",("correct",Decimal("0.0001"))),("0.0002",("partial",Decimal("0.0001")))]:
+        status,score,max_score=score_item({"type":kind,"points":maximum,"scoring":"partial",**definition},None,**answer)
+        assert (status,score)==expected,(kind,maximum,status,score)
+        snapshot={"participants":[{"position":1,"items":[{"question_id":"synthetic","score":score,"max_score":max_score,"status":status}],"grouped_items":[]}]}
+        assert correction_integrity(snapshot)["inconsistency_count"]==0
+# Integrity must distinguish omitted, pending and zero-point evaluated answers.
+for status,score,valid in [("omitted",0,True),("incorrect",0,True),("pending",None,True),("partial",0,False),("partial",4,False),("correct",4,True),("pending",0,False),("incorrect",None,False)]:
+    sample={"participants":[{"position":1,"items":[{"question_id":"synthetic","score":score,"max_score":4,"status":status}],"grouped_items":[]}]}
+    assert (correction_integrity(sample)["inconsistency_count"]==0)==valid
 print("Question scoring and numeric parsing checks passed")
 
 # Explicit rules must differ from the legacy proportional formula.
