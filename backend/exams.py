@@ -519,6 +519,20 @@ def convert_exam_tables(tables):
     except (ValueError,TypeError,KeyError,ValidationError) as exc:
         raise HTTPException(422,"Datos tabulares incompatibles: revise claves, orden, opciones y rúbricas") from exc
 
+def exam_template_rows(subject_code,code):
+    samples={
+        "Prueba":[[code,subject_code,"Ejemplo de prueba","Lea y responda. Material sintético no oficial.",15,"training",100]],
+        "Unidades":[["U01",1,"Biblioteca escolar","La biblioteca abre dos tardes por semana.",100]],
+        "Preguntas":[["P01","U01",1,"single_choice","Comprensión","¿Cuántas tardes abre la biblioteca?",1,None,None,None,None,None,None,"basic"],
+                     ["P02","U01",2,"open_text","Justificación","Explique una ventaja de ampliar el horario.",2,None,None,"R01",None,None,None,"intermediate"]],
+        "Opciones":[["P01",1,"Una",0],["P01",2,"Dos",1],["P01",3,"Tres",0]],
+        "Rubricas":[["R01","Justificación",None]],
+        "Niveles":[["R01","Argumentación",1,"Insuficiente","No identifica una ventaja.",0],
+                   ["R01","Argumentación",2,"Parcial","Identifica una ventaja sin explicarla.",1],
+                   ["R01","Argumentación",3,"Completa","Identifica y explica una ventaja razonable.",2]],
+    }
+    return samples
+
 @router.get("/exam-drafts/xlsx-template")
 def exam_xlsx_template(subject_code:str,user=Depends(manager)):
     import io
@@ -529,17 +543,7 @@ def exam_xlsx_template(subject_code:str,user=Depends(manager)):
     with psycopg.connect() as conn:
         subject=conn.execute("SELECT code,name FROM subjects WHERE code=%s AND active",(subject_code,)).fetchone()
         if not subject:raise HTTPException(422,"Materia no disponible")
-    samples={
-        "Prueba":[["DEMO-XLSX",subject[0],"Ejemplo de prueba","Lea y responda. Material sintético no oficial.",15,"training",100]],
-        "Unidades":[["U01",1,"Biblioteca escolar","La biblioteca abre dos tardes por semana.",100]],
-        "Preguntas":[["P01","U01",1,"single_choice","Comprensión","¿Cuántas tardes abre la biblioteca?",1,None,None,None,None,None,None,"basic"],
-                     ["P02","U01",2,"open_text","Justificación","Explique una ventaja de ampliar el horario.",2,None,None,"R01",None,None,None,"intermediate"]],
-        "Opciones":[["P01",1,"Una",0],["P01",2,"Dos",1],["P01",3,"Tres",0]],
-        "Rubricas":[["R01","Justificación",None]],
-        "Niveles":[["R01","Argumentación",1,"Insuficiente","No identifica una ventaja.",0],
-                   ["R01","Argumentación",2,"Parcial","Identifica una ventaja sin explicarla.",1],
-                   ["R01","Argumentación",3,"Completa","Identifica y explica una ventaja razonable.",2]],
-    }
+    samples=exam_template_rows(subject[0],"DEMO-XLSX")
     workbook=Workbook()
     workbook.remove(workbook.active)
     for name,columns in EXCEL_COLUMNS.items():
@@ -569,6 +573,33 @@ def exam_xlsx_template(subject_code:str,user=Depends(manager)):
     workbook.save(output)
     workbook.close()
     return Response(content=output.getvalue(),media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",headers={"Content-Disposition":'attachment; filename="plantilla-prueba.xlsx"',"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+
+@router.get("/exam-drafts/docx-template")
+def exam_docx_template(subject_code:str,user=Depends(manager)):
+    import io,zipfile
+    from xml.sax.saxutils import escape
+    with psycopg.connect() as conn:
+        subject=conn.execute("SELECT code FROM subjects WHERE code=%s AND active",(subject_code,)).fetchone()
+        if not subject:raise HTTPException(422,"Materia no disponible")
+    samples=exam_template_rows(subject[0],"DEMO-DOCX")
+    def paragraph(value,bold=False,size=20,color="243B32"):
+        return '<w:p><w:r><w:rPr>'+('<w:b/>' if bold else '')+'<w:color w:val="'+color+'"/><w:sz w:val="'+str(size)+'"/></w:rPr><w:t xml:space="preserve">'+escape("" if value is None else str(value))+'</w:t></w:r></w:p>'
+    parts=[paragraph("Simulador de pruebas de diagnóstico",True,36),paragraph("Plantilla de elaboración docente. Material sintético no oficial."),paragraph("Conserve los encabezados, las seis tablas y sus claves. Edite los ejemplos. Para pruebas extensas, se recomienda Excel o JSON.")]
+    for name,columns in EXCEL_COLUMNS.items():
+        parts.append(paragraph(name,True,28))
+        width=14000//len(columns)
+        grid=''.join('<w:gridCol w:w="'+str(width)+'"/>' for _ in columns)
+        parts.append('<w:tbl><w:tblPr><w:tblW w:w="14000" w:type="dxa"/><w:tblBorders>'+''.join('<w:'+edge+' w:val="single" w:sz="4" w:color="B7C9BD"/>' for edge in ("top","left","bottom","right","insideH","insideV"))+'</w:tblBorders></w:tblPr><w:tblGrid>'+grid+'</w:tblGrid>')
+        for i,row in enumerate([columns,*samples[name]]):
+            parts.append('<w:tr>'+''.join('<w:tc><w:tcPr><w:tcW w:w="'+str(width)+'" w:type="dxa"/>'+('<w:shd w:fill="20543B"/>' if i==0 else '')+'</w:tcPr>'+paragraph(v,i==0,16 if name=="Preguntas" else 20,"FFFFFF" if i==0 else "243B32")+'</w:tc>' for v in row)+'</w:tr>')
+        parts.append('</w:tbl>')
+    document='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+''.join(parts)+'<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="850" w:right="900" w:bottom="850" w:left="900"/></w:sectPr></w:body></w:document>'
+    output=io.BytesIO()
+    with zipfile.ZipFile(output,"w",compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml",'<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+        z.writestr("_rels/.rels",'<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+        z.writestr("word/document.xml",document)
+    return Response(content=output.getvalue(),media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",headers={"Content-Disposition":'attachment; filename="plantilla-prueba.docx"',"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
 
 def decode_exam_docx(raw:bytes):
     """Read six explicitly named tables from a restricted OOXML Word document."""
