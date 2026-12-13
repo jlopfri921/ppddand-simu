@@ -57,6 +57,8 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/teacher/me)" = 401
           revision=$(docker compose exec -T db psql -U ppdd -d ppdd -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')
           test "$revision" = 0059
+          defaults=$(docker compose exec -T db psql -U ppdd -d ppdd -At -v ON_ERROR_STOP=1 -c "SELECT default_duration_minutes || ':' || default_visual_template FROM institution WHERE id=1")
+          test "$defaults" = "60:modern"
           printf '%s\n' "$revision" > candidate-evidence/schema.txt
           echo "Initial state checks passed" | tee candidate-evidence/initial-state.txt
       - name: Verify restart preserves schema and catalog
@@ -69,6 +71,8 @@ jobs:
           python -c 'import json; assert {x["code"] for x in json.load(open("candidate-evidence/catalog-after-restart.json"))["subjects"]} == {"LEN","MAT","ENG","FRA"}'
           revision=$(docker compose exec -T db psql -U ppdd -d ppdd -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')
           test "$revision" = 0059
+          defaults=$(docker compose exec -T db psql -U ppdd -d ppdd -At -v ON_ERROR_STOP=1 -c "SELECT default_duration_minutes || ':' || default_visual_template FROM institution WHERE id=1")
+          test "$defaults" = "60:modern"
           echo "Restart checks passed" | tee candidate-evidence/restart.txt
       - name: Verify actual administrator initialization and teacher management
         env:
