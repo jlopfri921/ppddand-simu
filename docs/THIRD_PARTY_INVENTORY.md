@@ -131,5 +131,5 @@ Los identificadores MIT, ISC, BSD-3-Clause, 0BSD, MIT-0, MIT-CMU, Apache-2.0 y P
 - Conservar textos originales de licencias, avisos y atribuciones; revisar componentes incorporados en wheels, binarios y bundles.
 - Revisar imágenes base, ffmpeg, poppler, PostgreSQL, nginx y proxy HTTPS por separado; este inventario no los cubre.
 - Contrastar los recursos educativos y multimedia con sus propias condiciones de uso; no relicenciarlos por asociación con el código.
-- La licencia del código propio requiere decisión explícita del titular. No se asigna en este documento.
+- La licencia Apache-2.0 del código propio fue autorizada el 2026-12-13; véase ../LICENSE. No altera las condiciones de terceros.
 - Repetir el inventario cuando cambien los archivos de bloqueo y conservar evidencias vinculadas a la versión distribuida.

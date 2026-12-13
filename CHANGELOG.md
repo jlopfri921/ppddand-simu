@@ -37,7 +37,7 @@ Versión visible actual: 1.0.0-rc.1. No publicada ni etiquetada. Sin fecha de re
 
 - Validación automatizada: 12/12 workflows superados en `12eb4759eb00915464946f6dc10eb1561834cc44`.
 - E12: 42/42 resultados declarados correctos por el usuario; entorno no verificado independientemente. E1–E11, incluido Ollama real, pendientes.
-- Decisión explícita sobre licencia propia y cumplimiento de distribución de terceros.
+- Apache-2.0 para código propio y modalidad fuente/Docker autorizadas el 2026-12-13. Cumplimiento de terceros y publicación pendientes.
 - Autorización institucional y revisión específica antes de cualquier tratamiento de datos reales.
 
 Véase [registro de aceptación](docs/CANDIDATE_ACCEPTANCE_RECORD.md). Estas notas describen trabajo incorporado en la rama de desarrollo y no constituyen una release.

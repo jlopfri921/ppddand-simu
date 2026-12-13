@@ -67,3 +67,7 @@ Estado: procedimiento preparado; archivo final no generado ni verificado; acepta
 Decisión del titular comunicada el 2026-12-13: Apache-2.0 para el código propio sobre el que pueda conceder derechos; distribución inicial mediante código fuente y recetas Docker; recursos oficiales de la Junta excluidos del paquete; imágenes Docker precompiladas diferidas. No autoriza publicación estable, etiqueta, fusión ni cambio de visibilidad. Los derechos y avisos de terceros, el paquete exacto y la aceptación E1–E11 siguen pendientes.
 
 Texto íntegro en [LICENSE](../LICENSE). Las referencias anteriores a una decisión pendiente son antecedentes históricos; no se da por cerrada la revisión de cumplimiento.
+
+## Inspección preliminar del árbol tras la decisión de licencia
+
+SHA inspeccionado: `552065135fb911bfdd6e04109ba4041cb725c8fe`. Árbol Git recursivo no truncado: ninguna entrada de archivo con extensiones ZIP, PDF, MP3, WAV, PNG, JPG, JPEG, DOCX, XLSX, PEM, KEY, CRT, SQL, ONNX o GGUF. Esta inspección por extensión es preliminar y no demuestra ausencia de contenido privado, recursos codificados, archivos con otros nombres o materiales en el historial. Mantener revisión de contenido, auditorías de secretos y recursos, inventarios y avisos del paquete exacto. No se ha generado ni autorizado una release. La decisión de licencia y alcance está cerrada; la aceptación de distribución no.
