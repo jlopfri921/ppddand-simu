@@ -1,7 +1,7 @@
 {
   "candidate": "internal-1.0.0-validation-01",
   "application_version": "0.1.0-dev",
-  "schema": "0054",
+  "schema": "0061",
   "scope": "synthetic internal validation only",
   "required_workflows": [
     "CI",
@@ -12,12 +12,15 @@
     "Dependency inventory",
     "Container network policy",
     "Secret review",
-    "Resource distribution review"
+    "Resource distribution review",
+    "Dependency security audit"
   ],
   "open_manual_checks": [
     "real Ollama provider",
     "manual visual and accessibility review",
-    "institutional authorization and distribution licensing"
+    "institutional authorization and distribution licensing",
+    "institutional DNS, TLS trust and student network ACL",
+    "approved data retention and backup custody"
   ],
   "release_authorized": false
 }
