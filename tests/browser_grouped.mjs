@@ -451,10 +451,14 @@ try {
  await generate.click();
  await aiPage.getByText("Propuesta generada; no se ha cambiado la puntuación.",{exact:true}).waitFor();
  assert.equal(aiPosts,1);assert.equal(aiScore,null);assert.equal(aiReviews,0);
- await aiPage.getByRole("button",{name:"Aceptar propuesta",exact:true}).click();
+ const acceptProposal=aiPage.getByRole("button",{name:"Aceptar propuesta",exact:true});
+ assert.equal(await acceptProposal.isDisabled(),true);
+ await aiPage.getByRole("checkbox",{name:/He revisado la respuesta/}).check();
+ aiPage.once("dialog",async dialog=>{assert.match(dialog.message(),/decisión docente/);await dialog.accept()});
+ await acceptProposal.click();
  await aiPage.getByText("Decisión registrada.",{exact:true}).waitFor();
  assert.equal(aiReviews,1);assert.equal(aiScore,3);
- await aiPage.getByText("Propuesta 1 · accepted",{exact:true}).waitFor();
+ await aiPage.getByText("Propuesta 1 · Aceptada",{exact:true}).waitFor();
  assert.equal(await aiPage.getByRole("button",{name:"Aceptar propuesta",exact:true}).count(),0);
  await aiPage.close();
  console.log("Individual AI correction privacy and review browser test passed (mock API)");
