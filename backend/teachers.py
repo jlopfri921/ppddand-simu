@@ -67,13 +67,14 @@ def reissue(teacher_id:int,response:Response):
     return {"activation_code":code,"expires_at":expiry}
 
 @router.post("/api/teacher/activate")
-def activate(body:Activation):
+def activate(body:Activation,response:Response):
     if body.password.casefold()=="admin": raise HTTPException(422,"Contraseña no válida")
     with psycopg.connect() as conn:
         row=conn.execute("SELECT id FROM teachers WHERE activation_hash=%s AND activation_expires>now() AND enabled AND password_hash IS NULL FOR UPDATE",(digest(body.code),)).fetchone()
         if not row: raise HTTPException(400,"Código no válido o caducado")
         conn.execute("UPDATE teachers SET password_hash=%s,activation_hash=NULL,activation_expires=NULL WHERE id=%s",(hasher.hash(body.password),row[0]))
         audit(conn,"teacher_activated",row[0])
+    response.headers["Cache-Control"]="no-store"
     return {"activated":True}
 
 COOKIE="ppdd_teacher"
@@ -141,6 +142,7 @@ def logout(request:Request,response:Response):
         with psycopg.connect() as conn:
             conn.execute("DELETE FROM teacher_sessions WHERE token_hash=%s",(digest(token),))
     response.delete_cookie(COOKIE,path="/api/teacher",secure=True,httponly=True,samesite="strict")
+    response.headers["Cache-Control"]="no-store"
     return {"authenticated":False}
 
 def owned_draft(conn,cid,user):
