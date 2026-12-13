@@ -8,6 +8,8 @@ from psycopg.rows import dict_row
 from fastapi import APIRouter,HTTPException,Response,Request
 from pydantic import BaseModel,Field
 from security import digest
+from auth_limits import reject_unknown
+from datetime import timedelta
 
 router=APIRouter(prefix="/api/student")
 COOKIE="ppdd_student"
@@ -26,11 +28,22 @@ def login(body:Login,response:Response):
     with psycopg.connect() as conn:
         c=conn.execute("SELECT individual_start,admission_closed_at,opened_at,duration_minutes FROM convocations WHERE id=%s AND status='open' FOR UPDATE",(cid,)).fetchone()
         if not c:
-            raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
+            reject_unknown(conn,"student",401,"Credenciales incorrectas o prueba no disponible")
         p=conn.execute("""SELECT password_hash,locked,effective_deadline,submitted_at,started_at,
-            custom_duration_minutes,extra_time_seconds,paused_at,resume_remaining_seconds,absent FROM participants
+            custom_duration_minutes,extra_time_seconds,paused_at,resume_remaining_seconds,absent,login_failures,login_blocked_until FROM participants
             WHERE convocation_id=%s AND position=%s FOR UPDATE""",(cid,pos)).fetchone()
-        if not p or p[1] or p[3] is not None or not hmac.compare_digest(p[0],digest(body.password)):
+        if not p:
+            reject_unknown(conn,"student",401,"Credenciales incorrectas o prueba no disponible")
+        if p[1] or p[3] is not None:
+            raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
+        guard_now=conn.execute("SELECT clock_timestamp()").fetchone()[0]
+        if p[11] and p[11]>guard_now:
+            raise HTTPException(429,"Demasiados intentos")
+        if not hmac.compare_digest(p[0],digest(body.password)):
+            count=1 if p[11] else p[10]+1
+            conn.execute("UPDATE participants SET login_failures=%s,login_blocked_until=%s WHERE convocation_id=%s AND position=%s",
+                         (count,guard_now+timedelta(minutes=1) if count>=10 else None,cid,pos))
+            conn.commit()
             raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
         if p[9]:
             raise HTTPException(409,"Ausencia registrada; consulte al aplicador")
@@ -65,7 +78,6 @@ def login(body:Login,response:Response):
             if not c[0] or not permission:
                 raise HTTPException(401,"Admisión cerrada")
             conn.execute("UPDATE late_admissions SET consumed_at=%s WHERE id=%s",(now,permission[0]))
-        from datetime import timedelta
         from timing import effective_duration_seconds
         if p[8] is not None:
             due=now+timedelta(seconds=p[8])
@@ -76,7 +88,7 @@ def login(body:Login,response:Response):
             due=p[2] or c[2]+timedelta(minutes=c[3])
         if due<=now:
             raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
-        conn.execute("UPDATE participants SET started_at=COALESCE(started_at,%s),last_seen=%s,effective_deadline=%s,resume_remaining_seconds=NULL WHERE convocation_id=%s AND position=%s",(now,now,due,cid,pos))
+        conn.execute("UPDATE participants SET started_at=COALESCE(started_at,%s),last_seen=%s,effective_deadline=%s,resume_remaining_seconds=NULL,login_failures=0,login_blocked_until=NULL WHERE convocation_id=%s AND position=%s",(now,now,due,cid,pos))
         conn.execute("DELETE FROM student_sessions WHERE convocation_id=%s AND position=%s",(cid,pos))
         conn.execute("INSERT INTO student_sessions(token_hash,convocation_id,position,expires_at) VALUES (%s,%s,%s,%s)",(digest(token),cid,pos,due))
     response.set_cookie(COOKIE,token,httponly=True,secure=True,samesite="strict",path="/api/student",expires=due.astimezone(timezone.utc))

@@ -59,7 +59,15 @@ call(teacher,"/api/teacher/spaces/corrector",expected=403)
 limited=client()
 limited_pw=secrets.token_urlsafe(24)
 limited_account=call(admin,"/api/admin/teachers","POST",{"idea_id":"ci_limited","email":"limited@example.invalid","roles":["corrector"]},201)
+# AUTH04: unknown codes have a bounded guard independent of valid activations.
+# One earlier replay already counted as a failure.
+for _ in range(29):
+    call(anonymous,"/api/teacher/activate","POST",{"code":secrets.token_urlsafe(32),"password":limited_pw},400)
+call(anonymous,"/api/teacher/activate","POST",{"code":secrets.token_urlsafe(32),"password":limited_pw},429)
 call(limited,"/api/teacher/activate","POST",{"code":limited_account["activation_code"],"password":limited_pw})
+subprocess.run(["docker","compose","exec","-T","db","psql","-U","ppdd","-d","ppdd","-v","ON_ERROR_STOP=1","-c","UPDATE invalid_auth_guard SET blocked_until=now()-interval '1 second' WHERE scope='activation'"],check=True,timeout=30)
+call(anonymous,"/api/teacher/activate","POST",{"code":secrets.token_urlsafe(32),"password":limited_pw},400)
+print("AUTH04 invalid activation guard and valid activation isolation passed",flush=True)
 call(limited,"/api/teacher/login","POST",{"idea_id":"ci_limited","password":limited_pw})
 for _ in range(10):
     call(anonymous,"/api/teacher/login","POST",{"idea_id":"CI_LIMITED","password":"invalid-test-password"},401)
@@ -247,8 +255,20 @@ call(teacher,template_path,"PUT",{"visual_template":"modern"},404)
 
 call(anonymous,"/api/student/login","POST",{"convocation":f"SIM-{cid}","username":f"SIM{cid}-01","password":"invalid-credential-123"},401)
 call(anonymous,"/api/student/me",expected=401)
+# AUTH03: ten bad passwords affect only the targeted participant.
+for _ in range(9):
+    call(anonymous,"/api/student/login","POST",{**student_login,"password":"invalid-credential-123"},401)
+call(anonymous,"/api/student/login","POST",student_login,429)
+# Another participant can enter through the same gateway while position one is throttled.
+other_student=client()
+other_key=re.findall(r"Clave: ([A-Za-z0-9_-]+)",card_text)[2]
+call(other_student,"/api/student/login","POST",{"convocation":f"SIM-{cid}","username":f"SIM{cid}-03","password":other_key})
+call(other_student,"/api/student/logout","POST",{})
+# Restore the synthetic third participant's initial state for later admission tests.
+subprocess.run(["docker","compose","exec","-T","db","psql","-U","ppdd","-d","ppdd","-v","ON_ERROR_STOP=1","-c",f"UPDATE participants SET started_at=NULL,last_seen=NULL,effective_deadline=NULL WHERE convocation_id={int(cid)} AND position=3; UPDATE participants SET login_blocked_until=now()-interval '1 second' WHERE convocation_id={int(cid)} AND position=1"],check=True,timeout=30)
 student=client()
 call(student,"/api/student/login","POST",student_login)
+print("AUTH03 participant isolation and expiry passed",flush=True)
 assert call(student,"/api/student/me")["visual_template"]=="classic"
 call(student,template_path,"PUT",{"visual_template":"modern"},401)
 exam=call(student,"/api/student/exam")

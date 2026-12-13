@@ -7,6 +7,7 @@ from psycopg.errors import UniqueViolation
 from fastapi import APIRouter, Depends, HTTPException, Response, Request
 from pydantic import BaseModel, Field
 from security import require_admin, hasher, digest, verify
+from auth_limits import reject_unknown
 
 router=APIRouter()
 Role=Literal["manager","applicator","corrector","analysis","results","leadership"]
@@ -71,7 +72,7 @@ def activate(body:Activation,response:Response):
     if body.password.casefold()=="admin": raise HTTPException(422,"Contraseña no válida")
     with psycopg.connect() as conn:
         row=conn.execute("SELECT id FROM teachers WHERE activation_hash=%s AND activation_expires>now() AND enabled AND password_hash IS NULL FOR UPDATE",(digest(body.code),)).fetchone()
-        if not row: raise HTTPException(400,"Código no válido o caducado")
+        if not row: reject_unknown(conn,"activation",400,"Código no válido o caducado")
         conn.execute("UPDATE teachers SET password_hash=%s,activation_hash=NULL,activation_expires=NULL WHERE id=%s",(hasher.hash(body.password),row[0]))
         audit(conn,"teacher_activated",row[0])
     response.headers["Cache-Control"]="no-store"
