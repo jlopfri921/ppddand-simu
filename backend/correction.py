@@ -1008,39 +1008,100 @@ def render_report_content(draft,line,heading,field,chart=None):
 def report_pdf(draft):
     from io import BytesIO
     from xml.sax.saxutils import escape
-    from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer
-    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,Table,TableStyle,KeepTogether
+    from reportlab.lib.styles import getSampleStyleSheet,ParagraphStyle
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import mm
     from reportlab.lib import colors
+    from reportlab.graphics.shapes import Drawing,Rect
     buffer=BytesIO()
+    ink=colors.HexColor("#243B53")
+    muted=colors.HexColor("#475569")
+    pale=colors.HexColor("#F1F5F9")
+    rule=colors.HexColor("#CBD5E1")
     styles=getSampleStyleSheet()
-    styles["BodyText"].spaceAfter=5
-    styles["BodyText"].splitLongWords=1
+    styles["Title"].fontName="Helvetica-Bold"
+    styles["Title"].fontSize=22
+    styles["Title"].leading=27
+    styles["Title"].textColor=ink
+    styles["Title"].alignment=0
+    styles["Title"].spaceAfter=12
+    for name,size,leading,before,after in (("Heading2",14,18,14,7),("Heading3",11,15,9,4)):
+        st=styles[name]
+        st.fontName="Helvetica-Bold"
+        st.fontSize=size
+        st.leading=leading
+        st.textColor=ink
+        st.spaceBefore=before
+        st.spaceAfter=after
+        st.keepWithNext=1
+    body=styles["BodyText"]
+    body.fontName="Helvetica"
+    body.fontSize=10
+    body.leading=14
+    body.textColor=ink
+    body.spaceAfter=6
+    body.splitLongWords=1
+    styles.add(ParagraphStyle("FieldLabel",parent=body,fontName="Helvetica-Bold",fontSize=9,leading=12,spaceAfter=0))
+    styles.add(ParagraphStyle("FieldValue",parent=body,fontSize=10,leading=14,spaceAfter=0))
+    width=A4[0]-36*mm-12
     story=[]
+    pending=[]
+    def paragraph(value,style="BodyText"):
+        return Paragraph(escape(str(value)).replace("\n","<br/>"),styles[style])
+    def flush():
+        if not pending:return
+        # Each field is a separate table so long reports can paginate between rows.
+        for label,value in pending:
+            table=Table([[paragraph(label,"FieldLabel"),paragraph(value,"FieldValue")]],
+                        colWidths=[width*.32,width*.68],hAlign="LEFT",splitByRow=1,splitInRow=1)
+            table.setStyle(TableStyle([("BACKGROUND",(0,0),(0,0),pale),("VALIGN",(0,0),(-1,-1),"TOP"),
+                ("LEFTPADDING",(0,0),(-1,-1),7),("RIGHTPADDING",(0,0),(-1,-1),7),
+                ("TOPPADDING",(0,0),(-1,-1),5),("BOTTOMPADDING",(0,0),(-1,-1),5),
+                ("LINEBELOW",(0,0),(-1,-1),.35,rule)]))
+            story.append(table)
+        story.append(Spacer(1,5))
+        pending.clear()
     def line(value,style="BodyText"):
-        story.append(Paragraph(escape(str(value)).replace("\n","<br/>"),styles[style]))
+        flush()
+        story.append(paragraph(value,style))
     def heading(value):line(value,"Heading2")
-    def field(label,value):line(f"{label}: {value if value is not None else 'No calculable'}")
+    def field(label,value):pending.append((label,value if value is not None else "No calculable"))
     def chart(points,maximum,unit):
-        from reportlab.graphics.shapes import Drawing,Rect
-        from reportlab.platypus import KeepTogether
+        flush()
         for label,value in points:
-            bar=Drawing(420,14)
-            bar.add(Rect(0,2,420,9,fillColor=colors.HexColor("#E2E8F0"),strokeColor=None))
-            if value>0:bar.add(Rect(0,2,420*min(1,max(0,value/maximum)),9,fillColor=colors.HexColor("#426B85"),strokeColor=None))
-            story.append(KeepTogether([Paragraph(escape(str(label))+": "+escape(str(value)+unit),styles["BodyText"]),bar,Spacer(1,4)]))
+            bar=Drawing(width,14)
+            bar.add(Rect(0,2,width,9,fillColor=rule,strokeColor=None))
+            if value>0:bar.add(Rect(0,2,width*min(1,max(0,value/maximum)),9,fillColor=colors.HexColor("#426B85"),strokeColor=None))
+            story.append(KeepTogether([paragraph(f"{label}: {value}{unit}"),bar,Spacer(1,5)]))
     render_report_content(draft,line,heading,field,chart)
-    def footer(canvas,doc):
+    flush()
+    scope=draft["content"]["report"]["scope"]
+    centre=scope.get("center_name") or "Centro educativo"
+    year=scope.get("academic_start_year")
+    context=f"Curso {year}-{year+1}" if isinstance(year,int) else "Simulador de pruebas de diagnóstico"
+    def page(canvas,doc):
         canvas.saveState()
+        canvas.setFillColor(ink)
+        canvas.rect(18*mm,A4[1]-13*mm,3*mm,6*mm,fill=1,stroke=0)
+        canvas.setFont("Helvetica-Bold",9)
+        # Bound the header to the available space even for a long centre name.
+        label=str(centre).replace("\n"," ").replace("\r"," ")
+        while label and canvas.stringWidth(label,"Helvetica-Bold",9)>110*mm:label=label[:-1]
+        canvas.drawString(24*mm,A4[1]-10.5*mm,label)
         canvas.setFont("Helvetica",8)
-        canvas.setFillColor(colors.HexColor("#475569"))
+        canvas.drawRightString(192*mm,A4[1]-10.5*mm,context)
+        canvas.setStrokeColor(rule)
+        canvas.line(18*mm,A4[1]-16*mm,192*mm,A4[1]-16*mm)
+        canvas.line(18*mm,17*mm,192*mm,17*mm)
+        canvas.setFillColor(muted)
         canvas.drawString(18*mm,12*mm,"SIMULADOR · BORRADOR · NO OFICIAL")
         canvas.drawRightString(192*mm,12*mm,f"Página {doc.page}")
         canvas.restoreState()
-    doc=SimpleDocTemplate(buffer,pagesize=A4,leftMargin=18*mm,rightMargin=18*mm,topMargin=18*mm,bottomMargin=20*mm,title="Informe del simulador - borrador",author="Simulador")
-    doc.build(story,onFirstPage=footer,onLaterPages=footer)
+    doc=SimpleDocTemplate(buffer,pagesize=A4,leftMargin=18*mm,rightMargin=18*mm,topMargin=24*mm,bottomMargin=23*mm,title="Informe del simulador - borrador",author="Simulador")
+    doc.build(story,onFirstPage=page,onLaterPages=page)
     return buffer.getvalue()
+
 
 @router.get("/reports/drafts/{did}/pdf")
 def export_report_pdf(did:int,response:Response,expected_revision:int,user=Depends(report_reader)):
