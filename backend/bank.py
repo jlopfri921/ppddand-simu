@@ -587,34 +587,39 @@ def import_linked_package(body:LinkedQuestionPackage,user=Depends(manager)):
     if sum(map(len,payloads.values()))>10*1024*1024:
         raise HTTPException(422,"Imágenes normalizadas superiores a 10 MiB")
     with psycopg.connect() as conn:
-        subject=conn.execute("SELECT id FROM subjects WHERE code=%s AND active",(body.subject_code,)).fetchone()
-        if not subject:raise HTTPException(422,"Materia del paquete no disponible")
-        sid=subject[0]
-        images={}
-        for key,image in body.images.items():
-            payload=payloads[key]
-            digest=hashlib.sha256(payload).hexdigest()
-            note=("Importado sin acreditar: "+image.source_note)[:500]
-            images[key]=conn.execute("""INSERT INTO bank_media(subject_id,owner_id,title,mime_type,sha256,payload,description,transcript,source_note)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(sid,user["id"],image.title,image.mime_type,digest,payload,image.description,"",note)).fetchone()[0]
-        stimuli={}
-        rubrics={}
-        for key,stim in body.stimuli.items():
-            ident=conn.execute("INSERT INTO bank_stimuli(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(sid,user["id"])).fetchone()[0]
-            stimuli[key]=conn.execute("INSERT INTO bank_stimulus_versions(stimulus_id,version,content) VALUES (%s,1,%s) RETURNING id",(ident,Jsonb({**stim.model_dump(mode="json"),"type":"text","provenance":"imported_unverified"}))).fetchone()[0]
-        for key,rubric in body.rubrics.items():
-            ident=conn.execute("INSERT INTO rubrics(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(sid,user["id"])).fetchone()[0]
-            rubrics[key]=conn.execute("INSERT INTO rubric_versions(rubric_id,version,content) VALUES (%s,1,%s) RETURNING id",(ident,Jsonb({**rubric.model_dump(mode="json"),"provenance":"imported_unverified"}))).fetchone()[0]
-        ids=[]
-        for item in body.questions:
-            question=Question.model_validate({**item.question,"stimulus_version_id":stimuli.get(item.stimulus_key),"rubric_version_id":rubrics.get(item.rubric_key),"image_id":images.get(item.image_key),"option_image_ids":[images.get(k) for k in item.option_image_keys]})
-            data=snapshot(conn,question,sid)
-            data["provenance"]="imported_unverified"
-            qid=conn.execute("INSERT INTO bank_questions(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(sid,user["id"])).fetchone()[0]
-            vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content,stimulus_version_id,review_status) VALUES (%s,1,%s,%s,'draft') RETURNING id",(qid,Jsonb(data),question.stimulus_version_id)).fetchone()[0]
-            audit(conn,qid,user)
-            ids.append({"id":qid,"version_id":vid})
-    return {"imported":len(ids),"questions":ids,"stimuli":len(stimuli),"rubrics":len(rubrics),"images":len(images),"status":"draft"}
+        return insert_linked_package(conn,body,user,payloads)
+
+def insert_linked_package(conn,body,user,payloads):
+    """Reuse the linked import transaction for whole-exam drafts."""
+    import hashlib
+    subject=conn.execute("SELECT id FROM subjects WHERE code=%s AND active",(body.subject_code,)).fetchone()
+    if not subject:raise HTTPException(422,"Materia del paquete no disponible")
+    sid=subject[0]
+    images={}
+    for key,image in body.images.items():
+        payload=payloads[key]
+        digest=hashlib.sha256(payload).hexdigest()
+        note=("Importado sin acreditar: "+image.source_note)[:500]
+        images[key]=conn.execute("""INSERT INTO bank_media(subject_id,owner_id,title,mime_type,sha256,payload,description,transcript,source_note)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(sid,user["id"],image.title,image.mime_type,digest,payload,image.description,"",note)).fetchone()[0]
+    stimuli={}
+    rubrics={}
+    for key,stim in body.stimuli.items():
+        ident=conn.execute("INSERT INTO bank_stimuli(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(sid,user["id"])).fetchone()[0]
+        stimuli[key]=conn.execute("INSERT INTO bank_stimulus_versions(stimulus_id,version,content) VALUES (%s,1,%s) RETURNING id",(ident,Jsonb({**stim.model_dump(mode="json"),"type":"text","provenance":"imported_unverified"}))).fetchone()[0]
+    for key,rubric in body.rubrics.items():
+        ident=conn.execute("INSERT INTO rubrics(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(sid,user["id"])).fetchone()[0]
+        rubrics[key]=conn.execute("INSERT INTO rubric_versions(rubric_id,version,content) VALUES (%s,1,%s) RETURNING id",(ident,Jsonb({**rubric.model_dump(mode="json"),"provenance":"imported_unverified"}))).fetchone()[0]
+    ids=[]
+    for item in body.questions:
+        question=Question.model_validate({**item.question,"stimulus_version_id":stimuli.get(item.stimulus_key),"rubric_version_id":rubrics.get(item.rubric_key),"image_id":images.get(item.image_key),"option_image_ids":[images.get(k) for k in item.option_image_keys]})
+        data=snapshot(conn,question,sid)
+        data["provenance"]="imported_unverified"
+        qid=conn.execute("INSERT INTO bank_questions(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(sid,user["id"])).fetchone()[0]
+        vid=conn.execute("INSERT INTO bank_question_versions(question_id,version,content,stimulus_version_id,review_status) VALUES (%s,1,%s,%s,'draft') RETURNING id",(qid,Jsonb(data),question.stimulus_version_id)).fetchone()[0]
+        audit(conn,qid,user)
+        ids.append({"id":qid,"version_id":vid})
+    return {"imported":len(ids),"questions":ids,"stimuli":len(stimuli),"rubrics":len(rubrics),"images":len(images),"status":"draft","subject_id":sid,"stimulus_keys":stimuli,"rubric_keys":rubrics,"image_keys":images}
 
 @router.get("/inventory")
 def inventory(response:Response,user=Depends(manager)):
