@@ -21,6 +21,9 @@ Copiar .env.example a .env (PowerShell: `Copy-Item .env.example .env`; Linux/mac
 
 ## 3. Arranque HTTPS local
 
+En Linux/macOS o WSL con Docker integrado, Python 3 y OpenSSL disponibles, puede ejecutar `sh scripts/start-local.sh`. El asistente crea `.env` con un secreto aleatorio solo si no existe, verifica los puertos y nombres locales y arranca los servicios. No modifica una configuración existente, no instala certificados ni configura el administrador automáticamente. Para configuraciones distintas o Windows sin WSL, utilice los comandos manuales siguientes.
+
+
 ```sh
 docker compose -f compose.yml -f compose.https.yml -f compose.student.yml up --build -d
 docker compose -f compose.yml -f compose.https.yml -f compose.student.yml ps
