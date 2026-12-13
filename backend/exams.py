@@ -1,7 +1,7 @@
 import psycopg
 from typing import Literal
 from psycopg.rows import dict_row
-from fastapi import APIRouter,Depends,HTTPException,Response
+from fastapi import APIRouter,Depends,HTTPException,Response,Request
 from pydantic import BaseModel,Field,model_validator
 from teachers import require_roles, owned_draft
 
@@ -432,6 +432,55 @@ class PortableExam(BaseModel):
         if not self.title.strip() or (self.mode=="faithful" and self.duration_minutes not in (30,60)):
             raise ValueError("Título o duración incompatible")
         return self
+
+def decode_portable_zip(raw:bytes):
+    """Read a strictly bounded archive without extracting files to disk."""
+    import io,zipfile,json,base64,re,stat
+    from pydantic import ValidationError
+    try:
+        if len(raw)>12*1024*1024:raise ValueError()
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            entries=archive.infolist()
+            if not 1<=len(entries)<=71:raise ValueError()
+            names=set()
+            for item in entries:
+                name=item.filename
+                if name in names or item.is_dir() or item.flag_bits&1 or stat.S_ISLNK(item.external_attr>>16):
+                    raise ValueError()
+                if name!="exam.json" and not re.fullmatch(r"media/[A-Za-z0-9_-]{1,64}\.(png|jpg|jpeg|wav|mp3|ogg)",name):
+                    raise ValueError()
+                if item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError()
+                names.add(name)
+            if "exam.json" not in names or sum(i.file_size for i in entries)>12*1024*1024 or archive.getinfo("exam.json").file_size>2*1024*1024:
+                raise ValueError()
+            document=json.loads(archive.read("exam.json").decode("utf-8"))
+            if not isinstance(document,dict) or not isinstance(document.get("package"),dict):raise ValueError()
+            images=document["package"].get("images",{})
+            audio=document.get("audio",[])
+            if not isinstance(images,dict) or not isinstance(audio,list) or len(images)>50 or len(audio)>20:raise ValueError()
+            used={"exam.json"}
+            for media in [*images.values(),*audio]:
+                if not isinstance(media,dict) or "data_base64" in media:raise ValueError()
+                filename=media.pop("file",None)
+                if not isinstance(filename,str) or filename not in names-used:raise ValueError()
+                used.add(filename)
+                media["data_base64"]=base64.b64encode(archive.read(filename)).decode("ascii")
+            if used!=names:raise ValueError()
+            return PortableExam.model_validate(document)
+    except (ValueError,TypeError,KeyError,RuntimeError,zipfile.BadZipFile,NotImplementedError,ValidationError,UnicodeError,OverflowError,RecursionError) as exc:
+        raise HTTPException(422,"ZIP de prueba incompatible, incompleto o superior a los límites") from exc
+
+@router.post("/exam-drafts/import-zip",status_code=201)
+async def import_exam_zip(request:Request,user=Depends(manager)):
+    from starlette.concurrency import run_in_threadpool
+    if request.headers.get("content-type","").split(";")[0] not in ("application/zip","application/octet-stream"):
+        raise HTTPException(415,"Se requiere un archivo ZIP")
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>12*1024*1024:raise HTTPException(413,"ZIP superior a 12 MiB")
+        raw.extend(chunk)
+    body=await run_in_threadpool(decode_portable_zip,bytes(raw))
+    return await run_in_threadpool(import_exam_package,body,user)
 
 @router.post("/exam-drafts/import-package",status_code=201)
 def import_exam_package(body:PortableExam,user=Depends(manager)):
