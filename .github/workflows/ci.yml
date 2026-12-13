@@ -155,6 +155,19 @@ jobs:
           docker compose exec -T -e CI_ADMIN_PASSWORD="$CI_ADMIN_PASSWORD" backend python -c "import os,psycopg; from security import hasher; c=psycopg.connect(); c.execute('INSERT INTO admin_credentials(id,password_hash,configured) VALUES (1,%s,true)',(hasher.hash(os.environ['CI_ADMIN_PASSWORD']),)); c.commit(); c.close()"
           python -m pip install pypdf==5.4.0
           python tests/security_flow.py https://localhost:8443 /tmp/ppdd-ci-ca.crt "$CI_ADMIN_PASSWORD"
+      - name: Verify separate HTTPS hostnames for student and management
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+          PPDD_SITE: staff.ppdd.test
+          PPDD_STUDENT_SITE: student.ppdd.test
+        run: |
+          set -eu
+          docker compose -f compose.yml -f compose.https.yml -f compose.student.yml up -d --force-recreate gateway student_gateway
+          for i in $(seq 1 60); do
+            if curl -fsS --noproxy '*' --resolve staff.ppdd.test:8443:127.0.0.1 --cacert /tmp/ppdd-ci-ca.crt https://staff.ppdd.test:8443/api/health && curl -fsS --noproxy '*' --resolve student.ppdd.test:8444:127.0.0.1 --cacert /tmp/ppdd-student-ca.crt https://student.ppdd.test:8444/api/health; then break; fi
+            sleep 2
+          done
+          python3 tests/test_distinct_hosts.py /tmp/ppdd-ci-ca.crt /tmp/ppdd-student-ca.crt
       - name: Verify AI persistence with deterministic inference
         env:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
