@@ -200,6 +200,11 @@ with teacher.open(req,timeout=15) as result:
     assert result.headers.get_content_type()=="application/pdf"
     pdf=result.read()
     assert pdf.startswith(b"%PDF")
+# Exercise distribution sheet download before requiring its audit event.
+with teacher.open(base+f"/api/teacher/convocations/{cid}/distribution-sheet",timeout=30) as distribution:
+    assert distribution.status==200
+    assert distribution.headers.get("Cache-Control")=="no-store"
+    assert distribution.read().startswith(b"%PDF")
 # Parse the actual generated PDF in CI, never print the credentials.
 from io import BytesIO
 from pypdf import PdfReader

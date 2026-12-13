@@ -49,6 +49,14 @@ jobs:
           result=$?
           printf 'python=%s\n' "$result" > audit-evidence/python-status.txt
           exit 0
+      - name: Verify audit commands completed with expected status
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          for name, keys in (("npm-status.txt", {"all","production"}), ("python-status.txt", {"python"})):
+              entries = dict(line.split("=",1) for line in (Path("audit-evidence") / name).read_text().splitlines())
+              assert set(entries) == keys and all(v in ("0","1") for v in entries.values()), "Audit command failed"
+          PY
       - name: Check audit coverage and findings
         if: always()
         run: |
