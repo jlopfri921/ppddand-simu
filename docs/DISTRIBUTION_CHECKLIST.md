@@ -71,3 +71,7 @@ Texto íntegro en [LICENSE](../LICENSE). Las referencias anteriores a una decisi
 ## Inspección preliminar del árbol tras la decisión de licencia
 
 SHA inspeccionado: `552065135fb911bfdd6e04109ba4041cb725c8fe`. Árbol Git recursivo no truncado: ninguna entrada de archivo con extensiones ZIP, PDF, MP3, WAV, PNG, JPG, JPEG, DOCX, XLSX, PEM, KEY, CRT, SQL, ONNX o GGUF. Esta inspección por extensión es preliminar y no demuestra ausencia de contenido privado, recursos codificados, archivos con otros nombres o materiales en el historial. Mantener revisión de contenido, auditorías de secretos y recursos, inventarios y avisos del paquete exacto. No se ha generado ni autorizado una release. La decisión de licencia y alcance está cerrada; la aceptación de distribución no.
+
+## Herramienta interna de empaquetado
+
+Desde una copia Git autorizada con Python 3, ejecutar `python tools/build_source_package.py --commit SHA_COMPLETO --output ../ppdd-source-check` (sustituir SHA y elegir un directorio nuevo fuera del repositorio). Genera ZIP, SHA256SUMS y manifest.json; compara dos archivos y verifica todos los miembros contra blobs Git. Rechaza rutas restringidas, enlaces y colisiones de nombres. Un fallo puede dejar un directorio parcial: no distribuirlo. Workflow Source package checks comprueba rutas y empaquetado sin subir artefactos ni publicar. Es una nueva herramienta de distribución, no una prueba de derechos, contenido privado o aceptación funcional. Estado interno no aprobado hasta completar puertas de publicación.
