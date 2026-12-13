@@ -57,6 +57,24 @@ call(teacher,"/api/teacher/spaces/manager")
 call(teacher,"/api/teacher/spaces/corrector",expected=403)
 year=call(admin,"/api/admin/institution/years","POST",{"start_year":2026},201)["id"]
 call(admin,f"/api/admin/institution/years/{year}/activate","PUT")
+
+# Maintenance diagnostics are admin-only, bounded and contain only explicit fields.
+maintenance_path="/api/admin/institution/maintenance"
+call(anonymous,maintenance_path,expected=401)
+call(teacher,maintenance_path,expected=401)
+before_maintenance=call(admin,"/api/admin/institution")
+diagnostics=call(admin,maintenance_path)
+assert set(diagnostics)=={"database","schema_revisions","database_bytes","open_convocations","active_academic_years","backup_status","restore_method","read_only"}
+assert diagnostics["database"]=="available" and diagnostics["read_only"] is True
+assert diagnostics["schema_revisions"] and diagnostics["database_bytes"]>0
+assert diagnostics["active_academic_years"]==1 and diagnostics["open_convocations"]==0
+assert diagnostics["backup_status"]=="not_verified" and diagnostics["restore_method"]=="server_console"
+with admin.open(base+maintenance_path,timeout=15) as response:
+    assert response.headers.get("Cache-Control")=="no-store"
+call(admin,maintenance_path,"POST",{},405)
+assert call(admin,"/api/admin/institution")==before_maintenance
+print("Maintenance diagnostics permissions, response minimization and read-only contract passed",flush=True)
+
 group=call(admin,"/api/admin/institution/groups","POST",{"year_id":year,"name":"2 ESO CI","capacity":33},201)["id"]
 catalog=call(teacher,"/api/teacher/convocations/catalog")
 subject=catalog["subjects"][0]["id"]
