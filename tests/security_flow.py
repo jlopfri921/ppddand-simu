@@ -694,18 +694,23 @@ call(blank,"/api/student/submit","POST",{})
 call(applicator,wpath+"/close","POST",{})
 call(corrector,wpath+"/correction/run","POST",{})
 # Task distribution and validation permissions on the existing written fixture.
+task_other=client()
+task_other_account=call(admin,"/api/admin/teachers","POST",{"idea_id":"ci_task_other","email":"task-other@example.invalid","roles":["manager"]},201)
+task_other_password=secrets.token_urlsafe(24)
+call(task_other,"/api/teacher/activate","POST",{"code":task_other_account["activation_code"],"password":task_other_password})
+call(task_other,"/api/teacher/login","POST",{"idea_id":"ci_task_other","password":task_other_password})
 task_path=wpath+"/correctors/tasks"
 validation_path=wpath+"/correction-validation"
 validation_body={"note":"Validación sintética de integración CI","acknowledge_discrepancies":True}
 call(anonymous,task_path,expected=401)
 call(corrector,task_path,"PUT",{"mode":"participant"},403)
-call(other_manager,task_path,"PUT",{"mode":"participant"},404)
+call(task_other,task_path,"PUT",{"mode":"participant"},404)
 assert call(teacher,task_path,"PUT",{"mode":"participant"})["assigned_count"]==1
 allocated=call(corrector,task_path)
 assert allocated["tasks"]==[{"position":1,"kind":"individual","item_id":qid2,"teacher_id":cor["id"]}]
 call(teacher,validation_path,"PUT",validation_body,409)
 call(corrector,validation_path,"PUT",validation_body,403)
-call(other_manager,validation_path,"PUT",validation_body,404)
+call(task_other,validation_path,"PUT",validation_body,404)
 rows=call(corrector,wpath+"/correction")["participants"]
 assert rows[0]["items"][0]["status"]=="pending" and rows[0]["score"] is None
 assert rows[1]["items"][0]["status"]=="omitted" and rows[1]["score"]==0
@@ -732,7 +737,7 @@ assert call(corrector,wpath+"/correction")["participants"][0]["score"]==5
 assert not call(corrector,task_path)["tasks"]
 history_path=wpath+"/correction-history"
 call(anonymous,history_path,expected=401)
-call(other_manager,history_path,expected=404)
+call(task_other,history_path,expected=404)
 history_rows=call(corrector,history_path)["revisions"]
 assert len(history_rows)==2 and history_rows[0]["revision"]==2
 assert history_rows[0]["previous_score"]==3.5 and history_rows[0]["new_score"]==5
