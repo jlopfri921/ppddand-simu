@@ -39,3 +39,9 @@ Lista orientativa, no exhaustiva. Consultar [inventario de dependencias](docs/TH
 6. Verificar los materiales de cumplimiento del artefacto final y registrar aceptación antes de publicar.
 
 Este índice provisional no sustituye los textos originales de licencias ni una revisión jurídica. No autoriza la publicación de imágenes Docker ni de recursos educativos.
+
+## Alcance autorizado y revisión F7.06.06e (2026-12-13)
+
+La modalidad inicial autorizada por el titular es código fuente y recetas de construcción local, no imágenes precompiladas. La tabla anterior es histórica: el manifiesto backend/requirements.txt de `bb037410033de35a93bc2fdbcbed79075ca77e18` incluye además Pillow 13.0.0 y openpyxl 3.1.5. No se asigna a openpyxl una licencia basándose en el inventario histórico que no lo recoge; verificar el inventario actualizado y sus dependencias transitivas. Se conservan las obligaciones de avisos de materiales efectivamente incorporados al paquete fuente; las obligaciones de binarios e imágenes se mantienen abiertas para la modalidad diferida. La descarga directa de dependencias durante la instalación no equivale por sí sola a redistribución de esos binarios por el proyecto.
+
+[Source package checks 49167052480](https://github.com/jlopfri921/ppddand-simu/actions/runs/49167052480) superó 7/7 pasos para `bb037410033de35a93bc2fdbcbed79075ca77e18`, incluidos cuatro grupos de pruebas y verificación de ZIP y SHA-256. El documento de avisos es obligatorio en el paquete; su presencia no demuestra suficiencia jurídica. No se conservó el ZIP como artefacto descargable. Se solicita una nueva auditoría de dependencias con identificación del commit y comprobación de huellas de evidencias. No cerrar los avisos pendientes hasta revisar sus resultados y textos originales.
