@@ -32,6 +32,16 @@ cells=[[{"text":"Fixed","answers":[],"numeric_value":None,"tolerance":"0"},{"tex
 check("table_fill",("correct",4),text=json.dumps(["paris","2,6"]),table_rows=cells)
 check("table_fill",("partial",2),text=json.dumps(["paris","3"]),table_rows=cells,scoring="partial")
 check("table_fill",("omitted",0),table_rows=cells)
+# Blank serialized responses must not be classified as incorrect.
+for kind,config in (("cloze",{"gaps":[["Paris"],["2.5"]]}),("table_fill",{"table_rows":cells})):
+    for empty in ([],["",""],["  ","\t"]):
+        check(kind,("omitted",0),text=json.dumps(empty),**config)
+    check(kind,("partial",2),text=json.dumps(["Paris",""]),scoring="partial",**config)
+    check(kind,("incorrect",0),text=json.dumps(["Paris",""]),scoring="exact",**config)
+check("numeric",("correct",4),text="-0,25",numeric_value="-0.25",numeric_tolerance="0")
+check("numeric",("correct",4),text="0",numeric_value="0",numeric_tolerance="0")
+check("numeric",("incorrect",0),text="NaN",numeric_value="0",numeric_tolerance="0")
+check("multiple_choice",("omitted",0),choices=[],correct_indices=[0,2],scoring="partial")
 assert parse_number("-0,25")==Decimal("-0.25")
 for invalid in ("NaN","Infinity","1e3","1/2","1.000,25","abc"):
     try:parse_number(invalid)
