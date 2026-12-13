@@ -7,7 +7,7 @@ from pathlib import Path
 import psycopg
 from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import A4
-from security import hasher, verify, digest
+from security import hasher, verify, digest, lock_admin_auth
 
 def new_password():
     p=getpass("Nueva contraseña (12–256 caracteres): ")
@@ -53,7 +53,7 @@ def enroll(path):
     created=False
     try:
         with psycopg.connect() as conn:
-            conn.execute("SELECT pg_advisory_xact_lock(27002026)")
+            lock_admin_auth(conn)
             row=conn.execute("SELECT password_hash FROM admin_credentials WHERE id=1 FOR UPDATE").fetchone()
             if not row or not verify(row[0],password):
                 raise SystemExit("Credenciales incorrectas")
@@ -74,7 +74,7 @@ def enroll(path):
 
 def recover():
     with psycopg.connect() as conn:
-        conn.execute("SELECT pg_advisory_xact_lock(27002026)")
+        lock_admin_auth(conn)
         row=conn.execute("SELECT question,answer_hash FROM admin_recovery WHERE id=1").fetchone()
         if not row:
             raise SystemExit("Recuperación no configurada")
