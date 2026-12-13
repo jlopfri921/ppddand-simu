@@ -489,7 +489,7 @@ def create_statistical_reference(body:ReferenceRevision,user=Depends(require_rol
 def analysis_catalog(response:Response,user=Depends(analyst)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
-        rows=conn.execute("""SELECT c.id,c.exam_version_id,c.scheduled_at,s.name AS subject_name,g.name AS group_name
+        rows=conn.execute("""SELECT c.id,c.exam_version_id,c.scheduled_at,s.name AS subject_name,g.name AS group_name, EXISTS(SELECT 1 FROM correction_validation v WHERE v.convocation_id=c.id) AS validated
             FROM convocations c JOIN subjects s ON s.id=c.subject_id
             JOIN training_groups g ON g.id=c.group_id
             WHERE c.status='closed' AND c.exam_version_id IS NOT NULL
@@ -512,6 +512,7 @@ def analysis_comparison(response:Response,exam_version_id:int, user=Depends(anal
             entries=[]
             for row in candidates[:50]:
                 stats=aggregate_snapshot(correction_snapshot(conn,row[0],row[:3]))
+                stats["validated"]=validation_state(conn,row[0])["validated"]
                 entries.append({"convocation_id":row[0],"scheduled_at":row[3],"group_name":row[4],"subject_name":row[5],"statistics":stats})
     return {"exam_version_id":exam_version_id,"convocations":entries,"truncated":len(candidates)>50,
         "reference_kind":"simulator","aggregation":"separate_convocations","pooled_result":None}
@@ -572,7 +573,9 @@ def analysis_competencies(cid:int,response:Response,user=Depends(analyst)):
             row=conn.execute("SELECT id,status,exam_version_id FROM convocations WHERE id=%s AND status='closed' AND exam_version_id IS NOT NULL",(cid,)).fetchone()
             if not row:raise HTTPException(404,"Convocatoria cerrada no disponible")
             model=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]
-            return competency_snapshot(correction_snapshot(conn,cid,row),model)
+            result=competency_snapshot(correction_snapshot(conn,cid,row),model)
+            result["validated"]=validation_state(conn,cid)["validated"]
+            return result
 
 report_reader=require_roles("results","leadership")
 
@@ -606,6 +609,7 @@ def report_preview(body:ReportRequest,response:Response,user=Depends(report_read
             if not row:raise HTTPException(404,"Convocatoria cerrada no disponible")
             snapshot=correction_snapshot(conn,row[0],row[:3])
             stats=aggregate_snapshot(snapshot)
+            stats["validated"]=validation_state(conn,row[0])["validated"]
             model=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]
             competencies=competency_snapshot(snapshot,model)
             for indicator in competencies["indicators"]:
@@ -714,6 +718,7 @@ def render_report_content(draft,line,heading,field):
     field("Fecha de convocatoria",scope["scheduled_at"])
     field("Convocatoria y versión",f'{scope["convocation_id"]} / {scope["exam_version_id"]}')
     field("Generado",report["generated_at"])
+    field("Estado de la evaluación al generar el informe","Validada" if stats.get("validated") is True else "Provisional / no consta validación")
     heading("1. Resultados agregados")
     if stats["suppressed"]:line("Datos suprimidos por privacidad.")
     else:
@@ -853,7 +858,9 @@ def analysis_convocation(cid:int,response:Response,user=Depends(analyst)):
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             row=conn.execute("SELECT id,status,exam_version_id FROM convocations WHERE id=%s AND status='closed'",(cid,)).fetchone()
             if not row:raise HTTPException(404,"Convocatoria cerrada no disponible")
-            return aggregate_snapshot(correction_snapshot(conn,cid,row))
+            result=aggregate_snapshot(correction_snapshot(conn,cid,row))
+            result["validated"]=validation_state(conn,cid)["validated"]
+            return result
 
 
 
