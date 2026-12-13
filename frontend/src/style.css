@@ -173,3 +173,20 @@ main:has(.teacher-workspace){max-width:1500px;padding-top:1.5rem}
 .builder-unit-nav{display:flex;flex-wrap:wrap;gap:.55rem;margin:.75rem 0 1rem}.builder-unit-nav button{display:flex;flex-direction:column;align-items:flex-start;gap:.25rem;text-align:left;max-width:100%;overflow-wrap:anywhere;border:1px solid currentColor;background:transparent;color:inherit;padding:.7rem;border-radius:.65rem}.builder-unit-nav button[aria-current="step"]{background:#20543b;color:#fff;border-color:#20543b}.builder-unit-nav small{font-weight:400}.builder-unit-editor[hidden]{display:none!important}.builder-question-list>li{padding:.75rem;margin:.5rem 0;border:1px solid currentColor;border-radius:.5rem;overflow-wrap:anywhere}.builder-bank article{padding:.75rem;border-bottom:1px solid currentColor}
 
 .question-pedagogy{border-radius:.7rem}.question-advanced{margin:.65rem 0;padding:.65rem;border:1px solid currentColor;border-radius:.55rem}.question-advanced>summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}.question-advanced[open]>summary{margin-bottom:.75rem}.question-advanced fieldset{margin:.5rem 0;min-width:0}
+
+
+/* F4.07.5 — institutional exam layout, scoped to the classic template. */
+main:has(.student-template-classic){max-width:1440px;padding-block:1.25rem}
+.student-template-classic .student-exam-bar{background:var(--classic-paper);border:1px solid var(--classic-line);padding:.75rem 1rem;margin-block:.75rem}
+.student-template-classic .student-exam-bar h3{color:var(--classic-action);font-size:1.1rem}
+.student-template-classic .student-workspace>article>h3:first-child{border-bottom:1px solid var(--classic-line);padding-bottom:.65rem}
+.student-template-classic .student-stimulus{line-height:1.65}
+.student-template-classic .student-navigation nav{gap:.5rem}
+.student-template-classic .student-navigation .question-pending:not(:disabled){background:var(--classic-paper);color:var(--classic-ink);border:1px dashed var(--classic-action)}
+.student-template-classic .student-navigation button[data-review=true]:not(:disabled){border:2px solid #a36915}
+.student-template-classic .student-navigation button[aria-current=step]{outline:3px solid var(--classic-action);outline-offset:2px}
+.student-template-classic .student-step-controls button{min-width:min(9rem,100%)}
+.student-template-classic button:disabled{background:#e4e8eb;color:#48545c;border-color:#aab5bc;opacity:1;cursor:not-allowed}
+.student-template-classic .student-summary>div{background:var(--classic-paper);color:var(--classic-ink)}
+.student-template-classic[data-palette=high_contrast] .student-navigation button[data-review=true]{border:3px double #111}
+@media(max-width:760px){main:has(.student-template-classic){padding:.75rem}.student-template-classic .student-step-controls button{flex:1 1 9rem}}
