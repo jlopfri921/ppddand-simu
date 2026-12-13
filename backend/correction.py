@@ -121,17 +121,26 @@ def list_assigned(response:Response,user=Depends(reader)):
           (SELECT 1 FROM convocation_correctors a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) ORDER BY c.id DESC""",
           ("manager" in user["roles"],user["id"],"corrector" in user["roles"],user["id"])).fetchall()
     # Use the same completeness rules as the correction detail, not a global score proxy.
+    visible=[]
     with psycopg.connect() as conn:
         for entry in entries:
             cid=entry["id"]
-            snapshot=correction_snapshot(conn,cid,(cid,entry["status"],entry.pop("exam_version_id")))
+            try:
+                current=access(conn,cid,user)
+            except HTTPException as exc:
+                if exc.status_code==404:continue
+                raise
+            if current[1]!="closed":continue
+            entry.pop("exam_version_id")
+            snapshot=correction_snapshot(conn,cid,current)
+            visible.append(entry)
             rows=snapshot["participants"]
             submitted=[p for p in rows if p["submitted"]]
             complete=sum(p["evaluation_complete"] for p in submitted)
             entry.update({"registered_count":len(rows),"submitted_count":len(submitted),"complete_count":complete,
                 "pending_item_count":sum(i["score"] is None for p in submitted for i in p["items"]+p["grouped_items"]) if snapshot["corrected"] else None,
                 "correction_state":"no_submissions" if not submitted else "not_started" if not snapshot["corrected"] else "complete" if complete==len(submitted) else "pending"})
-    return {"convocations":entries}
+    return {"convocations":visible}
 
 def score_item(q,choice,text=None,choices=None):
     maximum=Decimal(str(q["points"]))
