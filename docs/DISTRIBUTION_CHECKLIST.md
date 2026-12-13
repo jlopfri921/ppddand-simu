@@ -48,3 +48,16 @@ Priorizar la instalación local mediante código y recetas Docker Compose, sin p
 | D: distribución de recursos oficiales | Permisos específicos de cada recurso, atribuciones y revisión independiente | Excluida por defecto |
 
 Se puede avanzar en F3.01h y pruebas internas de A sin declarar cerrado F3.01e ni aprobar B, C o D. Mantener el porcentaje histórico de F3.01e hasta completar sus criterios o aprobar explícitamente una redefinición de alcance. Secret review #66 y Resource distribution review #13 superadas para 9c7616337384836c3710d77668eaa91821e572d6; CI #1297 aún en ejecución al registrar este apartado.
+
+## Preparación de paquete fuente reproducible — F7.04
+
+Propuesta pendiente de autorización, no publicación. Código evaluado: 12eb4759eb00915464946f6dc10eb1561834cc44 (1.0.0-rc.1, esquema 0061). Evidencias de los doce workflows en CANDIDATE_ACCEPTANCE_RECORD.md. Los commits documentales posteriores no se confunden con el código ensayado.
+
+1. Seleccionar SHA exacto autorizado; revisar árbol completo y cambios desde la candidata. Usar una copia limpia, no una carpeta de trabajo con datos.
+2. Revisar todos los archivos versionados y atributos de exportación, incluyendo ejemplos, pruebas y documentación. Excluir secretos, respaldos, certificados privados, recursos oficiales, datos reales, modelos y binarios externos; no confiar exclusivamente en .gitignore ni en extensiones. Revisar también historial si se abre el repositorio.
+3. Solo tras autorización de licencia y revisión del contenido, generar el ZIP fuente mediante git archive --format=zip --prefix=ppddand-simu/ --output=ppddand-simu-source.zip SHA_AUTORIZADO (sustituir el marcador por el SHA completo). No incluir .git ni archivos sin seguimiento. Registrar versión de Git y SHA; reproducibilidad binaria requiere mismo entorno y opciones.
+4. Inspeccionar listado y contenido del ZIP, verificar rutas relativas, ausencia de enlaces inesperados y archivos privados. Comparar contra árbol y exclusiones autorizadas. Calcular SHA-256 del archivo final (PowerShell Get-FileHash -Algorithm SHA256 o sha256sum); guardar nombre, digest, SHA de código y versión en manifiesto separado. Repetir generación y comparar huellas en mismo entorno. No anunciar huellas hasta calcularlas.
+5. Extraer en entorno nuevo, comprobar instalación y recuperación con datos sintéticos, validar avisos y licencias realmente incluidos. Conservar evidencia de inventarios y revisiones. El ZIP de GitHub no equivale por sí solo a paquete aprobado.
+6. No generar etiqueta, release, publicación de imágenes ni cambio de visibilidad sin aprobación expresa. Apache-2.0 para código propio y distribución inicial solo de fuente son propuestas, no decisiones autorizadas.
+
+Estado: procedimiento preparado; archivo final no generado ni verificado; aceptación E1–E11 pendiente, E12 declarada correcta (42/42). Licencia propia y derechos de distribución pendientes.
