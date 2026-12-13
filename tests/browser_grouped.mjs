@@ -396,6 +396,8 @@ try {
  assert.ok(!csv.includes("Respuesta de prueba")&&!csv.includes("ci_corrector"));
  console.log("CSV download, columns, criterion codes and formula protection passed (mock API)");
  conflict=true;
+ assert.equal(await save.isDisabled(),true);
+ await correction.getByRole("group",{name:"Claridad",exact:true}).getByRole("radio",{name:/Completo/}).check();
  await save.click();
  await correction.getByText("Otra corrección ha modificado el grupo",{exact:true}).waitFor();
  assert.equal(writes,1);
