@@ -353,6 +353,73 @@ class WorkingDraft(BaseModel):
         if len(json.dumps(self.payload,ensure_ascii=False).encode("utf-8"))>512*1024:raise ValueError("Borrador demasiado grande")
         return self
 
+# Portable complete exams use question positions, never database identifiers.
+from bank import LinkedQuestionPackage, insert_linked_package
+
+class PortableExamUnit(BaseModel):
+    model_config={"extra":"forbid"}
+    title:str=Field(min_length=1,max_length=160)
+    question_positions:list[int]=Field(min_length=1,max_length=100)
+    stimulus_key:str|None=Field(default=None,max_length=64)
+    weight:Decimal|None=Field(default=None,gt=0,le=100,decimal_places=2)
+    geometries:list[Geometry]=Field(default_factory=list,max_length=10)
+    expressions:list[MathExpression]=Field(default_factory=list,max_length=20)
+    charts:list[DataChart]=Field(default_factory=list,max_length=5)
+    tables:list[DataTable]=Field(default_factory=list,max_length=5)
+
+class PortableExam(BaseModel):
+    model_config={"extra":"forbid"}
+    schema_version:Literal[1]
+    code:str=Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{2,39}$")
+    title:str=Field(min_length=1,max_length=160)
+    instructions:str=Field(default="",max_length=12000)
+    duration_minutes:int=Field(default=60,ge=5,le=240)
+    mode:Literal["faithful","training"]="training"
+    result_scale:Literal[10,100,500,1000]|None=None
+    package:LinkedQuestionPackage
+    units:list[PortableExamUnit]=Field(min_length=1,max_length=20)
+    @model_validator(mode="after")
+    def check_layout(self):
+        positions=[p for u in self.units for p in u.question_positions]
+        if sorted(positions)!=list(range(len(self.package.questions))):
+            raise ValueError("Cada pregunta debe aparecer exactamente una vez en las unidades")
+        if any(not u.title.strip() or (u.stimulus_key is not None and u.stimulus_key not in self.package.stimuli) for u in self.units):
+            raise ValueError("Título o estímulo de unidad incompatible")
+        weights=[u.weight for u in self.units]
+        if any(w is not None for w in weights) and (any(w is None for w in weights) or sum(w for w in weights if w is not None)!=100):
+            raise ValueError("Los pesos deben sumar 100")
+        if not self.title.strip() or (self.mode=="faithful" and self.duration_minutes not in (30,60)):
+            raise ValueError("Título o duración incompatible")
+        return self
+
+@router.post("/exam-drafts/import-package",status_code=201)
+def import_exam_package(body:PortableExam,user=Depends(manager)):
+    from pydantic import ValidationError
+    payloads={key:image.verified_payload() for key,image in body.package.images.items()}
+    if sum(map(len,payloads.values()))>10*1024*1024:
+        raise HTTPException(422,"Imágenes normalizadas superiores a 10 MiB")
+    try:
+        with psycopg.connect() as conn:
+            if conn.execute("SELECT 1 FROM exam_models WHERE code=%s",(body.code,)).fetchone():
+                raise HTTPException(409,"Código de modelo existente")
+            imported=insert_linked_package(conn,body.package,user,payloads)
+            ids=[q["version_id"] for q in imported["questions"]]
+            units=[UnitInput(title=u.title,question_version_ids=[ids[p] for p in u.question_positions],
+                stimulus_version_id=imported["stimulus_keys"].get(u.stimulus_key),weight=u.weight,
+                geometries=u.geometries,expressions=u.expressions,charts=u.charts,tables=u.tables) for u in body.units]
+            model=CompositeModel(subject_id=imported["subject_id"],code=body.code,title=body.title,
+                instructions=body.instructions,result_scale=body.result_scale,units=units,
+                evaluation=EvaluationPolicy(mode=body.mode,duration_minutes=body.duration_minutes,
+                    warning_minutes=[n for n in (10,5,1) if n<body.duration_minutes]))
+            compose_units(conn,model)
+            draft=WorkingDraft(subject_id=model.subject_id,title=model.title,payload=model.model_dump(mode="json",exclude_none=True))
+            did=conn.execute("INSERT INTO exam_drafts(subject_id,owner_id,title,payload) VALUES (%s,%s,%s,%s) RETURNING id",
+                (draft.subject_id,user["id"],draft.title,Jsonb(draft.payload))).fetchone()[0]
+            conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"exam_package_imported:{did}:teacher:{user['id']}",))
+    except ValidationError as exc:
+        raise HTTPException(422,"Configuración de prueba incompatible") from exc
+    return {"id":did,"revision":1,"status":"draft","question_count":len(ids),"unit_count":len(units)}
+
 class ListeningUnitManifest(BaseModel):
     model_config={"extra":"forbid"}
     schema_version:Literal[1]
