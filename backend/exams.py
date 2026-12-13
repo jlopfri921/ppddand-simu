@@ -778,15 +778,56 @@ async def import_exam_zip(request:Request,user=Depends(manager)):
     body=await run_in_threadpool(decode_portable_zip,bytes(raw))
     return await run_in_threadpool(import_exam_package,body,user)
 
-@router.post("/exam-drafts/import-package",status_code=201)
-def import_exam_package(body:PortableExam,user=Depends(manager)):
-    from pydantic import ValidationError
+def prepare_exam_package(body:PortableExam):
     payloads={key:image.verified_payload() for key,image in body.package.images.items()}
     if sum(map(len,payloads.values()))>10*1024*1024:
         raise HTTPException(422,"Imágenes normalizadas superiores a 10 MiB")
     prepared_audio=prepare_portable_audio(body.audio)
     if sum(map(len,payloads.values()))+sum(len(p) for _,p in prepared_audio)>10*1024*1024:
         raise HTTPException(422,"Recursos multimedia normalizados superiores a 10 MiB")
+    return payloads,prepared_audio
+
+def inspect_exam_package(body:PortableExam):
+    payloads,prepared_audio=prepare_exam_package(body)
+    with psycopg.connect() as conn:
+        conn.execute("SET TRANSACTION READ ONLY")
+        if not conn.execute("SELECT 1 FROM subjects WHERE code=%s AND active",(body.package.subject_code,)).fetchone():
+            raise HTTPException(422,"Materia del paquete no disponible")
+        if conn.execute("SELECT 1 FROM exam_models WHERE code=%s",(body.code,)).fetchone():
+            raise HTTPException(409,"Código de modelo existente")
+    return {"status":"prevalidated","persisted":False,"code":body.code,"title":body.title,
+        "subject":body.package.subject_code,"grade_code":body.grade_code,"duration_minutes":body.duration_minutes,
+        "mode":body.mode,"questions":len(body.package.questions),"units":len(body.units),
+        "rubrics":len(body.package.rubrics)+sum(len(u.grouped_rubrics) for u in body.units),
+        "images":len(payloads),"audio":len(prepared_audio),
+        "warnings":["La importación repetirá las validaciones y comprobará la composición final. No acredita derechos de uso ni revisión docente."]}
+
+@router.post("/exam-drafts/validate-package")
+def validate_exam_package(body:PortableExam,response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    return inspect_exam_package(body)
+
+@router.post("/exam-drafts/validate-file/{kind}")
+async def validate_exam_file(kind:Literal["zip","xlsx","docx"],request:Request,response:Response,user=Depends(manager)):
+    from starlette.concurrency import run_in_threadpool
+    formats={"zip":("application/zip",12*1024*1024,decode_portable_zip),
+        "xlsx":("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",2*1024*1024,decode_exam_xlsx),
+        "docx":("application/vnd.openxmlformats-officedocument.wordprocessingml.document",2*1024*1024,decode_exam_docx)}
+    mime,limit,decoder=formats[kind]
+    if request.headers.get("content-type","").split(";")[0] not in (mime,"application/octet-stream"):
+        raise HTTPException(415,"Formato de archivo incompatible")
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>limit:raise HTTPException(413,"Archivo superior al límite permitido")
+        raw.extend(chunk)
+    response.headers["Cache-Control"]="no-store"
+    body=await run_in_threadpool(decoder,bytes(raw))
+    return await run_in_threadpool(inspect_exam_package,body)
+
+@router.post("/exam-drafts/import-package",status_code=201)
+def import_exam_package(body:PortableExam,user=Depends(manager)):
+    from pydantic import ValidationError
+    payloads,prepared_audio=prepare_exam_package(body)
     try:
         with psycopg.connect() as conn:
             if conn.execute("SELECT 1 FROM exam_models WHERE code=%s",(body.code,)).fetchone():
