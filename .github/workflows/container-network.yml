@@ -56,6 +56,11 @@ jobs:
                   assert not s.get("privileged"), (mode,name,"privileged")
                   assert s.get("network_mode") != "host", (mode,name,"host network")
                   assert s.get("pid") != "host", (mode,name,"host PID")
+                  assert s.get("ipc") != "host", (mode,name,"host IPC")
+                  assert not s.get("devices"), (mode,name,"unexpected device access")
+                  for mount in s.get("volumes",[]):
+                      source=str(mount.get("source",""))
+                      assert source not in ("/","/var/run/docker.sock","/run/docker.sock","/proc","/sys","/dev"), (mode,name,"sensitive host mount")
                   ports=s.get("ports",[])
                   if name in published:
                       assert len(ports)==1 and ports[0].get("host_ip")=="127.0.0.1", (mode,name,ports)
