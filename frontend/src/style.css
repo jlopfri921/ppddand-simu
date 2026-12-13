@@ -131,3 +131,19 @@ main:has(.admin-shell){max-width:1450px;padding-top:1.5rem}
 .admin-content form button:not([type]),.admin-content form button[type=submit]{font-weight:600}
 @media(max-width:850px){.admin-shell,.admin-shell-collapsed{grid-template-columns:minmax(0,1fr);gap:1rem}.admin-sidebar{position:static}.admin-sidebar nav{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-shell-collapsed .admin-sidebar nav{display:none}.admin-shell-collapsed .admin-sidebar-heading strong{display:block}.admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){.admin-sidebar nav,.admin-metrics{grid-template-columns:minmax(0,1fr)}.admin-metrics button{min-height:80px}}
+
+/* Institutional tables: keep wide data inside the workspace on small screens. */
+.admin-table-scroll{max-width:100%;overflow-x:auto;margin:1.2rem 0;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.admin-table{width:100%;border-collapse:collapse;text-align:left;font-size:.92rem}
+.admin-table caption{text-align:left;padding:.8rem 1rem;font-weight:650}
+.admin-table :is(th,td){padding:.75rem .9rem;border-top:1px solid var(--line);vertical-align:middle}
+.admin-table thead th{background:rgba(95,150,118,.12);font-size:.8rem}
+.admin-table tbody tr:hover{background:rgba(95,150,118,.08)}
+.admin-table tbody th{font-weight:600}
+.admin-table td button{font-size:.85rem;min-height:36px}
+.admin-state{display:inline-block;border:1px solid var(--line);border-radius:20px;padding:.2rem .65rem;font-size:.8rem}
+.admin-state.active{background:#dcefe3;border-color:#548768;color:#173b2c}
+:root[data-theme=dark] .admin-state.active{background:#294b38;border-color:#83b994;color:#e2eee6}
+.admin-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.admin-filters label{margin:0}.admin-filters input,.admin-filters select{max-width:none}
+@media(max-width:600px){.admin-filters{grid-template-columns:minmax(0,1fr);gap:.5rem}.admin-table :is(th,td){padding:.55rem .65rem}.admin-table{min-width:420px}}
