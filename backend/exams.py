@@ -944,6 +944,50 @@ def create_working_draft(body:WorkingDraft,user=Depends(manager)):
         did=conn.execute("INSERT INTO exam_drafts(owner_id,subject_id,title,payload) VALUES (%s,%s,%s,%s) RETURNING id",(user["id"],body.subject_id,body.title.strip() or "Sin título",Jsonb(body.payload))).fetchone()[0]
     return {"id":did,"revision":1}
 
+@router.get("/exam-drafts/{did}/export-package")
+def export_working_exam(did:int,expected_revision:int,user=Depends(manager)):
+    from bank import build_linked_export
+    from pydantic import ValidationError
+    with psycopg.connect(row_factory=dict_row) as conn:
+        with conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            row=conn.execute("SELECT subject_id,payload,revision FROM exam_drafts WHERE id=%s AND owner_id=%s",(did,user["id"])).fetchone()
+            if not row:raise HTTPException(404,"Borrador no disponible")
+            if row["revision"]!=expected_revision:raise HTTPException(409,"El borrador ha cambiado; recargue antes de exportar")
+            try:
+                model=CompositeModel.model_validate(row["payload"])
+                if model.subject_id!=row["subject_id"]:raise HTTPException(422,"Materia incompatible")
+                if model.evaluation.profile_version_id or not model.evaluation.show_timer or not model.evaluation.show_progress or model.evaluation.warning_minutes!=[n for n in (10,5,1) if n<model.evaluation.duration_minutes]:
+                    raise HTTPException(422,"El formato portable actual no conserva esta configuración temporal")
+                if any(u.image_ids or u.listening or u.points_override for u in model.units):
+                    raise HTTPException(422,"El exportador todavía no admite imágenes de unidad, audios ni puntuaciones personalizadas")
+                ids=[vid for u in model.units for vid in u.question_version_ids]
+                package=build_linked_export(conn,ids)
+                subject=conn.execute("SELECT code FROM subjects WHERE id=%s",(model.subject_id,)).fetchone()
+                if not subject or package.subject_code!=subject["code"]:raise HTTPException(422,"Materia incompatible")
+                units=[]
+                for u in model.units:
+                    positions=[ids.index(vid) for vid in u.question_version_ids]
+                    stimulus_key=None
+                    if u.stimulus_version_id:
+                        dep=conn.execute("SELECT v.content FROM bank_stimulus_versions v JOIN bank_stimuli s ON s.id=v.stimulus_id WHERE v.id=%s AND s.subject_id=%s",(u.stimulus_version_id,model.subject_id)).fetchone()
+                        if not dep or dep["content"].get("provenance")!="teacher_original":raise HTTPException(422,"Estímulo de unidad no exportable")
+                        matches=[k for k,v in package.stimuli.items() if v.title==dep["content"].get("title") and v.text==dep["content"].get("text")]
+                        if len(matches)!=1:raise HTTPException(422,"Estímulo de unidad no representable en el paquete")
+                        stimulus_key=matches[0]
+                    groups=[]
+                    for g in u.grouped_rubrics:
+                        dep=conn.execute("SELECT v.content FROM rubric_versions v JOIN rubrics r ON r.id=v.rubric_id WHERE v.id=%s AND r.subject_id=%s",(g.rubric_version_id,model.subject_id)).fetchone()
+                        if not dep or dep["content"].get("provenance","teacher_original")!="teacher_original" or dep["content"].get("ai_generation"):
+                            raise HTTPException(422,"Rúbrica agrupada de procedencia incompatible")
+                        rubric=PackageRubric.model_validate({k:v for k,v in dep["content"].items() if k in PackageRubric.model_fields})
+                        groups.append(PortableGroupedRubric(title=g.title,question_positions=[ids.index(v) for v in g.question_version_ids],rubric=rubric,competency_only=g.competency_only))
+                    units.append(PortableExamUnit(title=u.title,question_positions=positions,stimulus_key=stimulus_key,weight=u.weight,grouped_rubrics=groups,geometries=u.geometries,expressions=u.expressions,charts=u.charts,tables=u.tables))
+                result=PortableExam(schema_version=1,grade_code=model.grade_code,code=model.code,title=model.title,instructions=model.instructions,duration_minutes=model.evaluation.duration_minutes,mode=model.evaluation.mode,result_scale=model.result_scale,package=package,units=units)
+            except ValidationError as exc:
+                raise HTTPException(422,"Borrador incompleto o incompatible con el formato portable") from exc
+    return Response(content=result.model_dump_json(),media_type="application/json",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":f'attachment; filename="prueba-{did}-r{expected_revision}.json"'})
+
 @router.get("/exam-drafts/{did}")
 def read_working_draft(did:int,response:Response,user=Depends(manager)):
     response.headers["Cache-Control"]="no-store"
