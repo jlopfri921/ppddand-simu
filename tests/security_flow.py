@@ -2101,8 +2101,8 @@ call(admin,grade_path,"PUT",{"grade_code":"eso_2"})
 assert next(g for g in call(admin,"/api/admin/institution")["groups"] if g["id"]==group)["grade_code"]=="eso_2"
 call(admin,grade_path,"PUT",{"grade_code":"eso_4"},409)
 grade_question=call(teacher,bankpath,"POST",{**bankq,"subject_id":subject,"title":"Nivel educativo CI","grade_code":"eso_2"},201)
-assert any(q["id"]==grade_question["id"] for q in call(teacher,bankpath+"?grade_code=eso_2&search=Nivel educativo CI")["questions"])
-assert not call(teacher,bankpath+"?grade_code=primary_4&search=Nivel educativo CI")["questions"]
+assert any(q["id"]==grade_question["id"] for q in call(teacher,bankpath+"?grade_code=eso_2&search=Nivel%20educativo%20CI")["questions"])
+assert not call(teacher,bankpath+"?grade_code=primary_4&search=Nivel%20educativo%20CI")["questions"]
 call(teacher,bankpath+"?grade_code=invalid",expected=422)
 grade_model_body={"subject_id":subject,"code":"CI-GRADE-CHECK","title":"Nivel educativo CI","grade_code":"eso_2","units":[{"title":"Unidad","question_version_ids":[grade_question["version_id"]]}]}
 call(teacher,"/api/teacher/exam-models/composite","POST",{**grade_model_body,"grade_code":"primary_4"},422)
