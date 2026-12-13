@@ -52,6 +52,21 @@ def capacity_values(conn,capacity,reason):
 def audit(conn,event):
     conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(event,))
 
+@router.get("/maintenance")
+def maintenance_status(response:Response):
+    """Read-only operational indicators; never return connection details or user data."""
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(connect_timeout=3) as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        conn.execute("SET LOCAL statement_timeout = '3000ms'")
+        revisions=[row[0] for row in conn.execute("SELECT version_num FROM alembic_version ORDER BY version_num").fetchall()]
+        size=conn.execute("SELECT pg_database_size(current_database())").fetchone()[0]
+        open_count=conn.execute("SELECT count(*) FROM convocations WHERE status='open'").fetchone()[0]
+        active_years=conn.execute("SELECT count(*) FROM academic_years WHERE active").fetchone()[0]
+    return {"database":"available","schema_revisions":revisions,"database_bytes":size,
+            "open_convocations":open_count,"active_academic_years":active_years,
+            "backup_status":"not_verified","restore_method":"server_console","read_only":True}
+
 @router.get("")
 def get_config():
     with psycopg.connect(row_factory=dict_row) as conn:
