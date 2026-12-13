@@ -114,6 +114,23 @@ def add_subject(body:SubjectInput):
     except UniqueViolation:
         raise HTTPException(409,"Código existente")
 
+class SubjectState(BaseModel):
+    model_config={"extra":"forbid","strict":True}
+    active:bool
+
+@router.put("/subjects/{subject_id}/state")
+def update_subject_state(subject_id:int,body:SubjectState):
+    """Retire a catalogue entry without changing its historical identity."""
+    with psycopg.connect() as conn:
+        old=conn.execute("SELECT active FROM subjects WHERE id=%s FOR UPDATE",(subject_id,)).fetchone()
+        if not old:raise HTTPException(404,"Materia inexistente")
+        if old[0]==body.active:return {"ok":True}
+        if not body.active and conn.execute("SELECT 1 FROM convocations WHERE subject_id=%s AND status IN ('draft','open') LIMIT 1",(subject_id,)).fetchone():
+            raise HTTPException(409,"Finalice o retire las convocatorias pendientes antes de desactivar la materia")
+        conn.execute("UPDATE subjects SET active=%s WHERE id=%s",(body.active,subject_id))
+        audit(conn,f"subject_state_updated:{subject_id}:{'active' if body.active else 'inactive'}")
+    return {"ok":True}
+
 @router.post("/groups",status_code=201)
 def add_group(body:GroupInput):
     if not body.name.strip():
