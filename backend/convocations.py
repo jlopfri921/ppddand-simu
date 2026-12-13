@@ -45,7 +45,7 @@ def check_catalog(conn,body):
 def catalog(response:Response,user=Depends(reader)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
-        return {"groups":conn.execute("SELECT g.id,g.name,g.capacity,y.start_year FROM training_groups g JOIN academic_years y ON y.id=g.year_id WHERE y.active ORDER BY g.name").fetchall(),"subjects":conn.execute("SELECT id,code,name FROM subjects WHERE active ORDER BY id").fetchall()}
+        return {"groups":conn.execute("SELECT g.id,g.name,g.capacity,y.start_year FROM training_groups g JOIN academic_years y ON y.id=g.year_id WHERE y.active ORDER BY g.name").fetchall(),"subjects":conn.execute("SELECT id,code,name FROM subjects WHERE active ORDER BY id").fetchall(),"defaults":conn.execute("SELECT default_duration_minutes,default_visual_template FROM institution WHERE id=1").fetchone()}
 
 @router.get("")
 def list_convocations(response:Response,assigned_only:bool=False,user=Depends(reader)):
@@ -58,7 +58,7 @@ def list_convocations(response:Response,assigned_only:bool=False,user=Depends(re
 def create(body:ConvocationInput,user=Depends(manager)):
     with psycopg.connect() as conn:
         check_catalog(conn,body)
-        row=conn.execute("INSERT INTO convocations(group_id,subject_id,created_by,title,part,scheduled_at,duration_minutes,purpose) VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",(body.group_id,body.subject_id,user["id"],body.title,body.part,body.scheduled_at,body.duration_minutes,body.purpose)).fetchone()
+        row=conn.execute("INSERT INTO convocations(group_id,subject_id,created_by,title,part,scheduled_at,duration_minutes,purpose,visual_template) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,(SELECT default_visual_template FROM institution WHERE id=1)) RETURNING id",(body.group_id,body.subject_id,user["id"],body.title,body.part,body.scheduled_at,body.duration_minutes,body.purpose)).fetchone()
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"convocation_created:{row[0]}:teacher:{user['id']}",))
     return {"id":row[0],"status":"draft"}
 
