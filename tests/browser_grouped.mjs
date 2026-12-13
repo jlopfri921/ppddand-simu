@@ -600,7 +600,10 @@ try {
  await student.getByRole("button",{name:"Continuar prueba"}).click();
  assert.equal(studentSubmitted,false);
  await student.getByRole("button",{name:"Entregar prueba",exact:true}).click();
- await student.getByRole("button",{name:"Confirmar entrega"}).click();
+ const confirmDelivery=student.getByRole("button",{name:"Confirmar entrega definitiva",exact:true});
+ assert.equal(await confirmDelivery.isDisabled(),true);
+ await student.getByRole("checkbox",{name:/Confirmo que deseo finalizar/}).check();
+ await confirmDelivery.click();
  await student.getByRole("heading",{name:"Prueba entregada",exact:true}).waitFor();
  assert.ok(studentSubmitted);
  assert.deepEqual(await student.locator(".student-finish dd").allTextContents(),["2","0","1"]);
