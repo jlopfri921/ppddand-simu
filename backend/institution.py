@@ -142,3 +142,22 @@ def update_group_capacity(group_id:int,body:GroupCapacity):
         conn.execute("UPDATE training_groups SET capacity=%s,exceptional_authorized=%s,capacity_reason=%s WHERE id=%s",(capacity,exceptional,reason,group_id))
         audit(conn,f"group_capacity_updated:{group_id}:{old[0]}:{capacity}:{reason}")
     return {"ok":True}
+
+
+class GroupGrade(BaseModel):
+    grade_code: GradeCode
+
+@router.put("/groups/{group_id}/grade")
+def update_group_grade(group_id:int,body:GroupGrade):
+    with psycopg.connect() as conn:
+        old=conn.execute("SELECT grade_code FROM training_groups WHERE id=%s FOR UPDATE",(group_id,)).fetchone()
+        if not old:raise HTTPException(404,"Grupo inexistente")
+        if old[0]==body.grade_code:return {"ok":True}
+        if old[0] is not None and conn.execute("SELECT 1 FROM convocations WHERE group_id=%s LIMIT 1",(group_id,)).fetchone():
+            raise HTTPException(409,"No se puede cambiar el nivel de un grupo ya clasificado con convocatorias")
+        if conn.execute("""SELECT 1 FROM convocations c JOIN exam_versions v ON v.id=c.exam_version_id
+            WHERE c.group_id=%s AND v.content->>'grade_code' IS NOT NULL AND v.content->>'grade_code'<>%s LIMIT 1""",(group_id,body.grade_code)).fetchone():
+            raise HTTPException(409,"El nivel es incompatible con un examen vinculado")
+        conn.execute("UPDATE training_groups SET grade_code=%s WHERE id=%s",(body.grade_code,group_id))
+        audit(conn,f"group_grade_updated:{group_id}:{old[0]}:{body.grade_code}")
+    return {"ok":True}
