@@ -14,7 +14,11 @@ jobs:
       - name: Install private resource pipeline test dependencies
         run: |
           python3 -m pip install pypdf==5.4.0 Pillow==11.3.0
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+          # Only Ubuntu's signed distribution repositories are needed here.
+          # Avoid unrelated runner vendor repositories (Microsoft returned 403).
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends ffmpeg
       - name: Verify private released resource pipeline
         run: python3 tests/test_released_pipeline.py
       - name: Build and start
