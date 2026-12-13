@@ -2,6 +2,7 @@
 # Local synthetic installation only. Never expose a center network automatically.
 set -eu
 cd "$(dirname "$0")/.."
+command -v python3 >/dev/null || { echo "Se requiere Python 3." >&2; exit 1; }
 docker info >/dev/null
 docker compose version >/dev/null
 if [ ! -e .env ]; then
@@ -16,13 +17,13 @@ docker compose --env-file .env -f compose.yml -f compose.https.yml -f compose.st
 import json,sys
 d=json.load(sys.stdin)["services"]
 p=d["db"]["environment"]["POSTGRES_PASSWORD"]
-assert len(p)>=32 and p!="replace-with-long-random-secret", "Configure un secreto propio"
+if len(p)<32 or p=="replace-with-long-random-secret": raise SystemExit("Configure un secreto propio")
 for name,port in (("gateway",8443),("student_gateway",8444)):
     s=d[name]
-    assert len(s.get("ports",[]))==1 and s["ports"][0]["host_ip"]=="127.0.0.1" and int(s["ports"][0]["published"])==port, "Solo configuración local estándar"
-assert d["gateway"]["environment"]["PPDD_SITE"]=="localhost"
-assert d["student_gateway"]["environment"]["PPDD_STUDENT_SITE"]=="localhost"
-assert all(not d[n].get("ports") for n in ("db","backend","frontend","student_frontend"))
+    if not (len(s.get("ports",[]))==1 and s["ports"][0]["host_ip"]=="127.0.0.1" and int(s["ports"][0]["published"])==port and int(s["ports"][0]["target"])==443): raise SystemExit("Solo configuración local estándar")
+if d["gateway"]["environment"]["PPDD_SITE"]!="localhost": raise SystemExit("Nombre de gestión incompatible")
+if d["student_gateway"]["environment"]["PPDD_STUDENT_SITE"]!="localhost": raise SystemExit("Nombre estudiantil incompatible")
+if any(d[n].get("ports") for n in ("db","backend","frontend","student_frontend")): raise SystemExit("Servicio interno publicado")
 '
 docker compose --env-file .env -f compose.yml -f compose.https.yml -f compose.student.yml up --build -d
 docker compose --env-file .env -f compose.yml -f compose.https.yml -f compose.student.yml ps
