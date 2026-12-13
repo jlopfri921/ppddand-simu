@@ -96,7 +96,10 @@ class ResponseCoding(BaseModel):
         self.reference=self.reference.strip()
         return self
 
+from institution import GradeCode
+
 class Question(BaseModel):
+    grade_code:GradeCode|None=None
     title:str=Field(min_length=1,max_length=160)
     prompt:str=Field(min_length=1,max_length=4000)
     stimulus:str=Field(default="",max_length=12000)
@@ -227,15 +230,16 @@ def snapshot(conn,body,subject):
 def audit(conn,qid,user):
     conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"bank_version_created:{qid}:teacher:{user['id']}",))
 @router.get("")
-def library(response:Response,subject_id:int|None=None,search:str=Query(default="",max_length=160),difficulty:Literal["basic","intermediate","advanced"]|None=None,limit:int=Query(default=50,ge=1,le=100),offset:int=Query(default=0,ge=0),user=Depends(manager)):
+def library(response:Response,subject_id:int|None=None,search:str=Query(default="",max_length=160),difficulty:Literal["basic","intermediate","advanced"]|None=None,limit:int=Query(default=50,ge=1,le=100),offset:int=Query(default=0,ge=0),grade_code:GradeCode|None=None,user=Depends(manager)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
         return {"questions":conn.execute("""SELECT q.id,q.subject_id,q.owner_id,v.id AS version_id,v.version,v.content,v.review_status
         FROM bank_questions q JOIN LATERAL (SELECT * FROM bank_question_versions WHERE question_id=q.id ORDER BY version DESC LIMIT 1) v ON true
         WHERE (%s::integer IS NULL OR q.subject_id=%s)
         AND (%s::text IS NULL OR v.content->>'difficulty'=%s)
+        AND (%s::text IS NULL OR v.content->>'grade_code'=%s)
         AND (strpos(lower(v.content->>'title'),lower(%s))>0 OR strpos(lower(v.content->>'prompt'),lower(%s))>0 OR strpos(lower(v.content->>'competency'),lower(%s))>0)
-        ORDER BY q.id DESC LIMIT %s OFFSET %s""",(subject_id,subject_id,difficulty,difficulty,search,search,search,limit,offset)).fetchall(),"user_id":user["id"]}
+        ORDER BY q.id DESC LIMIT %s OFFSET %s""",(subject_id,subject_id,difficulty,difficulty,grade_code,grade_code,search,search,search,limit,offset)).fetchall(),"user_id":user["id"]}
 @router.get("/{qid}/versions")
 def history(qid:int,response:Response,user=Depends(manager)):
     response.headers["Cache-Control"]="no-store"
