@@ -2292,5 +2292,12 @@ call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password},401)
 call(admin,"/api/admin/logout","POST",{})
 call(admin,"/api/admin/me",expected=401)
+# Audit evidence is inspected in the disposable database, never printed.
+audit_text=ci_sql("SELECT event FROM security_audit ORDER BY id")
+for secret in (pw,password,limited_pw,student_password,report_owner_secret,report_other_secret):
+    assert secret and secret not in audit_text,"Credential present in audit"
+for event in ("admin_login","admin_logout","teacher_permissions_changed:","credentials_generated:","distribution_sheet_downloaded:","correction_validated:","correction_reopened:","report_draft_created:","report_draft_exported:pdf:","report_draft_exported:docx:","report_draft_deleted:"):
+    assert any(line.startswith(event) for line in audit_text.splitlines()),"Missing audit event: "+event
+print("Audit credential minimization and critical event coverage passed",flush=True)
 print("Security integration flow passed")
 

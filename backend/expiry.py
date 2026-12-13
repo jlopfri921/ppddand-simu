@@ -61,5 +61,5 @@ async def expiry_loop():
         try:
             await asyncio.to_thread(expire_due)
         except Exception:
-            log.exception("Convocation expiry worker failed")
+            log.error("Convocation expiry worker failed")
         await asyncio.sleep(5)
