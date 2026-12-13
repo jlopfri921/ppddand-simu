@@ -56,7 +56,7 @@ for(const section of ["dependencies","devDependencies"]){
   const pinned=lock.packages[""][section]||{};
   if(Object.keys(declared).length!==Object.keys(pinned).length) throw Error("Dependency inventory mismatch: "+section);
   for(const [name,version] of Object.entries(declared)){
-    if(!/^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)||pinned[name]!==version||lock.packages["node_modules/"+name]?.version!==version) throw Error("Dependency pin mismatch: "+name);
+    if(!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)||pinned[name]!==version||lock.packages["node_modules/"+name]?.version!==version) throw Error("Dependency pin mismatch: "+name);
   }
 }
 for(const [name,entry] of Object.entries(lock.packages)){
