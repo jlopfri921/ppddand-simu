@@ -71,10 +71,10 @@ function FullExamPreview({title,instructions,units,known,stimuli,duration,onClos
  </div></section>
 }
 function move<T,>(items:T[],i:number,delta:number){const n=[...items];[n[i],n[i+delta]]=[n[i+delta],n[i]];return n}
-export default function CompositeBuilder({initialImport=false}:{initialImport?:boolean}={}){
+export default function CompositeBuilder({initialImport=false,initialGrade=""}:{initialImport?:boolean;initialGrade?:string}={}){
  const [fullPreview,setFullPreview]=useState(false);
  const [createInUnit,setCreateInUnit]=useState<number|null>(null),[editVersion,setEditVersion]=useState<number|null>(null);
- const [bankGrade,setBankGrade]=useState("");
+ const [bankGrade,setBankGrade]=useState(initialGrade);
  const [subjects,setSubjects]=useState<Subject[]>([]),[subject,setSubject]=useState(0),[code,setCode]=useState(""),[title,setTitle]=useState(""),[instructions,setInstructions]=useState(""),[mode,setMode]=useState("faithful"),[duration,setDuration]=useState(60);
  const [units,setUnits]=useState<Unit[]>([{key:1,title:"Unidad 1",stimulus_version_id:null,question_version_ids:[]}]),[nextKey,setNextKey]=useState(2),[active,setActive]=useState(1);
  const [questions,setQuestions]=useState<Question[]>([]),[stimuli,setStimuli]=useState<Stimulus[]>([]),[known,setKnown]=useState<Record<number,Question>>({}),[search,setSearch]=useState(""),[offset,setOffset]=useState(0),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
