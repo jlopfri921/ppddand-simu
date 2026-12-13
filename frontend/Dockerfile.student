@@ -3,7 +3,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
-RUN npx tsc --noEmit && npx vite build --config vite.student.config.mjs
+RUN npm run check:architecture && npx tsc --noEmit && npx vite build --config vite.student.config.mjs
 FROM nginx:alpine@sha256:15306c4d74667b1bc983f3683fd35331b2eceb1325c860df6905b568b3a0ebbb
 RUN apk upgrade --no-cache && rm -rf /usr/share/nginx/html/*
 COPY nginx.student.conf /etc/nginx/conf.d/default.conf
