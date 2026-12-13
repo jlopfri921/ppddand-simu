@@ -85,3 +85,16 @@ unclassified = [(r["method"], r["path"], r["endpoint"]) for r in inventory
                 if r["classification"] == "manual_review"]
 assert not unclassified, ("Unclassified API authorization policies", unclassified)
 
+
+# Verify malformed document handling without importing or persisting any content.
+from fastapi import HTTPException
+from exams import decode_exam_docx, decode_exam_xlsx, decode_portable_zip
+for decoder in (decode_exam_docx, decode_exam_xlsx, decode_portable_zip):
+    for payload in (b"", b"not an office or zip document", b"PK"):
+        try:
+            decoder(payload)
+        except HTTPException as error:
+            assert error.status_code == 422, (decoder.__name__, error.status_code)
+        else:
+            raise AssertionError(f"{decoder.__name__}: malformed document accepted")
+print("Malformed document rejection: 9 checks")
