@@ -153,6 +153,50 @@ for role in ("manager", "applicator"):
     actors[role] = (actor, record["id"])
 manager, _ = actors["manager"]
 applicator, applicator_id = actors["applicator"]
+
+# Whole exam import: real HTTPS, real PostgreSQL, synthetic fixtures only.
+from pathlib import Path
+from copy import deepcopy
+package_path="/api/teacher/exam-drafts/import-package"
+examples=Path(__file__).resolve().parents[1]/"examples"/"portable-exams"
+def import_counts():
+    result=subprocess.run(["docker","compose","exec","-T","backend","python","-c",
+        "import psycopg,json; c=psycopg.connect(); print(json.dumps([c.execute('SELECT count(*) FROM '+t).fetchone()[0] for t in ('bank_questions','bank_question_versions','bank_stimuli','bank_stimulus_versions','rubrics','rubric_versions','bank_media','exam_drafts','exam_models','exam_versions','security_audit')]))"],
+        capture_output=True,text=True,check=True,timeout=60)
+    return json.loads(result.stdout)
+for language in ("len","mat","eng","fra"):
+    fixture=json.loads((examples/(language+".json")).read_text(encoding="utf-8"))
+    before=import_counts()
+    call(anon,package_path,"POST",fixture,401)
+    call(applicator,package_path,"POST",fixture,403)
+    invalid=deepcopy(fixture)
+    invalid["units"][0]["question_positions"]=[0,0]
+    call(manager,package_path,"POST",invalid,422)
+    # This passes manifest checks but fails compose_units AFTER inserting content.
+    invalid=deepcopy(fixture)
+    invalid["package"]["stimuli"]={"common":{"title":"Texto común","text":"Texto común diferente"}}
+    invalid["package"]["questions"][0]["stimulus_key"]="common"
+    invalid["units"][0]["stimulus_key"]="common"
+    call(manager,package_path,"POST",invalid,422)
+    assert import_counts()==before, "Rejected import left database changes"
+    result=call(manager,package_path,"POST",fixture,201)
+    assert result["status"]=="draft" and result["question_count"]==2 and result["unit_count"]==1
+    draft=call(manager,"/api/teacher/exam-drafts/"+str(result["id"]))
+    assert draft["revision"]==1 and draft["payload"]["code"]==fixture["code"]
+    assert len(draft["payload"]["units"][0]["question_version_ids"])==2
+    assert import_counts()[:2]==[before[0]+2,before[1]+2]
+    after=import_counts()
+    assert after[4:6]==[before[4]+1,before[5]+1]
+    assert after[7]==before[7]+1 and after[8:10]==before[8:10]
+    console("""import json,sys,psycopg
+ids=json.load(sys.stdin)[0]
+with psycopg.connect() as c:
+    rows=c.execute("SELECT review_status,content FROM bank_question_versions WHERE id=ANY(%s) ORDER BY id",(ids,)).fetchall()
+    assert len(rows)==2 and all(r[0]=="draft" and r[1]["provenance"]=="imported_unverified" for r in rows)
+    assert rows[0][1]["correct_index"]==0 and rows[1][1]["rubric"]["criteria"]
+""",draft["payload"]["units"][0]["question_version_ids"])
+    print("Portable exam import and rollback verified:",language,flush=True)
+
 catalog = call(manager, "/api/teacher/convocations/catalog")
 subject = catalog["subjects"][0]["id"]
 group = catalog["groups"][0]["id"]
