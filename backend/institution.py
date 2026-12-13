@@ -56,7 +56,12 @@ def audit(conn,event):
 def get_config():
     with psycopg.connect(row_factory=dict_row) as conn:
         return {"institution":conn.execute("SELECT name,code,locality,province,contact_email,ordinary_capacity,administrative_capacity FROM institution WHERE id=1").fetchone(),
-                "years":conn.execute("SELECT * FROM academic_years ORDER BY start_year DESC").fetchall(),
+                "years":conn.execute("""SELECT y.*,
+                    (SELECT count(*) FROM training_groups g WHERE g.year_id=y.id) AS group_count,
+                    (SELECT count(*) FROM convocations c JOIN training_groups g ON g.id=c.group_id WHERE g.year_id=y.id AND c.status='draft') AS draft_count,
+                    (SELECT count(*) FROM convocations c JOIN training_groups g ON g.id=c.group_id WHERE g.year_id=y.id AND c.status='open') AS open_count,
+                    (SELECT count(*) FROM convocations c JOIN training_groups g ON g.id=c.group_id WHERE g.year_id=y.id AND c.status='closed') AS closed_count
+                    FROM academic_years y ORDER BY y.start_year DESC""").fetchall(),
                 "subjects":conn.execute("SELECT * FROM subjects ORDER BY id").fetchall(),
                 "groups":conn.execute("SELECT * FROM training_groups ORDER BY year_id,name").fetchall()}
 
@@ -86,9 +91,15 @@ def activate_year(year_id:int):
         conn.execute("SELECT pg_advisory_xact_lock(27002027)")
         if not conn.execute("SELECT 1 FROM academic_years WHERE id=%s",(year_id,)).fetchone():
             raise HTTPException(404,"Curso inexistente")
+        previous=conn.execute("SELECT id FROM academic_years WHERE active").fetchone()
+        if previous and previous[0]==year_id:return {"ok":True}
+        if conn.execute("""SELECT 1 FROM convocations c JOIN training_groups g ON g.id=c.group_id
+            WHERE g.year_id<>%s AND c.status='open' LIMIT 1""",(year_id,)).fetchone():
+            raise HTTPException(409,"Cierre las convocatorias abiertas de otros cursos antes de activar este curso")
         conn.execute("UPDATE academic_years SET active=false WHERE active")
         conn.execute("UPDATE academic_years SET active=true WHERE id=%s",(year_id,))
         audit(conn,"academic_year_activated")
+        audit(conn,f"academic_year_transition:{previous[0] if previous else 'none'}:{year_id}")
     return {"ok":True}
 
 @router.post("/subjects",status_code=201)
