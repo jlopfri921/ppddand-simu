@@ -365,6 +365,60 @@ def supervision_access(conn,cid,user):
     if not row: raise HTTPException(404,"Convocatoria no disponible")
     return row[1]
 
+@router.get("/{cid}/application-summary.pdf")
+def application_summary(cid:int,user=Depends(reader)):
+    from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,Table,TableStyle
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib import colors
+    from xml.sax.saxutils import escape
+    from zoneinfo import ZoneInfo
+    with psycopg.connect() as conn:
+        if supervision_access(conn,cid,user)!="closed":
+            raise HTTPException(409,"El acta final requiere una convocatoria cerrada")
+        meta=conn.execute("""SELECT c.title,c.part,g.name,s.name,y.start_year,g.grade_code,
+            c.opened_at,c.closed_at,c.duration_minutes,(SELECT name FROM institution WHERE id=1)
+            FROM convocations c JOIN training_groups g ON g.id=c.group_id
+            JOIN academic_years y ON y.id=g.year_id JOIN subjects s ON s.id=c.subject_id
+            WHERE c.id=%s""",(cid,)).fetchone()
+        counts=conn.execute("""SELECT count(*),count(*) FILTER(WHERE distributed),
+            count(*) FILTER(WHERE started_at IS NOT NULL),count(*) FILTER(WHERE absent),
+            count(*) FILTER(WHERE submitted_at IS NOT NULL),
+            count(*) FILTER(WHERE submitted_at IS NOT NULL AND finish_reason='timeout'),
+            count(*) FILTER(WHERE submitted_at IS NOT NULL AND finish_reason='teacher_close'),
+            count(*) FILTER(WHERE submitted_at IS NOT NULL AND finish_reason IS DISTINCT FROM 'timeout' AND finish_reason IS DISTINCT FROM 'teacher_close'),
+            count(*) FILTER(WHERE NOT absent AND started_at IS NULL),
+            count(*) FILTER(WHERE custom_duration_minutes IS NOT NULL)
+            FROM participants WHERE convocation_id=%s""",(cid,)).fetchone()
+        incidents=conn.execute("""SELECT category,count(*),count(*) FILTER(WHERE resolved_at IS NOT NULL)
+            FROM application_incidents WHERE convocation_id=%s GROUP BY category ORDER BY category""",(cid,)).fetchall()
+        interruptions=conn.execute("SELECT count(*),COALESCE(sum(compensated_seconds),0) FROM attempt_interruptions WHERE convocation_id=%s",(cid,)).fetchone()
+        adjustments=conn.execute("SELECT count(*) FROM participant_time_changes WHERE convocation_id=%s",(cid,)).fetchone()[0]
+    styles=getSampleStyleSheet()
+    def p(value,style="BodyText"):
+        return Paragraph(escape(str(value)),styles[style])
+    def date(value):
+        return value.astimezone(ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y %H:%M:%S") if value else "No consta"
+    def table(rows):
+        t=Table(rows,colWidths=[310,140],repeatRows=1)
+        t.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#e4ece7")),("GRID",(0,0),(-1,-1),0.4,colors.grey),("VALIGN",(0,0),(-1,-1),"TOP"),("BOTTOMPADDING",(0,0),(-1,-1),7)]))
+        return t
+    story=[p("Acta final de aplicación","Title"),p("Simulador de pruebas de diagnóstico · Documento interno no oficial"),
+        p(meta[9] or "Centro sin configurar","Heading2"),p(f"SIM-{cid} · {meta[0]} · {meta[1]}"),
+        p(f"Grupo: {meta[2]} · Materia: {meta[3]} · Curso: {meta[4]}-{meta[4]+1}"),
+        p(f"Apertura: {date(meta[6])} · Cierre: {date(meta[7])}"),p(f"Duración ordinaria: {meta[8]} minutos"),Spacer(1,12),p("Participación y finalización","Heading2")]
+    labels=["Plazas","Tarjetas repartidas","Intentos iniciados","Ausencias","Finalizados","Por vencimiento","Por cierre docente","Otras entregas registradas","Sin iniciar (no ausentes)","Duración personalizada"]
+    story.append(table([[p("Indicador"),p("Total")]]+[[p(label),p(n)] for label,n in zip(labels,counts)]))
+    story.extend([Spacer(1,12),p("Incidencias y ajustes temporales","Heading2"),
+        p(f"Interrupciones registradas: {interruptions[0]}; compensación acumulada: {interruptions[1]} segundos."),
+        p(f"Modificaciones temporales registradas: {adjustments}.")])
+    for category,total,resolved in incidents:
+        story.append(p(f"{category}: {total} registradas, {resolved} resueltas"))
+    if not incidents:story.append(p("Sin incidencias registradas."))
+    story.extend([Spacer(1,12),p("Los recuentos describen la aplicación, no las calificaciones. No contiene credenciales ni datos identificativos del alumnado."),p("Documento generado a partir del estado registrado en el servidor; no sustituye un acta oficial.")])
+    output=BytesIO()
+    SimpleDocTemplate(output,pagesize=A4).build(story)
+    return Response(output.getvalue(),media_type="application/pdf",headers={"Cache-Control":"no-store","Content-Disposition":f'attachment; filename="SIM-{cid}-acta-aplicacion.pdf"'})
+
 @router.get("/{cid}/application-history")
 def application_history(cid:int,response:Response,user=Depends(reader)):
     response.headers["Cache-Control"]="no-store"
