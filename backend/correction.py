@@ -844,6 +844,24 @@ def manual_detail(cid:int,pos:int,qid:str,response:Response,user=Depends(reader)
         unit=next((u for u in content.get("units",[]) if u["id"]==q.get("unit_id")),None)
     return {"unit_title":unit["title"] if unit else None,"stimulus_text":q.get("stimulus_text") or (unit["stimulus"]["text"] if unit else content["stimulus"]["text"]),"max_score":q["points"],"prompt":q["prompt"],"answer":text,"rubric":q["rubric"],"levels":item[1],"revision":item[2]}
 
+def record_correction_revision(conn,cid,pos,kind,item_id,user,levels,score):
+    # Both callers already hold the convocation and correction-row locks.
+    table,key=("correction_items","question_id") if kind=="individual" else ("grouped_correction_items","group_id")
+    old=conn.execute(f"SELECT revision,manual_levels,score,corrected_by FROM {table} WHERE convocation_id=%s AND position=%s AND {key}=%s",(cid,pos,item_id)).fetchone()
+    conn.execute("""INSERT INTO correction_history(convocation_id,position,kind,item_id,revision,teacher_id,previous_levels,new_levels,previous_score,new_score,previous_teacher_id)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",(cid,pos,kind,item_id,old[0]+1,user["id"],Jsonb(old[1]) if old[1] is not None else None,Jsonb(levels),old[2],score,old[3]))
+
+@router.get("/convocations/{cid}/correction-history")
+def correction_history(cid:int,response:Response,user=Depends(reader)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect() as conn:
+        access(conn,cid,user)
+        rows=conn.execute("""SELECT position,kind,item_id,revision,teacher_id,previous_teacher_id,previous_levels,new_levels,previous_score,new_score,created_at
+            FROM correction_history WHERE convocation_id=%s ORDER BY id DESC LIMIT 1001""",(cid,)).fetchall()
+    return {"revisions":[{"position":p,"kind":k,"item_id":i,"revision":r,"teacher_id":t,"previous_teacher_id":pt,
+        "previous_levels":pl,"new_levels":nl,"previous_score":float(ps) if ps is not None else None,"new_score":float(ns),"created_at":at,
+        "discrepancy":pt is not None and pt!=t and (pl!=nl or ps!=ns)} for p,k,i,r,t,pt,pl,nl,ps,ns,at in rows[:1000]],"truncated":len(rows)>1000}
+
 def save_manual_levels(conn,cid,pos,qid,user,q,levels):
     rubric=Rubric.model_validate(q["rubric"])
     if len(levels)!=len(rubric.criteria) or any(not 0<=n<len(c.levels) for n,c in zip(levels,rubric.criteria)):raise HTTPException(422,"Niveles no válidos")
@@ -852,6 +870,7 @@ def save_manual_levels(conn,cid,pos,qid,user,q,levels):
     maximum=Decimal(str(q["points"]))
     status="correct" if score==rubric_maximum else "incorrect" if score==0 else "partial"
     score=(score*maximum/rubric_maximum).quantize(Decimal("0.0001"),rounding=ROUND_HALF_UP) if rubric_maximum>0 else Decimal(0)
+    record_correction_revision(conn,cid,pos,"individual",qid,user,levels,score)
     conn.execute("UPDATE correction_items SET status=%s,score=%s,manual_levels=%s,corrected_by=%s,corrected_at=now(),revision=revision+1 WHERE convocation_id=%s AND position=%s AND question_id=%s",(status,score,Jsonb(levels),user["id"],cid,pos,qid))
     conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"manual_correction:{cid}:{pos}:{qid}:teacher:{user['id']}",))
     return score,maximum
@@ -999,6 +1018,7 @@ def grouped_save(cid:int,pos:int,gid:str,body:ManualInput,user=Depends(reader)):
         if maximum!=item[3]:raise HTTPException(409,"Puntuación máxima incoherente")
         score=sum(c.levels[n].points for n,c in zip(body.levels,rubric.criteria))
         status="correct" if score==maximum else "incorrect" if score==0 else "partial"
+        record_correction_revision(conn,cid,pos,"grouped",gid,user,body.levels,score)
         conn.execute("UPDATE grouped_correction_items SET status=%s,score=%s,manual_levels=%s,corrected_by=%s,corrected_at=now(),revision=revision+1 WHERE convocation_id=%s AND position=%s AND group_id=%s",(status,score,Jsonb(body.levels),user["id"],cid,pos,gid))
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"grouped_correction:{cid}:{pos}:{gid}:teacher:{user['id']}",))
     return {"score":float(score),"max_score":float(maximum),"revision":item[2]+1,"status":status}
