@@ -30,8 +30,8 @@ export default function Convocations({userId,...context}:{userId:number;academic
  const [selecting,setSelecting]=useState<number|null>(null);
  const [assigning,setAssigning]=useState<number|null>(null),[correcting,setCorrecting]=useState<number|null>(null);
  const [catalog,setCatalog]=useState<Catalog|null>(null),[items,setItems]=useState<Convocation[]>([]),[draft,setDraft]=useState<Draft>(()=>initial()),[editing,setEditing]=useState<number|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[confirmCancel,setConfirmCancel]=useState<number|null>(null);
- async function load(){const [c,l]=await Promise.all([api("/catalog"),api()]);setCatalog(c);setItems(l.convocations);return c as Catalog}
- useEffect(()=>{load().then(c=>setDraft(initial(c.defaults?.default_duration_minutes))).catch(e=>setMessage(e.message))},[]);
+ async function load(initialize=false){const [c,l]=await Promise.all([api("/catalog"),api()]);setCatalog(c);setItems(l.convocations);if(initialize)setDraft(initial(c.defaults?.default_duration_minutes))}
+ useEffect(()=>{load(true).catch(e=>setMessage(e.message))},[]);
  async function act(fn:()=>Promise<void>){setBusy(true);setMessage("");try{await fn();setMessage("Operación completada")}catch(e){setMessage(e instanceof Error?e.message:"Error inesperado")}finally{setBusy(false)}}
  function reset(){setEditing(null);setDraft(initial(catalog?.defaults?.default_duration_minutes))}
  function edit(c:Convocation){setEditing(c.id);setDraft({purpose:c.purpose??"technical",group_id:c.group_id,subject_id:c.subject_id,title:c.title,part:c.part,scheduled_at:localDate(c.scheduled_at),duration_minutes:c.duration_minutes})}
