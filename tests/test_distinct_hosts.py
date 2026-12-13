@@ -5,7 +5,6 @@ from email.message import Message
 import socket
 import ssl
 import sys
-from unittest.mock import patch
 from urllib.request import Request
 
 staff_ca,student_ca=sys.argv[1:]
@@ -18,10 +17,12 @@ def request(host,port,ca,path,headers=None):
         return original(("127.0.0.1",address[1]),*args,**kwargs)
     conn=http.client.HTTPSConnection(host,port,context=ssl.create_default_context(cafile=ca),timeout=10)
     try:
-        with patch("socket.create_connection",side_effect=local):
-            conn.request("GET",path,headers=headers or {})
-            response=conn.getresponse()
-            return response.status,response.read()
+        # HTTPConnection captures its connector at construction; override the instance.
+        # Keep the original hostname for SNI, certificate validation and Host.
+        conn._create_connection=local
+        conn.request("GET",path,headers=headers or {})
+        response=conn.getresponse()
+        return response.status,response.read()
     finally:
         conn.close()
 
