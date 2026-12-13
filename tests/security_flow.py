@@ -209,6 +209,13 @@ call(applicator,"/api/teacher/spaces/applicator")
 own_unassigned=call(applicator,conv_path,"POST",{**payload,"title":"Convocatoria propia no asignada CI"},201)["id"]
 assert {c["id"] for c in call(applicator,conv_path)["convocations"]}=={cid,own_unassigned}
 assert {c["id"] for c in call(applicator,conv_path+"?assigned_only=true")["convocations"]}=={cid}
+# Distinct managers: shared role does not confer ownership of private convocations.
+foreign_path=conv_path+f"/{own_unassigned}"
+call(teacher,foreign_path+"/participants",expected=404)
+call(teacher,foreign_path,"PUT",payload,404)
+call(teacher,foreign_path+"/cancel","POST",{},404)
+call(teacher,foreign_path+"/visual-template","PUT",{"visual_template":"classic"},404)
+assert next(x for x in call(applicator,conv_path)["convocations"] if x["id"]==own_unassigned)["status"]=="draft"
 call(applicator,conv_path+f"/{own_unassigned}/cancel","POST",{})
 call(admin,f"/api/admin/teachers/{app['id']}/permissions","PUT",{"enabled":True,"roles":["applicator"]})
 call(applicator,"/api/teacher/me",expected=401)
