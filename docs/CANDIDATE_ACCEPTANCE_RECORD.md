@@ -26,3 +26,24 @@ Estado: abierta, no aprobada para publicación. SHA evaluado: cb4d05446f29d74d14
 ## Decisión pendiente
 
 8/9 workflows superados, ninguno fallido observado. No cerrar aceptación automática hasta verificar CI #1446. Validaciones manuales de Ollama real, accesibilidad y visualización pendientes. La distribución y licencia propia requieren decisión explícita, y el uso de datos reales requiere autorización institucional independiente. No se publica ni etiqueta 1.0.0. No se garantiza capacidad de producción. No fusionar PR sin autorización.
+
+## Acta de validación automatizada — 1.0.0-rc.1
+
+SHA evaluado: `12eb4759eb00915464946f6dc10eb1561834cc44`; esquema 0061. Los doce workflows exigidos finalizaron correctamente. Esta acta documental no sustituye la revisión evaluada.
+
+| Workflow | Evidencia | Resultado |
+|---|---|---|
+| CI | [49127726897](https://github.com/jlopfri921/ppddand-simu/actions/runs/49127726897) | Superado |
+| Candidate clean installation | [49127726964](https://github.com/jlopfri921/ppddand-simu/actions/runs/49127726964) | Superado |
+| Database upgrade | [49127726886](https://github.com/jlopfri921/ppddand-simu/actions/runs/49127726886) | Superado |
+| Database recovery | [49127726961](https://github.com/jlopfri921/ppddand-simu/actions/runs/49127726961) | Superado |
+| Container inventory | [49127726971](https://github.com/jlopfri921/ppddand-simu/actions/runs/49127726971) | Superado |
+| Dependency inventory | [49127726889](https://github.com/jlopfri921/ppddand-simu/actions/runs/49127726889) | Superado |
+| Container network policy | [49127726968](https://github.com/jlopfri921/ppddand-simu/actions/runs/49127726968) | Superado |
+| Secret review | [49127726963](https://github.com/jlopfri921/ppddand-simu/actions/runs/49127726963) | Superado |
+| Resource distribution review | [49127726967](https://github.com/jlopfri921/ppddand-simu/actions/runs/49127726967) | Superado |
+| Dependency security audit | [49127726966](https://github.com/jlopfri921/ppddand-simu/actions/runs/49127726966) | Superado |
+| Installer checks | [49127726969](https://github.com/jlopfri921/ppddand-simu/actions/runs/49127726969) | Superado |
+| Frontend dependency lock | [49127726960](https://github.com/jlopfri921/ppddand-simu/actions/runs/49127726960) | Superado |
+
+Pendientes: aceptación local, Ollama real, revisión visual y accesibilidad, autorización institucional, DNS/TLS/ACL, conservación y custodia, decisión de licencia propia y derechos de distribución. No hay autorización de publicación, etiqueta, fusión ni tratamiento de datos reales.

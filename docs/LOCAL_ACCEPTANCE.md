@@ -1,20 +1,20 @@
 # Ensayo local de aceptación — candidata interna 01
 
-Referencia exacta: cb4d05446f29d74d1403ebc5e144f92dc5467866. Versión 0.1.0-dev, esquema 0054. Uso sintético, sin publicación ni exposición a Internet. Este protocolo posterior se consulta por separado de la copia de código nominada.
+Referencia exacta: 12eb4759eb00915464946f6dc10eb1561834cc44. Versión 1.0.0-rc.1, esquema 0061. Uso sintético, sin publicación ni exposición a Internet. Este protocolo posterior se consulta por separado de la copia de código nominada.
 
 ## Preparación
 
 En una copia de trabajo nueva y autorizada del repositorio, ejecutar:
 
 ```powershell
-git checkout --detach cb4d05446f29d74d1403ebc5e144f92dc5467866
+git checkout --detach 12eb4759eb00915464946f6dc10eb1561834cc44
 git rev-parse HEAD
 docker version
 docker compose version
-Copy-Item .env.example .env
+
 ```
 
-No ejecutar checkout sobre cambios locales sin protegerlos. Editar .env: contraseña PostgreSQL aleatoria exclusiva, BIND_HOST=127.0.0.1, PPDD_SITE=localhost, HTTPS_PORT=8443. Usar proyecto Compose independiente (por ejemplo COMPOSE_PROJECT_NAME=ppdd-local-acceptance-01 en .env; comprobar que no existe previamente). Seguir INSTALLATION.md para arranque HTTPS, certificado raíz, bootstrap y recuperación. No compartir PDF de recuperación ni .env. Mantener IA desactivada durante el ensayo esencial.
+No ejecutar checkout sobre cambios locales sin protegerlos. Ejecutar Iniciar-Simulador.bat desde la copia nueva o seguir INSTALLATION.md para crear .env sin sobrescribirlo. Mantener ambos ingresos en loopback, localhost y puertos 8443/8444. Antes del primer arranque, establecer COMPOSE_PROJECT_NAME=ppdd-local-acceptance-01 en el entorno de la consola y comprobar que el proyecto y sus volúmenes no existen. En este caso lanzar el BAT desde esa misma consola. Seguir INSTALLATION.md para arranque HTTPS, certificado raíz, bootstrap y recuperación. No compartir PDF de recuperación ni .env. Mantener IA desactivada durante el ensayo esencial.
 
 Registrar fecha, SHA, SO, versiones Docker/Compose, RAM/CPU y navegador, sin secretos. No copiar datos reales.
 
@@ -22,7 +22,7 @@ Registrar fecha, SHA, SO, versiones Docker/Compose, RAM/CPU y navegador, sin sec
 
 | ID | Actuación | Resultado esperado |
 |---|---|---|
-| L01 | Arranque HTTPS y health | PostgreSQL disponible, esquema 0054, certificado verificado |
+| L01 | Arranque HTTPS y health | PostgreSQL disponible, esquema 0061, certificado verificado |
 | L02 | Inicializar admin y recuperación | 25 códigos privados, acceso solo tras enrolamiento |
 | L03 | Configurar centro ficticio, curso y grupo | Identidad visible y aviso no oficial |
 | L04 | Crear gestor, aplicador, corrector, analista e informes | Activación independiente, permisos y denegaciones coherentes |
@@ -52,7 +52,7 @@ Registrar navegador y lector utilizados. No declarar conformidad WCAG integral a
 
 ## IA opcional — ensayo separado
 
-En equipo autorizado con Ollama instalado: comprobar ollama list, elegir modelo instalado y seguir AI_SETUP.md, usando los tres archivos Compose (base, HTTPS, IA). Activar ambos indicadores solo para comprobar corrección. Usar respuesta, pregunta y rúbrica sintéticas. Registrar modelo y versión, si se obtiene propuesta válida, latencia, revisión humana, rechazo y aceptación/modificación. Verificar que la nota no cambia hasta confirmación. Desactivar ambos indicadores y recrear backend; comprobar corrección manual. Si Ollama no responde o devuelve estructura inválida, registrar fallo, no sustituir por mock ni habilitar en uso real.
+En equipo autorizado con Ollama instalado: comprobar ollama list, elegir modelo instalado y seguir AI_SETUP.md, usando los cuatro archivos Compose (base, HTTPS, alumnado, IA). Activar ambos indicadores solo para comprobar corrección. Usar respuesta, pregunta y rúbrica sintéticas. Registrar modelo y versión, si se obtiene propuesta válida, latencia, revisión humana, rechazo y aceptación/modificación. Verificar que la nota no cambia hasta confirmación. Desactivar ambos indicadores y recrear backend; comprobar corrección manual. Si Ollama no responde o devuelve estructura inválida, registrar fallo, no sustituir por mock ni habilitar en uso real.
 
 ## Registro de resultado
 
