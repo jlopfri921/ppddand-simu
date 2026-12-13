@@ -830,10 +830,10 @@ for classroom_count in (2,4,6,10):
                     assert len(observed["participants"])==30
                     assert all(p["started"] and p["answered"]==1 and not p["submitted"] for p in observed["participants"])
                 for future in pending:
-                    st,ht,rt=future.result()
-                    all_save_times.append(st)
-                    heartbeat_times.append(ht)
-                    read_times.append(rt)
+                    sustained_save_time,sustained_heartbeat_time,sustained_read_time=future.result()
+                    all_save_times.append(sustained_save_time)
+                    heartbeat_times.append(sustained_heartbeat_time)
+                    read_times.append(sustained_read_time)
             print(f"SUSTAINED CI cycle={cycle}/20 students={len(active)}",flush=True)
             if cycle<20:
                 time.sleep(2)
