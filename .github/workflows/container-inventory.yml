@@ -10,6 +10,9 @@ on:
       - backend/Dockerfile
       - backend/.dockerignore
       - frontend/Dockerfile
+      - frontend/Dockerfile.student
+      - compose.student.yml
+      - frontend/nginx.student.conf
       - frontend/.dockerignore
       - 'frontend/scripts/**'
       - frontend/package.json
@@ -33,13 +36,13 @@ jobs:
       - name: Build and resolve runtime images
         run: |
           mkdir -p container-evidence
-          docker compose -f compose.yml -f compose.https.yml config --images > container-evidence/images.txt
-          docker compose -f compose.yml -f compose.https.yml config --format json > "$RUNNER_TEMP/compose-inventory.json"
-          docker compose -f compose.yml -f compose.https.yml build --pull db backend frontend gateway
+          docker compose -f compose.yml -f compose.https.yml -f compose.student.yml config --images > container-evidence/images.txt
+          docker compose -f compose.yml -f compose.https.yml -f compose.student.yml config --format json > "$RUNNER_TEMP/compose-inventory.json"
+          docker compose -f compose.yml -f compose.https.yml -f compose.student.yml build --pull db backend frontend gateway student_frontend
       - name: Check runtime application paths for private resource files
         run: |
           set -euo pipefail
-          for service in db gateway backend frontend; do
+          for service in db gateway backend frontend student_frontend; do
             image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"][sys.argv[2]].get("image") or d["name"]+"-"+sys.argv[2])' "$RUNNER_TEMP/compose-inventory.json" "$service")
             docker run --rm --user 0 --entrypoint sh "$image" -ec '
               for d in /app /usr/share/nginx/html /srv /opt /data /backups /private-resources /resource-imports /released-private /var/lib/postgresql/data; do
@@ -52,14 +55,14 @@ jobs:
           summary = []
           private = {"released-private", "private-resources", "resource-imports", "backups"}
           extensions = {".zip", ".pdf", ".mp3", ".wav", ".ogg", ".m4a", ".flac", ".aac", ".7z", ".rar", ".dump", ".sqlite", ".sqlite3", ".db", ".tar", ".gz", ".bz2", ".xz"}
-          for service in ("db", "gateway", "backend", "frontend"):
+          for service in ("db", "gateway", "backend", "frontend", "student_frontend"):
               paths = pathlib.Path(os.environ["RUNNER_TEMP"], f"{service}-app-paths.txt").read_text().splitlines()
               findings = []
               for path in paths:
                   p = pathlib.PurePosixPath(path.lower())
                   if private.intersection(p.parts) or p.suffix in extensions or path.startswith("/var/lib/postgresql/data/"):
                       findings.append(path)
-              if service in ("backend", "frontend"):
+              if service in ("backend", "frontend", "student_frontend"):
                   assert paths, f"No application paths inspected for {service}"
               record = {"service": service, "paths_checked": len(paths), "findings_count": len(findings)}
               summary.append(record)
@@ -71,7 +74,7 @@ jobs:
       - name: Record actual images and package inventories
         run: |
           set -eu
-          for service in db gateway backend frontend; do
+          for service in db gateway backend frontend student_frontend; do
             image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"][sys.argv[2]].get("image") or d["name"]+"-"+sys.argv[2])' "$RUNNER_TEMP/compose-inventory.json" "$service")
             echo "Inspecting $service: $image"
             docker image inspect "$image" --format "{{.Id}} {{.Size}} {{.Os}}/{{.Architecture}} {{.Config.User}}"
@@ -93,7 +96,7 @@ jobs:
       - name: Collect runtime package license metadata and original notices
         run: |
           set -eu
-          for service in db gateway backend frontend; do
+          for service in db gateway backend frontend student_frontend; do
             image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"][sys.argv[2]].get("image") or d["name"]+"-"+sys.argv[2])' "$RUNNER_TEMP/compose-inventory.json" "$service")
             docker run --rm --entrypoint sh "$image" -ec 'cat /lib/apk/db/installed' > "container-evidence/$service-apk-installed.txt"
             docker run --rm --entrypoint sh "$image" -ec '
@@ -112,7 +115,7 @@ jobs:
           import json, pathlib, hashlib, tarfile
           root = pathlib.Path("container-evidence")
           summary = []
-          for service in ("db", "gateway", "backend", "frontend"):
+          for service in ("db", "gateway", "backend", "frontend", "student_frontend"):
               records = []
               for block in (root / f"{service}-apk-installed.txt").read_text().split("\n\n"):
                   fields = dict(line.split(":", 1) for line in block.splitlines() if ":" in line)
@@ -193,14 +196,14 @@ jobs:
         run: |
           set -eu
           trivy --version > container-evidence/trivy-version.txt
-          for service in db gateway backend frontend; do
+          for service in db gateway backend frontend student_frontend; do
             image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"][sys.argv[2]].get("image") or d["name"]+"-"+sys.argv[2])' "$RUNNER_TEMP/compose-inventory.json" "$service")
             trivy image --image-src docker --scanners vuln --list-all-pkgs --format json --exit-code 0 --timeout 5m --output "container-evidence/$service-trivy.json" "$image"
           done
           python - <<'PY'
           import json, pathlib, collections
           failed = False
-          for service in ("db", "gateway", "backend", "frontend"):
+          for service in ("db", "gateway", "backend", "frontend", "student_frontend"):
               data = json.loads(pathlib.Path(f"container-evidence/{service}-trivy.json").read_text())
               if not data.get("Results"):
                   raise RuntimeError(f"No scan results for {service}")
