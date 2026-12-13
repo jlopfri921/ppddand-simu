@@ -1,3 +1,4 @@
+import {gradeOptions} from "./educationGrades";
 import {useEffect,useState} from "react";
 import Convocations from "./Convocations";
 import Rubrics from "./Rubrics";
@@ -17,7 +18,7 @@ import {ApplicatorDashboard} from "./Preparation";
 const managerModules=[["home","Inicio","Accesos rápidos y orientación","▦","Inicio"],["builder","Constructor de exámenes","Diseñar pruebas completas por unidades y materias","▤","Diseño de pruebas"],["import","Importar prueba completa","Cargar un archivo JSON o ZIP preparado externamente","⇧","Diseño de pruebas"],["model","Crear actividad escrita","Preparar una actividad de respuesta abierta","✎","Diseño de pruebas"],["bank","Banco de preguntas","Crear, revisar e importar preguntas","▦","Bibliotecas"],["rubrics","Biblioteca de rúbricas","Criterios y niveles de corrección","✓","Bibliotecas"],["stimuli","Biblioteca de estímulos","Textos y situaciones de aprendizaje","▧","Bibliotecas"],["media","Biblioteca multimedia","Imágenes y audios","▣","Bibliotecas"],["released","Recursos liberados","Revisar recursos disponibles localmente","◇","Bibliotecas"],["inventory","Inventario de contenidos","Consultar cobertura y procedencia","≡","Bibliotecas"],["profiles","Perfiles de evaluación","Configurar la estructura de las pruebas","⚙","Configuración pedagógica"],["convocations","Convocatorias","Programar y preparar sesiones","▥","Aplicación"],["campaign","Campañas de centro","Organizar convocatorias relacionadas","▦","Aplicación"]] as const;
 type ManagerPage=typeof managerModules[number][0];
 type User={id:number;idea_id:string;roles:string[]};
-const gradeOptions=[...Array.from({length:6},(_,i)=>({code:"primary_"+(i+1),label:(i+1)+".º Primaria"})),...Array.from({length:4},(_,i)=>({code:"eso_"+(i+1),label:(i+1)+".º ESO"})),...Array.from({length:2},(_,i)=>({code:"bach_"+(i+1),label:(i+1)+".º Bachillerato"})),{code:"other",label:"Otros"}];
+
 const contextKey="simulator.teacher.context";
 function readContext(uid:number){try{const p=JSON.parse(sessionStorage.getItem(contextKey)??"null");if(p?.uid===uid)return {year:/^(all|20[0-9]{2}|21[0-9]{2}|2200)$/.test(p.year)?p.year:"all",grade:gradeOptions.some(g=>g.code===p.grade)?p.grade:""}}catch{}return {year:"all",grade:""}}
 
