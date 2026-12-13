@@ -59,3 +59,30 @@ En equipo autorizado con Ollama instalado: comprobar ollama list, elegir modelo 
 Para cada ID: esperado, observado, estado (superado/fallido/bloqueado/no ejecutado), evidencia redactada, incidencia y responsable. No incluir identificadores reales. Los resultados se incorporan al acta solo después de observación. No borrar volúmenes para resolver fallos; detener con stop y consultar BACKUP_RESTORE.md.
 
 Este protocolo no autoriza publicación, cambio de licencia, despliegue institucional ni tratamiento de datos reales.
+
+## Matriz consolidada E1–E12 y seguimiento
+
+Los bloques siguientes complementan los ensayos L/V/IA anteriores; no sustituyen sus evidencias. Comprobar capacidades reales de la candidata, registrar como no aplicable únicamente con justificación y aprobación. No deducir aceptación de un bloque a partir de otro.
+
+| Bloque | Ensayo mínimo y evidencia | Estado comunicado |
+|---|---|---|
+| E1 | L01; arranque BAT, salud, versión y dos portales HTTPS | Pendiente |
+| E2 | L02–L03; configuración, catálogo, mantenimiento y recuperación | Pendiente |
+| E3 | L04; activación, asignación, denegaciones, revocación y cierre | Pendiente |
+| E4 | L05; banco, estímulos, medios, rúbricas, importaciones compatibles y rechazo atómico | Pendiente |
+| E5 | L05–L07; modelos publicados, campaña, convocatorias, plantillas y credenciales | Pendiente |
+| E6 | L07 y V02–V05; navegación, guardado, reconexión, entrega y aislamiento | Pendiente |
+| E7 | L07–L09; asistencia, supervisión, tiempos individuales, escucha e incidencias | Pendiente |
+| E8 | L09; corrección automática/manual/agrupada, tareas, validación y reapertura | Pendiente |
+| E9 | L10–L11; indicadores, supresión, comparabilidad, informes PDF/DOCX y mejora | Pendiente |
+| E10 | Ensayo IA separado; modelo real, propuestas, revisión humana y continuidad sin IA | Pendiente |
+| E11 | L12; respaldo, restauración aislada, actualización y persistencia | Pendiente |
+| E12 | V01–V06 y revisión de seguridad, privacidad y calidad | 42/42 declaradas correctas; entorno y SHA no verificados independientemente |
+
+### Registro central de incidencias
+
+Por cada incidencia: ID, bloque, SHA, entorno, pasos reproducibles, esperado, observado, gravedad, evidencia sin secretos, estado, responsable y revisión de corrección. P0 (pérdida de datos o seguridad grave) y P1 (función esencial inutilizable) bloquean publicación; P2 requiere aceptación expresa; P3 puede documentarse; P4 es propuesta de mejora. No hay incidencias comunicadas en E12; E1–E11 aún carecen de resultados comunicados.
+
+### Puerta de salida
+
+Confirmar revisión ensayada, cerrar pruebas esenciales y defectos bloqueantes, revisar evidencias y limitaciones, decidir licencia y derechos de distribución, obtener autorización explícita de publicación. Para uso institucional, además DNS/TLS/ACL, conservación, custodia, autorización de tratamiento y revisión de privacidad. Mantener sin etiqueta, release ni fusión mientras no exista autorización. El acta CANDIDATE_ACCEPTANCE_RECORD.md conserva resultados declarados y evidencia automatizada.
