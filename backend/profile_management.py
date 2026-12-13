@@ -5,7 +5,7 @@ from psycopg.types.json import Jsonb
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import Field
 from evaluation_profiles import EvaluationProfile, StrictProfileModel
-from teachers import require_roles
+from teachers import require_roles, recheck_teacher_write
 
 router = APIRouter(prefix="/api/teacher/profile-management")
 manager = require_roles("manager")
@@ -49,6 +49,7 @@ def create(body:EvaluationProfile,user=Depends(manager)):
     if body.key=="and-eso-2025-2026":
         raise HTTPException(409,"Identificador reservado para la referencia histórica integrada")
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=conn.execute("INSERT INTO evaluation_profiles(key,owner_id) VALUES (%s,%s) ON CONFLICT (key) DO NOTHING RETURNING id",(body.key,user["id"])).fetchone()
         if not row: raise HTTPException(409,"Identificador de perfil existente")
         return add_version(conn,row[0],1,body,user["id"])
@@ -56,6 +57,7 @@ def create(body:EvaluationProfile,user=Depends(manager)):
 @router.post("/{pid}/versions",status_code=201)
 def revise(pid:int,body:RevisionInput,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=conn.execute("SELECT key FROM evaluation_profiles WHERE id=%s AND owner_id=%s FOR UPDATE",(pid,user["id"])).fetchone()
         if not row: raise HTTPException(404,"Perfil propio no disponible")
         if row[0]!=body.profile.key: raise HTTPException(422,"El identificador del perfil no puede cambiar")
@@ -80,6 +82,7 @@ def events(vid:int,response:Response,user=Depends(manager)):
 def transition(vid:int,body:StatusInput,user=Depends(manager)):
     actor=user["id"]
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=conn.execute("""SELECT p.owner_id,v.created_by FROM evaluation_profile_versions v
             JOIN evaluation_profiles p ON p.id=v.profile_id WHERE v.id=%s FOR UPDATE OF p,v""",(vid,)).fetchone()
         if not row: raise HTTPException(404,"Versión no disponible")

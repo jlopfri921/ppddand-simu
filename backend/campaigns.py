@@ -6,7 +6,7 @@ import psycopg
 from psycopg.rows import dict_row
 from fastapi import APIRouter,Depends,HTTPException,Response,Query
 from pydantic import BaseModel,Field,field_validator,model_validator
-from teachers import require_roles
+from teachers import require_roles, recheck_teacher_write
 router=APIRouter(prefix="/api/teacher/campaigns")
 manager=require_roles("manager")
 
@@ -68,6 +68,7 @@ class DiagnosticSeries(BaseModel):
 @router.post("/diagnostic-series",status_code=201)
 def create_diagnostic_series(body:DiagnosticSeries,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         conn.execute("SELECT pg_advisory_xact_lock(27002027)")
         year=conn.execute("SELECT id FROM academic_years WHERE active").fetchone()
         if not year:raise HTTPException(422,"Curso activo obligatorio")
@@ -157,6 +158,7 @@ def prepare_roster(series_id:int,group_id:int,body:RosterInput,user=Depends(mana
     import secrets
     from timing import authorize_capacity
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         group=conn.execute("""SELECT g.capacity,i.ordinary_capacity,i.administrative_capacity,g.exceptional_authorized
             FROM training_groups g CROSS JOIN institution i
             WHERE g.id=%s AND i.id=1 FOR SHARE OF g,i""",(group_id,)).fetchone()
@@ -214,6 +216,7 @@ def detail(campaign_id:int,response:Response,user=Depends(manager)):
 @router.post("",status_code=201)
 def create(body:Campaign,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         conn.execute("SELECT pg_advisory_xact_lock(27002027)")
         year=conn.execute("SELECT id FROM academic_years WHERE active").fetchone()
         if not year:raise HTTPException(422,"Curso activo obligatorio")

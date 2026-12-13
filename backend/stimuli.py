@@ -3,7 +3,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from fastapi import APIRouter,Depends,HTTPException,Response,Query
 from pydantic import BaseModel,Field
-from teachers import require_roles
+from teachers import require_roles, recheck_teacher_write
 router=APIRouter(prefix="/api/teacher/bank/stimuli")
 manager=require_roles("manager")
 class Stimulus(BaseModel):
@@ -33,6 +33,7 @@ def history(sid:int,response:Response,user=Depends(manager)):
 @router.post("",status_code=201)
 def create(body:Create,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
         sid=conn.execute("INSERT INTO bank_stimuli(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(body.subject_id,user["id"])).fetchone()[0]
         vid=conn.execute("INSERT INTO bank_stimulus_versions(stimulus_id,version,content) VALUES (%s,1,%s) RETURNING id",(sid,content(body))).fetchone()[0]
@@ -41,6 +42,7 @@ def create(body:Create,user=Depends(manager)):
 @router.post("/{sid}/versions",status_code=201)
 def revise(sid:int,body:Revise,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if not conn.execute("SELECT 1 FROM bank_stimuli WHERE id=%s AND owner_id=%s FOR UPDATE",(sid,user["id"])).fetchone():raise HTTPException(404,"Estímulo propio no disponible")
         current=conn.execute("SELECT max(version) FROM bank_stimulus_versions WHERE stimulus_id=%s",(sid,)).fetchone()[0]
         if current!=body.expected_version:raise HTTPException(409,"Existe una versión más reciente")

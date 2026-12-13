@@ -60,8 +60,9 @@ limited=client()
 limited_pw=secrets.token_urlsafe(24)
 limited_account=call(admin,"/api/admin/teachers","POST",{"idea_id":"ci_limited","email":"limited@example.invalid","roles":["corrector"]},201)
 # AUTH04: unknown codes have a bounded guard independent of valid activations.
-# One earlier replay already counted as a failure.
-for _ in range(29):
+# Isolate this threshold test from earlier CI smoke requests (disposable DB only).
+subprocess.run(["docker","compose","exec","-T","db","psql","-U","ppdd","-d","ppdd","-v","ON_ERROR_STOP=1","-c","UPDATE invalid_auth_guard SET failures=0,blocked_until=NULL WHERE scope='activation'"],check=True,timeout=30)
+for _ in range(30):
     call(anonymous,"/api/teacher/activate","POST",{"code":secrets.token_urlsafe(32),"password":limited_pw},400)
 call(anonymous,"/api/teacher/activate","POST",{"code":secrets.token_urlsafe(32),"password":limited_pw},429)
 call(limited,"/api/teacher/activate","POST",{"code":limited_account["activation_code"],"password":limited_pw})

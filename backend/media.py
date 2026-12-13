@@ -11,7 +11,7 @@ from fastapi import APIRouter,Depends,HTTPException,Response,Query
 from pydantic import BaseModel,Field
 from typing import Literal
 from PIL import Image,UnidentifiedImageError
-from teachers import require_roles
+from teachers import require_roles, recheck_teacher_write
 from audio_codec import normalize_compressed
 router=APIRouter(prefix="/api/teacher/bank/media")
 manager=require_roles("manager")
@@ -65,6 +65,7 @@ def upload(body:Upload,user=Depends(manager)):
     if mime.startswith("audio/") and not body.transcript.strip():raise HTTPException(422,"El audio requiere transcripción")
     digest=hashlib.sha256(payload).hexdigest()
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
         mid=conn.execute("INSERT INTO bank_media(subject_id,owner_id,title,mime_type,sha256,payload,description,transcript,source_note) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",(body.subject_id,user["id"],body.title,mime,digest,payload,body.description,body.transcript,body.source_note)).fetchone()[0]
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"media_uploaded:{mid}:teacher:{user['id']}",))
@@ -133,6 +134,7 @@ def build_audio_export(conn,media_ids):
 def import_audio_package(body:AudioPackage,user=Depends(manager)):
     prepared=prepare_portable_audio(body.audio)
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         subject=conn.execute("SELECT id FROM subjects WHERE code=%s AND active",(body.subject_code,)).fetchone()
         if not subject:raise HTTPException(422,"Materia del paquete no disponible")
         ids=insert_portable_audio(conn,subject[0],user,prepared)
@@ -231,6 +233,7 @@ def media_review_history(mid:int,response:Response,user=Depends(manager)):
 @router.post("/{mid}/review",status_code=201)
 def review_media(mid:int,body:MediaReview,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=conn.execute("SELECT owner_id,mime_type FROM bank_media WHERE id=%s FOR UPDATE",(mid,)).fetchone()
         if not row:raise HTTPException(404,"Recurso no disponible")
         if row[0]==user["id"]:raise HTTPException(403,"La revisión requiere otro gestor")

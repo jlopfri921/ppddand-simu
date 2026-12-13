@@ -4,7 +4,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from fastapi import APIRouter,Depends,HTTPException,Response
 from pydantic import BaseModel,Field,model_validator
-from teachers import require_roles
+from teachers import require_roles, recheck_teacher_write
 router=APIRouter(prefix="/api/teacher/rubrics")
 manager=require_roles("manager")
 class Level(BaseModel):
@@ -65,6 +65,7 @@ def versions(rid:int,response:Response,user=Depends(manager)):
 @router.post("",status_code=201)
 def create(body:Create,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
         rid=conn.execute("INSERT INTO rubrics(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(body.subject_id,user["id"])).fetchone()[0]
         vid=conn.execute("INSERT INTO rubric_versions(rubric_id,version,content) VALUES (%s,1,%s) RETURNING id",(rid,Jsonb(content(body)))).fetchone()[0]
@@ -73,6 +74,7 @@ def create(body:Create,user=Depends(manager)):
 @router.post("/{rid}/versions",status_code=201)
 def revise(rid:int,body:Revise,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if not conn.execute("SELECT 1 FROM rubrics WHERE id=%s AND owner_id=%s FOR UPDATE",(rid,user["id"])).fetchone():raise HTTPException(404,"Rúbrica propia no disponible")
         current=conn.execute("SELECT max(version) FROM rubric_versions WHERE rubric_id=%s",(rid,)).fetchone()[0]
         if current!=body.expected_version:raise HTTPException(409,"Existe una versión más reciente")

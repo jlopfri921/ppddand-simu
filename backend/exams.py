@@ -3,7 +3,7 @@ from typing import Literal
 from psycopg.rows import dict_row
 from fastapi import APIRouter,Depends,HTTPException,Response,Request
 from pydantic import BaseModel,Field,model_validator
-from teachers import require_roles, owned_draft
+from teachers import require_roles, owned_draft, recheck_teacher_write
 from institution import GradeCode
 
 router=APIRouter(prefix="/api/teacher")
@@ -29,6 +29,7 @@ def preview(version_id:int,response:Response,user=Depends(manager)):
 @router.put("/convocations/{cid}/exam-version")
 def bind(cid:int,body:SelectVersion,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         owned_draft(conn,cid,user)
         if conn.execute("SELECT campaign_id FROM convocations WHERE id=%s",(cid,)).fetchone()[0] is not None:
             raise HTTPException(409,"La campaña fija la versión común del modelo")
@@ -173,6 +174,7 @@ class OpenModel(BaseModel):
 @router.post("/exam-models/open",status_code=201)
 def create_open_model(body:OpenModel,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         rv=conn.execute("""SELECT v.content FROM rubric_versions v JOIN rubrics r ON r.id=v.rubric_id
            JOIN subjects s ON s.id=r.subject_id WHERE v.id=%s AND r.subject_id=%s AND s.active""",(body.rubric_version_id,body.subject_id)).fetchone()
         if not rv:raise HTTPException(422,"Rúbrica incompatible con la materia")
@@ -340,6 +342,7 @@ def compose_units(conn,body):
 @router.post("/exam-models/composite",status_code=201)
 def create_composite(body:CompositeModel,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
         content=compose_units(conn,body)
         model=conn.execute("INSERT INTO exam_models(subject_id,code,title) VALUES (%s,%s,%s) ON CONFLICT(code) DO NOTHING RETURNING id",(body.subject_id,body.code,body.title)).fetchone()
@@ -910,6 +913,7 @@ def import_exam_package(body:PortableExam,user=Depends(manager)):
     payloads,prepared_audio,unit_payloads=prepare_exam_package(body)
     try:
         with psycopg.connect() as conn:
+            recheck_teacher_write(conn,user)
             reserve_draft_slot(conn,user["id"])
             if conn.execute("SELECT 1 FROM exam_models WHERE code=%s",(body.code,)).fetchone():
                 raise HTTPException(409,"Código de modelo existente")
@@ -990,6 +994,7 @@ def reconstruct_listening_draft(body:ListeningDraftImport,user=Depends(manager))
             pause_seconds=m.pause_seconds,media_ids=[body.media_ids[p] for p in m.audio_positions]))
     model=CompositeModel(subject_id=body.subject_id,code=body.code,title=m.title,units=[unit],evaluation=EvaluationPolicy(mode="training"))
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         reserve_draft_slot(conn,user["id"])
         if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():
             raise HTTPException(422,"Materia no disponible")
@@ -1010,6 +1015,7 @@ def list_working_drafts(response:Response,user=Depends(manager)):
 def create_working_draft(body:WorkingDraft,user=Depends(manager)):
     if body.expected_revision is not None:raise HTTPException(422,"No indique revisión al crear")
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
         reserve_draft_slot(conn,user["id"])
         did=conn.execute("INSERT INTO exam_drafts(owner_id,subject_id,title,payload) VALUES (%s,%s,%s,%s) RETURNING id",(user["id"],body.subject_id,body.title.strip() or "Sin título",Jsonb(body.payload))).fetchone()[0]
@@ -1095,6 +1101,7 @@ def read_working_draft(did:int,response:Response,user=Depends(manager)):
 def update_working_draft(did:int,body:WorkingDraft,user=Depends(manager)):
     if body.expected_revision is None:raise HTTPException(422,"Revisión requerida")
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=conn.execute("SELECT revision,subject_id FROM exam_drafts WHERE id=%s AND owner_id=%s FOR UPDATE",(did,user["id"])).fetchone()
         if not row:raise HTTPException(404,"Borrador no disponible")
         if row[0]!=body.expected_revision:raise HTTPException(409,"El borrador ha cambiado; recargue antes de editar")
@@ -1105,6 +1112,7 @@ def update_working_draft(did:int,body:WorkingDraft,user=Depends(manager)):
 @router.delete("/exam-drafts/{did}")
 def delete_working_draft(did:int,expected_revision:int,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=conn.execute("SELECT revision FROM exam_drafts WHERE id=%s AND owner_id=%s FOR UPDATE",(did,user["id"])).fetchone()
         if not row:raise HTTPException(404,"Borrador no disponible")
         if row[0]!=expected_revision:raise HTTPException(409,"El borrador ha cambiado")
@@ -1115,6 +1123,7 @@ def delete_working_draft(did:int,expected_revision:int,user=Depends(manager)):
 def finalize_working_draft(did:int,expected_revision:int,user=Depends(manager)):
     from pydantic import ValidationError
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=conn.execute("SELECT revision,subject_id,payload FROM exam_drafts WHERE id=%s AND owner_id=%s FOR UPDATE",(did,user["id"])).fetchone()
         if not row:raise HTTPException(404,"Borrador no disponible")
         if row[0]!=expected_revision:raise HTTPException(409,"El borrador ha cambiado")
@@ -1135,6 +1144,7 @@ class NextCompositeVersion(CompositeModel):
 def create_next_composite(model_id:int,body:NextCompositeVersion,user=Depends(manager)):
     # Managers collaborate on the shared model bank. Serialize writers per model.
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         model=conn.execute("SELECT subject_id,code,title FROM exam_models WHERE id=%s FOR UPDATE",(model_id,)).fetchone()
         if not model:raise HTTPException(404,"Modelo inexistente")
         if (body.subject_id,body.code,body.title)!=tuple(model):raise HTTPException(422,"Materia, código y título del modelo deben conservarse; para cambiarlos cree una copia")
@@ -1257,6 +1267,7 @@ def publication_status(vid:int,response:Response,user=Depends(manager)):
 @router.post("/exam-models/versions/{vid}/publication",status_code=201)
 def publication_decision(vid:int,body:PublicationDecision,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=conn.execute("SELECT content FROM exam_versions WHERE id=%s FOR UPDATE",(vid,)).fetchone()
         if not row:raise HTTPException(404,"Versión inexistente")
         latest=conn.execute("SELECT id,actor_id,status FROM exam_publication_events WHERE version_id=%s ORDER BY id DESC LIMIT 1",(vid,)).fetchone()

@@ -5,7 +5,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from fastapi import APIRouter,Depends,HTTPException,Response,Query
 from pydantic import BaseModel,Field,ConfigDict
-from teachers import require_roles
+from teachers import require_roles, recheck_teacher_write
 from bank import Create as BankQuestion, snapshot
 
 router=APIRouter(prefix="/api/teacher/released-imports")
@@ -57,6 +57,7 @@ def create(body:Import,response:Response,user=Depends(manager)):
     if len(body.model_dump_json().encode())>8*1024*1024:
         raise HTTPException(413,"Lote demasiado grande")
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=conn.execute("""INSERT INTO released_imports(owner_id,source_sha256,title)
             VALUES (%s,%s,%s) ON CONFLICT(owner_id,source_sha256) DO NOTHING RETURNING id""",
             (user["id"],body.source_sha256,body.title.strip())).fetchone()
@@ -108,6 +109,7 @@ def save_review(iid:int,cid:int,body:Review,response:Response,user=Depends(manag
     note=body.note.strip()
     if len(note)<12:raise HTTPException(422,"Justificación obligatoria")
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         owned(conn,iid,user)
         row=conn.execute("SELECT revision FROM released_candidates WHERE id=%s AND import_id=%s FOR UPDATE",(cid,iid)).fetchone()
         if not row:raise HTTPException(404,"Candidato no disponible")
@@ -265,6 +267,7 @@ def transfer(iid:int,cid:int,body:Transfer,response:Response,user=Depends(manage
     justification=body.justification.strip()
     if len(justification)<12:raise HTTPException(422,"Justificación obligatoria")
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         owned(conn,iid,user)
         row=conn.execute("""SELECT c.revision,c.review_status,c.rights_status,c.variant,c.source_item_id,c.evidence,i.source_sha256
             FROM released_candidates c JOIN released_imports i ON i.id=c.import_id
@@ -343,6 +346,7 @@ def transfer_media(iid:int,cid:int,kind:Literal["images","audio"],digest:str,bod
     normalized_sha=hashlib.sha256(payload).hexdigest()
     note=("Recurso liberado; candidato "+str(cid)+"; SHA256 "+digest+"; "+item["path"])[:500]
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         check(conn,True)
         mid=conn.execute("""INSERT INTO bank_media(subject_id,owner_id,title,mime_type,sha256,payload,description,transcript,source_note)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(body.subject_id,user["id"],body.title.strip(),mime,normalized_sha,payload,body.description.strip(),body.transcript.strip(),note)).fetchone()[0]

@@ -7,7 +7,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from fastapi import APIRouter,Depends,HTTPException,Response,Query
 from pydantic import BaseModel,Field,model_validator
-from teachers import require_roles
+from teachers import require_roles, recheck_teacher_write
 from rubrics import Rubric
 router=APIRouter(prefix="/api/teacher/bank/questions")
 manager=require_roles("manager")
@@ -250,6 +250,7 @@ def history(qid:int,response:Response,user=Depends(manager)):
 @router.post("",status_code=201)
 def create(body:Create,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(body.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
         data=snapshot(conn,body,body.subject_id)
         qid=conn.execute("INSERT INTO bank_questions(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(body.subject_id,user["id"])).fetchone()[0]
@@ -259,6 +260,7 @@ def create(body:Create,user=Depends(manager)):
 @router.post("/{qid}/versions",status_code=201)
 def revise(qid:int,body:Revise,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=conn.execute("SELECT subject_id FROM bank_questions WHERE id=%s AND owner_id=%s FOR UPDATE",(qid,user["id"])).fetchone()
         if not row:raise HTTPException(404,"Pregunta propia no disponible")
         current=conn.execute("SELECT max(version) FROM bank_question_versions WHERE question_id=%s",(qid,)).fetchone()[0]
@@ -323,6 +325,7 @@ def review_history(vid:int,response:Response,user=Depends(manager)):
 @router.post("/versions/{vid}/review")
 def transition_review(vid:int,body:ReviewTransition,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=conn.execute("SELECT v.review_status,q.owner_id FROM bank_question_versions v JOIN bank_questions q ON q.id=v.question_id WHERE v.id=%s FOR UPDATE OF v",(vid,)).fetchone()
         if not row:raise HTTPException(404,"Versión no disponible")
         status,owner=row
@@ -363,6 +366,7 @@ def eligible_reviewers(vid:int,response:Response,user=Depends(manager)):
 @router.put("/versions/{vid}/reviewer")
 def assign_reviewer(vid:int,body:AssignReviewer,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         row=conn.execute("SELECT v.review_status,q.owner_id FROM bank_question_versions v JOIN bank_questions q ON q.id=v.question_id WHERE v.id=%s FOR UPDATE OF v",(vid,)).fetchone()
         if not row or row[1]!=user["id"]:raise HTTPException(404,"Versión propia no disponible")
         if row[0]!="in_review":raise HTTPException(409,"Solicite revisión antes de asignar")
@@ -432,6 +436,7 @@ def export_package(body:PackageExport,response:Response,user=Depends(manager)):
 @router.post("/packages/import",status_code=201)
 def import_package(body:QuestionPackage,user=Depends(manager)):
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         subject=conn.execute("SELECT id FROM subjects WHERE code=%s AND active",(body.subject_code,)).fetchone()
         if not subject:raise HTTPException(422,"Materia del paquete no disponible")
         ids=[]
@@ -596,6 +601,7 @@ def import_linked_package(body:LinkedQuestionPackage,user=Depends(manager)):
     if sum(map(len,payloads.values()))>10*1024*1024:
         raise HTTPException(422,"Imágenes normalizadas superiores a 10 MiB")
     with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
         return insert_linked_package(conn,body,user,payloads)
 
 def insert_linked_package(conn,body,user,payloads):
