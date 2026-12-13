@@ -130,3 +130,5 @@ docente01;docente01@example.invalid;Aplicador|Corrector
 ```
 
 El alta no entrega credenciales. Genere y facilite el código individual por el canal del centro. Cambiar permisos en lote cierra las sesiones de las cuentas afectadas.
+
+Para preparar el siguiente curso, créelo en Cursos académicos y abra Grupos → Copiar grupos de otro curso o importar CSV. Elija primero el destino y luego el origen. Pulse Previsualizar copia. Revise las capacidades y retire las filas que ya existan en destino. Si edita las filas, vuelva a previsualizarlas antes de confirmar. La operación conserva el curso activo y excluye las cuentas, convocatorias, tarjetas y resultados.
