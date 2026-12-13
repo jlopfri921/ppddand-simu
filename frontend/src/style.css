@@ -171,3 +171,5 @@ main:has(.teacher-workspace){max-width:1500px;padding-top:1.5rem}
 
 /* Focused unit editor */
 .builder-unit-nav{display:flex;flex-wrap:wrap;gap:.55rem;margin:.75rem 0 1rem}.builder-unit-nav button{display:flex;flex-direction:column;align-items:flex-start;gap:.25rem;text-align:left;max-width:100%;overflow-wrap:anywhere;border:1px solid currentColor;background:transparent;color:inherit;padding:.7rem;border-radius:.65rem}.builder-unit-nav button[aria-current="step"]{background:#20543b;color:#fff;border-color:#20543b}.builder-unit-nav small{font-weight:400}.builder-unit-editor[hidden]{display:none!important}.builder-question-list>li{padding:.75rem;margin:.5rem 0;border:1px solid currentColor;border-radius:.5rem;overflow-wrap:anywhere}.builder-bank article{padding:.75rem;border-bottom:1px solid currentColor}
+
+.question-pedagogy{border-radius:.7rem}.question-advanced{margin:.65rem 0;padding:.65rem;border:1px solid currentColor;border-radius:.55rem}.question-advanced>summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}.question-advanced[open]>summary{margin-bottom:.75rem}.question-advanced fieldset{margin:.5rem 0;min-width:0}
