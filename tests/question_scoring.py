@@ -179,6 +179,48 @@ a=aggregate([participant(blocked=True)]*5)
 assert not a["suppressed"] and a["global_score_eligible"]==0 and a["mean_percent"] is None
 a=aggregate([participant(0,4)]*5)
 assert a["mean_percent"]==0
+# Distribution, median and population dispersion (synthetic cohorts).
+a=aggregate([participant(1,4)]*5+[participant(3,4)]*5)
+assert a["mean_percent"]==50 and a["median_percent"]==50 and a["population_sd_percent"]==25
+assert a["participation_percent"]==100 and a["completion_percent"]==100
+assert not a["distribution_suppressed"] and [b["count"] for b in a["distribution"]]==[0,5,0,5]
+a=aggregate([participant(1,4)]*5+[participant(3,4)]*4+[participant(2,4)])
+assert a["distribution_suppressed"] and all(b["count"] is None for b in a["distribution"])
+assert a["median_percent"] is None and a["population_sd_percent"] is None
+a=aggregate([participant(0,4)]*5)
+assert a["mean_percent"]==0 and a["median_percent"] is None
+a=aggregate([participant(3,4)]*5+[participant(submitted=False,complete=False)]*5)
+assert a["participation_percent"]==50 and a["completion_percent"]==100
+a=aggregate([participant()]*5+[participant(complete=False)]*5)
+assert a["completion_percent"]==50
+a=aggregate([participant()]*4)
+assert a["participation_percent"] is None and a["completion_percent"] is None
+assert a["distribution_suppressed"] and all(b["count"] is None for b in a["distribution"])
+
+# Item and unit analysis: grouped members excluded, pending distinct from omitted.
+from correction import item_analysis_snapshot
+model={"questions":[{"id":"q1","prompt":"Pregunta sintética","unit_id":"u1"},{"id":"q2","prompt":"Miembro agrupado","unit_id":"u1"}],
+       "units":[{"id":"u1","title":"Unidad sintética","grouped_rubrics":[{"id":"g1","title":"Rúbrica sintética","question_ids":["q2"]}]}]}
+def analysis_participant(status,score,submitted=True):
+    p=participant(score=score,maximum=4,submitted=submitted,complete=score is not None)
+    p.update(items=[{"question_id":"q1","status":status,"score":score,"max_score":2}],
+             grouped_items=[{"group_id":"g1","status":"correct","score":2,"max_score":2}],
+             unit_results=[{"id":"u1","score":None if score is None else score+2,"max_score":4}])
+    return p
+def item_summary(rows):
+    return item_analysis_snapshot({"participants":rows,"weighted":False,"corrected":True,"result_scale":100},model)
+result=item_summary([analysis_participant("correct",2)]*5+[analysis_participant("omitted",0)]*5)
+assert [i["id"] for i in result["items"]]==["q1","g1"]
+assert result["items"][0]["counts"]=={"correct":5,"partial":0,"incorrect":0,"omitted":5}
+assert result["items"][0]["mean_percent"]==50 and result["units"][0]["mean_percent"]==75
+assert result["items"][1]["mean_percent"]==100
+result=item_summary([analysis_participant("correct",2)]*5+[analysis_participant("pending",None)]*5)
+assert result["items"][0]["eligible"]==5 and result["items"][0]["counts"]["omitted"]==0
+result=item_summary([analysis_participant("correct",2)]*9+[analysis_participant("omitted",0)])
+assert all(i["suppressed"] and i["mean_percent"] is None and i["eligible"] is None for i in result["items"]+result["units"])
+assert all(v is None for i in result["items"] for v in i["counts"].values())
+assert "participants" not in result
+print("Extended descriptive analysis and item privacy checks passed",flush=True)
 print("Statistical aggregation and complementary suppression passed",flush=True)
 
 
