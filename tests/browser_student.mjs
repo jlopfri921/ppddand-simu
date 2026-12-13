@@ -34,14 +34,24 @@ try {
  await page.getByRole("button",{name:"Ir a las preguntas"}).click();
  await page.getByRole("heading",{name:"Pregunta 1 de 2",exact:true}).waitFor();
  const question=page.locator(".student-question");
- await question.getByRole("radio").first().check();
+ // React controls the selection from the server-confirmed answer. A synchronous
+ // check() can observe the old state while the PUT is still pending.
+ const pendingAnswer=page.waitForResponse(r=>new URL(r.url()).pathname.startsWith("/api/student/answers/")&&r.request().method()==="PUT");
+ await question.getByRole("radio").first().click();
+ assert.equal((await pendingAnswer).status(),200,"Answer write failed");
  await page.getByText("Respuesta guardada",{exact:true}).waitFor();
+ await page.waitForFunction(()=>document.querySelector(".student-question input[type=radio]")?.checked===true);
  await page.getByRole("button",{name:"Marcar para revisión",exact:true}).click();
  await page.getByRole("button",{name:"Quitar marca",exact:true}).waitFor();
  await page.getByRole("button",{name:"Siguiente",exact:true}).click();
  await page.getByRole("heading",{name:"Pregunta 2 de 2",exact:true}).waitFor();
- await question.getByRole("radio").first().check();
+ // React controls the selection from the server-confirmed answer. A synchronous
+ // check() can observe the old state while the PUT is still pending.
+ const pendingAnswer2=page.waitForResponse(r=>new URL(r.url()).pathname.startsWith("/api/student/answers/")&&r.request().method()==="PUT");
+ await question.getByRole("radio").first().click();
+ assert.equal((await pendingAnswer2).status(),200,"Answer write failed");
  await page.getByText("Respuesta guardada",{exact:true}).waitFor();
+ await page.waitForFunction(()=>document.querySelector(".student-question input[type=radio]")?.checked===true);
  await page.reload();
  await instructions.waitFor();
  const after=await page.evaluate(async()=>await (await fetch("/api/student/me")).json());
