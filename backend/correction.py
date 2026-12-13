@@ -1313,12 +1313,14 @@ def create_ai_proposal(cid:int,pos:int,qid:str,body:AiProposalInput,response:Res
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect() as conn:
         q,item,_=ai_assigned_question(conn,cid,pos,qid,user)
+        require_editable(conn,cid)
         if item[2]!=body.expected_revision:raise HTTPException(409,"Otra corrección ha modificado la respuesta")
     # Never send the stored original answer automatically. The reviewer supplies
     # a separately inspected text; no database lock is held during inference.
     draft=propose_correction(body.model,q["prompt"],body.reviewed_answer,q["rubric"],q["points"])
     with psycopg.connect() as conn:
         _,current,_=ai_assigned_question(conn,cid,pos,qid,user)
+        require_editable(conn,cid)
         if current[2]!=body.expected_revision:raise HTTPException(409,"La corrección cambió durante la generación")
         pid=conn.execute("""INSERT INTO ai_correction_proposals
             (convocation_id,position,question_id,teacher_id,source_revision,model,levels,justification,suggested_score,max_score)
