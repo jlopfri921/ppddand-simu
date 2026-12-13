@@ -681,9 +681,9 @@ def report_preview(body:ReportRequest,response:Response,user=Depends(report_read
     with psycopg.connect() as conn:
         with conn.transaction():
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            row=conn.execute("""SELECT c.id,c.status,c.exam_version_id,c.scheduled_at,s.name,g.name
+            row=conn.execute("""SELECT c.id,c.status,c.exam_version_id,c.scheduled_at,s.name,g.name,y.start_year,g.grade_code,(SELECT name FROM institution WHERE id=1)
                 FROM convocations c JOIN subjects s ON s.id=c.subject_id
-                JOIN training_groups g ON g.id=c.group_id
+                JOIN training_groups g ON g.id=c.group_id JOIN academic_years y ON y.id=g.year_id
                 WHERE c.id=%s AND c.status='closed' AND c.exam_version_id IS NOT NULL""",(body.convocation_id,)).fetchone()
             if not row:raise HTTPException(404,"Convocatoria cerrada no disponible")
             snapshot=correction_snapshot(conn,row[0],row[:3])
@@ -697,7 +697,7 @@ def report_preview(body:ReportRequest,response:Response,user=Depends(report_read
     return {"schema_version":1,"status":"draft","reference_kind":"simulator",
         "generated_at":datetime.now(timezone.utc).isoformat(),
         "recipient":body.recipient,"recipient_detail":body.recipient_detail,"purpose":body.purpose,
-        "scope":{"convocation_id":row[0],"exam_version_id":row[2],"scheduled_at":row[3],"subject":row[4],"group":row[5]},
+        "scope":{"convocation_id":row[0],"exam_version_id":row[2],"scheduled_at":row[3],"subject":row[4],"group":row[5],"academic_start_year":row[6],"grade_code":row[7],"center_name":row[8]},
         "statistics":stats,"competencies":competencies,
         "methodology":"Media de porcentajes individuales válidos, con ponderación por unidad cuando procede. Indicadores curriculares descriptivos, no escalas calibradas.",
         "limitations":["Resultados de simulación, no oficiales.","Supresión de celdas pequeñas y complementarias.","No se acredita comparabilidad externa ni causalidad.","Borrador sujeto a revisión humana; no implica envío ni concede acceso al destinatario."],
@@ -793,6 +793,11 @@ def render_report_content(draft,line,heading,field):
     field("Documento",f'{draft["id"]} / revisión {draft["revision"]}')
     field("Destinatario",recipients.get(report["recipient"],report["recipient"])+(" — "+report["recipient_detail"] if report["recipient_detail"] else ""))
     field("Finalidad",report["purpose"])
+    field("Centro educativo",scope.get("center_name") or "No consta en la revisión guardada")
+    year=scope.get("academic_start_year")
+    field("Curso académico",f"{year}-{year+1}" if isinstance(year,int) else "No consta")
+    grades={**{f"primary_{i}":f"{i}.º Primaria" for i in range(1,7)},**{f"eso_{i}":f"{i}.º ESO" for i in range(1,5)},**{f"bach_{i}":f"{i}.º Bachillerato" for i in range(1,3)},"other":"Otros"}
+    field("Nivel educativo",grades.get(scope.get("grade_code"),"Sin clasificar"))
     field("Ámbito",f'{scope["subject"]} · {scope["group"]}')
     field("Fecha de convocatoria",scope["scheduled_at"])
     field("Convocatoria y versión",f'{scope["convocation_id"]} / {scope["exam_version_id"]}')
