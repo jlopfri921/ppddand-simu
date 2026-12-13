@@ -82,6 +82,9 @@ def create_diagnostic_series(body:DiagnosticSeries,user=Depends(manager)):
                 WHERE v.id=%s AND s.active FOR UPDATE OF v""",(p.exam_version_id,)).fetchone()
             if not row:raise HTTPException(422,"Modelo no disponible")
             check_purpose(conn,p.exam_version_id,row[2],body.purpose)
+            grade=row[2].get("grade_code")
+            if grade is not None and conn.execute("SELECT count(*) FROM training_groups WHERE id=ANY(%s) AND grade_code=%s",(ids,grade)).fetchone()[0]!=len(ids):
+                raise HTTPException(422,"Una parte de la serie es incompatible con el nivel educativo de los grupos")
             policy=row[2].get("evaluation") or {}
             duration=policy.get("duration_minutes")
             if policy.get("mode")!="faithful" or type(duration) is not int or not 5<=duration<=240:
@@ -222,6 +225,9 @@ def create(body:Campaign,user=Depends(manager)):
         duration=policy["duration_minutes"]
         ids=[g.group_id for g in body.groups]
         if conn.execute("SELECT count(*) FROM training_groups WHERE year_id=%s AND id=ANY(%s)",(year[0],ids)).fetchone()[0]!=len(ids):raise HTTPException(422,"Todos los grupos deben pertenecer al curso activo")
+        grade=model[1].get("grade_code")
+        if grade is not None and conn.execute("SELECT count(*) FROM training_groups WHERE id=ANY(%s) AND grade_code=%s",(ids,grade)).fetchone()[0]!=len(ids):
+            raise HTTPException(422,"El modelo es incompatible con el nivel educativo de uno o más grupos")
         campaign=conn.execute("INSERT INTO evaluation_campaigns(year_id,subject_id,exam_version_id,owner_id,title,duration_minutes,mode) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id",(year[0],model[0],body.exam_version_id,user["id"],body.title.strip(),duration,policy["mode"])).fetchone()[0]
         created=[]
         for g in body.groups:
