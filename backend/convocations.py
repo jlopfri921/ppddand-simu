@@ -133,7 +133,8 @@ def participants(cid:int,response:Response,user=Depends(reader)):
         accessible(conn,cid,user)
         rows=conn.execute("SELECT p.position,p.distributed,p.custom_duration_minutes,COALESCE(p.custom_duration_minutes,c.duration_minutes) FROM participants p JOIN convocations c ON c.id=p.convocation_id WHERE p.convocation_id=%s ORDER BY p.position",(cid,)).fetchall()
         assigned=conn.execute("SELECT teacher_id FROM convocation_applicators WHERE convocation_id=%s ORDER BY teacher_id",(cid,)).fetchall()
-    return {"participants":[{"position":p,"username":f"SIM{cid}-{p:02d}","distributed":d,"custom_duration_minutes":custom,"assigned_minutes":assigned_minutes} for p,d,custom,assigned_minutes in rows],"applicator_ids":[x[0] for x in assigned]}
+        base=conn.execute("SELECT duration_minutes FROM convocations WHERE id=%s",(cid,)).fetchone()[0]
+    return {"base_duration_minutes":base,"participants":[{"position":p,"username":f"SIM{cid}-{p:02d}","distributed":d,"custom_duration_minutes":custom,"assigned_minutes":assigned_minutes} for p,d,custom,assigned_minutes in rows],"applicator_ids":[x[0] for x in assigned]}
 
 @router.post("/{cid}/credentials")
 def credentials(cid:int,body:Generate,user=Depends(manager)):
