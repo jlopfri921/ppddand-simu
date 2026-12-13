@@ -100,6 +100,7 @@ def logout(request:Request,response:Response):
         with psycopg.connect() as conn:
             conn.execute("DELETE FROM student_sessions WHERE token_hash=%s",(digest(token),))
     response.delete_cookie(COOKIE,path="/api/student",secure=True,httponly=True,samesite="strict")
+    response.headers["Cache-Control"]="no-store"
     return {"authenticated":False}
 
 
