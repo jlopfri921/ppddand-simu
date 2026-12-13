@@ -915,11 +915,29 @@ async def validate_exam_file(kind:Literal["zip","xlsx","docx"],request:Request,r
 
 @router.post("/exam-drafts/import-package",status_code=201)
 def import_exam_package(body:PortableExam,user=Depends(manager)):
+    return persist_package(body,user)
+
+class StarterConfirmation(BaseModel):
+    confirmed:Literal[True]
+
+@router.post("/exam-drafts/starter-mat",status_code=201)
+def install_starter(body:StarterConfirmation,user=Depends(manager)):
+    from pathlib import Path
+    exam=PortableExam.model_validate_json(Path(__file__).with_name("starter_mat.json").read_bytes())
+    return persist_package(exam,user,starter=True)
+
+def persist_package(body:PortableExam,user,*,starter=False):
     from pydantic import ValidationError
     payloads,prepared_audio,unit_payloads=prepare_exam_package(body)
     try:
         with psycopg.connect() as conn:
             recheck_teacher_write(conn,user)
+            if starter:
+                # The shared bank must only receive one copy, even with concurrent managers.
+                conn.execute("SELECT pg_advisory_xact_lock(62104,1)")
+                if conn.execute("SELECT 1 FROM security_audit WHERE event=%s",("starter_installed:"+body.code,)).fetchone() or conn.execute("SELECT 1 FROM exam_drafts WHERE payload->>'code'=%s",(body.code,)).fetchone():
+                    raise HTTPException(409,"Colección ya instalada. Consulte el inventario y los borradores del gestor que la creó.")
+                conn.execute("INSERT INTO security_audit(event) VALUES (%s)",("starter_installed:"+body.code,))
             reserve_draft_slot(conn,user["id"])
             if conn.execute("SELECT 1 FROM exam_models WHERE code=%s",(body.code,)).fetchone():
                 raise HTTPException(409,"Código de modelo existente")

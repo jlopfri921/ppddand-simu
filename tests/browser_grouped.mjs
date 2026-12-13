@@ -65,7 +65,7 @@ try {
  });
  await page.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
  await page.getByRole("button",{name:"Acceso docente"}).click();
- await page.locator("article").filter({has:page.getByRole("heading",{name:"Gestor",exact:true})}).getByRole("button",{name:"Consultar espacio",exact:true}).click();
+ await page.locator("article").filter({has:page.getByRole("heading",{name:"Gestor",exact:true})}).getByRole("button",{name:"Abrir Gestor",exact:true}).click();
  await page.getByRole("navigation",{name:"Herramientas de gestión"}).getByRole("button",{name:"Convocatorias",exact:true}).click();
  const picker=page.getByRole("group",{name:"Plantilla visual de la prueba"});
  await picker.waitFor();
@@ -364,7 +364,7 @@ try {
  });
  await correction.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
  await correction.getByRole("button",{name:"Acceso docente"}).click();
- await correction.locator("article").filter({has:correction.getByRole("heading",{name:"Corrector",exact:true})}).getByRole("button",{name:"Consultar espacio",exact:true}).click();
+ await correction.locator("article").filter({has:correction.getByRole("heading",{name:"Corrector",exact:true})}).getByRole("button",{name:"Abrir Corrector",exact:true}).click();
  await correction.getByRole("button",{name:"Abrir corrección",exact:true}).click();
  await correction.getByRole("button",{name:"Ver ítems"}).click();
  await correction.getByRole("button",{name:"Corregir bloque conjunto"}).click();
@@ -436,7 +436,7 @@ try {
  });
  await aiPage.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
  await aiPage.getByRole("button",{name:"Acceso docente"}).click();
- await aiPage.locator("article").filter({has:aiPage.getByRole("heading",{name:"Corrector",exact:true})}).getByRole("button",{name:"Consultar espacio",exact:true}).click();
+ await aiPage.locator("article").filter({has:aiPage.getByRole("heading",{name:"Corrector",exact:true})}).getByRole("button",{name:"Abrir Corrector",exact:true}).click();
  await aiPage.getByRole("button",{name:"Abrir corrección",exact:true}).click();
  await aiPage.getByRole("button",{name:"Ver ítems"}).click();
  await aiPage.getByRole("button",{name:"Corregir con rúbrica"}).click();
@@ -679,7 +679,7 @@ try {
  });
  await institutional.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
  await institutional.getByRole("button",{name:"Acceso docente"}).click();
- const openSpace=async name=>institutional.locator("article").filter({has:institutional.getByRole("heading",{name,exact:true})}).getByRole("button",{name:"Consultar espacio"}).click();
+ const openSpace=async name=>institutional.locator("article").filter({has:institutional.getByRole("heading",{name,exact:true})}).getByRole("button",{name:"Abrir "+name,exact:true}).click();
  await openSpace("Análisis");
  await institutional.getByRole("combobox",{name:"Convocatoria",exact:true}).selectOption("801");
  await institutional.getByText("75 %",{exact:true}).waitFor();
@@ -817,7 +817,7 @@ try {
   assert.equal(await staffPage.getByRole("heading",{name:"Profesorado aplicador y corrector",exact:true}).count(),roleSet.includes("applicator")?1:0);
   assert.equal(await staffPage.getByRole("heading",{name:"Corrector",exact:true}).count(),0);
   if(roleSet.includes("applicator")){
-   await staffPage.locator("article").filter({has:staffPage.getByRole("heading",{name:"Aplicador",exact:true})}).getByRole("button",{name:"Consultar espacio"}).click();
+   await staffPage.locator("article").filter({has:staffPage.getByRole("heading",{name:"Aplicador",exact:true})}).getByRole("button",{name:"Abrir Aplicador",exact:true}).click();
    await staffPage.getByRole("heading",{name:"Prueba pendiente CI"}).waitFor();
    assert.equal(assignedRead,true);
    assert.equal(await staffPage.getByRole("heading",{name:"Prueba finalizada CI"}).count(),0);

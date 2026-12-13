@@ -986,3 +986,17 @@ print("Candidate classroom metrics:",json.dumps({"students":60,"groups":2,"paral
 print("Candidate complete concurrent classrooms passed",flush=True)
 
 print("Candidate administrator bootstrap, recovery enrollment and teacher management passed")
+
+# Starter bank is private to management and shared only once per installation.
+starter_path="/api/teacher/exam-drafts/starter-mat"
+confirmation={"confirmed":True}
+call(anon,starter_path,"POST",confirmation,401)
+call(applicator,starter_path,"POST",confirmation,403)
+call(manager,starter_path,"POST",{"confirmed":False},422)
+before=import_counts()
+starter=call(manager,starter_path,"POST",confirmation,201)
+assert starter["status"]=="draft" and starter["question_count"]==20 and starter["unit_count"]==5
+after=import_counts()
+assert [a-b for a,b in zip(after[:10],before[:10])]==[20,20,5,5,5,5,5,1,0,0]
+call(manager,starter_path,"POST",confirmation,409)
+assert import_counts()[:10]==after[:10]

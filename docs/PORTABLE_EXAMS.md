@@ -63,3 +63,17 @@ Evidencia verificable: CI 49112533219 y 49112537900, revisión 408ac21, completa
 La prevalidación del servidor está disponible para JSON, ZIP, XLSX y DOCX, y la interfaz exige resultado favorable y confirmación de derechos antes de importar. No es una certificación de composición definitiva ni una acreditación de licencia. La administración dispone de importación CSV de grupos por curso (200 registros y 64 KiB), plantillas CSV/XLSX y exportación de estructura; Excel se convierte a CSV UTF-8 antes de importar. No se incluyen datos del alumnado.
 
 No se concede aceptación definitiva de F4.12.9 ni autorización de publicación 1.0.0 hasta verificar la cuota, las pruebas pendientes y la revisión final. Los ZIP de la Junta no se consideran automáticamente paquetes portables propios; los documentos Word libres o escaneados no se convierten automáticamente. Los perfiles institucionales versionados siguen excluidos de la exportación. La idempotencia de importaciones y la comprobación de concurrencia de otros procedimientos quedan pendientes.
+
+## Colección inicial de Matemáticas de 2.º de ESO
+
+Desde Acceso docente → Mis perfiles → Gestor → La Campiña en cifras, pulse «Crear borrador y cargar banco» una vez por instalación. El gestor que realiza la carga conserva el borrador privado en Constructor de exámenes → Mis borradores. Los recursos se incorporan al banco compartido. Eliminar el borrador no reinstala ni elimina los recursos.
+
+Se proponen 60 minutos y cinco unidades de cuatro actividades con datos ficticios. Cada unidad suma cinco puntos, uno de elección, dos de cálculo y dos de justificación. Las preguntas abiertas requieren corrección docente. Los cinco estímulos, cinco gráficos y cinco rúbricas se conservan por separado. La colección generada con IA queda pendiente de revisión de soluciones, accesibilidad y correspondencia curricular. No publica un modelo ni abre una convocatoria.
+
+Referencias para la revisión docente
+
+- [Decreto 102/2023 de Andalucía](https://www.juntadeandalucia.es/boja/2023/90/3).
+- [Orden de 30 de mayo de 2023, anexo II de ESO](https://www.juntadeandalucia.es/boja/2023/104/36).
+- [Evaluación de diagnóstico de la Junta de Andalucía](https://www.juntadeandalucia.es/educacion/portales/es/web/evaluacion-educativa/evaluacion-alumnado/evaluacion-de-diagnostico).
+
+La elección de 20 preguntas, su peso y duración son decisiones de diseño del simulacro. El paquete del servidor contiene soluciones y debe permanecer en el entorno docente.
