@@ -8,3 +8,20 @@ dist
 *.pem
 *.key
 coverage
+
+# Never include local secrets, recovery material or educational resource archives.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.dump
+**/*.sql
+**/*.log
+**/backups/
+**/data/
+**/released-private/
+**/private-resources/
+**/resource-imports/
+**/ppdd-recovery*.pdf
