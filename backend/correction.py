@@ -815,14 +815,14 @@ def render_report_content(draft,line,heading,field):
     number=0
     if sections.get("statistics",True):
         number+=1
-        heading(f"{'{number}'}. Resultados agregados")
+        heading(f"{number}. Resultados agregados")
         if stats["suppressed"]:line("Datos suprimidos por privacidad.")
         else:
             for key,label in (("registered","Inscritos"),("submitted","Entregadas"),("evaluation_complete","Evaluaciones completas"),("global_score_eligible","Resultados válidos"),("mean_percent","Rendimiento medio (%)")):
                 field(label,stats[key])
     if sections.get("competencies",True):
         number+=1
-        heading(f"{'{number}'}. Indicadores curriculares y competenciales")
+        heading(f"{number}. Indicadores curriculares y competenciales")
         if not report["competencies"]["indicators"]:line("No hay indicadores curriculares disponibles.")
         for i in report["competencies"]["indicators"]:
             line(f'{dimensions.get(i["dimension"],i["dimension"])}: {i["label"]}',"Heading3")
@@ -834,7 +834,7 @@ def render_report_content(draft,line,heading,field):
                 field("Media (%)",i["mean_percent"])
     if sections.get("improvement_plan",True):
         number+=1
-        heading(f"{'{number}'}. Propuestas y plan de mejora")
+        heading(f"{number}. Propuestas y plan de mejora")
         if not content["actions"]:line("No se han incorporado actuaciones.")
         for n,a in enumerate(content["actions"],1):
             line(f"Actuación {n} — pendiente de aprobación","Heading3")
