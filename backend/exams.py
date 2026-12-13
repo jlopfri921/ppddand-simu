@@ -662,15 +662,18 @@ def decode_exam_docx(raw:bytes):
             names=set()
             for item in entries:
                 name=item.filename
-                if name in names or item.flag_bits&1 or stat.S_ISLNK(item.external_attr>>16) or name.startswith("/") or "\\" in name or ".." in name.split("/") or item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError()
-                names.add(name)
+                if name.casefold() in names or item.flag_bits&1 or stat.S_ISLNK(item.external_attr>>16) or name.startswith("/") or "\\" in name or ".." in name.split("/") or item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError()
+                names.add(name.casefold())
                 if any(s in name.lower() for s in ("vbaproject","embeddings/","activex/","altchunk","word/media/")):raise ValueError()
-                if name.endswith((".xml",".rels")):
+                # Restricted text-only OOXML contract: validate every non-directory part.
+                # A relationship may point to a part with an unexpected extension.
+                if not item.is_dir():
+                    if not name.lower().endswith((".xml",".rels")):raise ValueError()
                     data=archive.read(item)
                     # Reject non-UTF8 XML and declarations before parsing.
                     decoded=data.decode("utf-8-sig")
                     if "\x00" in decoded or "<!DOCTYPE" in decoded.upper() or "<!ENTITY" in decoded.upper():raise ValueError()
-                    if name.endswith(".rels"):
+                    if name.lower().endswith(".rels"):
                         root=ET.fromstring(decoded)
                         if any(e.get("TargetMode","").lower()=="external" for e in root):raise ValueError()
             root=ET.fromstring(archive.read("word/document.xml").decode("utf-8-sig"))
@@ -720,14 +723,17 @@ def decode_exam_xlsx(raw:bytes):
             names=set()
             for item in entries:
                 name=item.filename
-                if name in names or item.flag_bits&1 or stat.S_ISLNK(item.external_attr>>16) or name.startswith("/") or "\\" in name or ".." in name.split("/") or item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError()
-                names.add(name)
+                if name.casefold() in names or item.flag_bits&1 or stat.S_ISLNK(item.external_attr>>16) or name.startswith("/") or "\\" in name or ".." in name.split("/") or item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError()
+                names.add(name.casefold())
                 if any(s in name.lower() for s in ("vbaproject","externallinks/","embeddings/","activex/")):raise ValueError()
-                if name.endswith((".xml",".rels")):
+                # Restricted text-only OOXML contract: validate every non-directory part.
+                # A relationship may point to a part with an unexpected extension.
+                if not item.is_dir():
+                    if not name.lower().endswith((".xml",".rels")):raise ValueError()
                     data=archive.read(item)
                     decoded=data.decode("utf-8-sig")
                     if "\x00" in decoded or "<!DOCTYPE" in decoded.upper() or "<!ENTITY" in decoded.upper():raise ValueError()
-                    if name.endswith(".rels"):
+                    if name.lower().endswith(".rels"):
                         root=ET.fromstring(data)
                         if any(e.get("TargetMode","").lower()=="external" for e in root):raise ValueError()
         workbook=load_workbook(io.BytesIO(raw),read_only=True,data_only=False,keep_links=False)

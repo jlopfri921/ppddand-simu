@@ -45,6 +45,10 @@ jobs:
         env:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
         run: docker compose run --rm --no-deps -T backend python - < tests/test_admin_concurrency.py
+      - name: Verify hostile import package rejection
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose run --rm --no-deps -T backend python - < tests/test_import_boundaries.py
       - name: Verify registered API and OpenAPI consistency
         env:
           POSTGRES_PASSWORD: ci-only-ephemeral-password
