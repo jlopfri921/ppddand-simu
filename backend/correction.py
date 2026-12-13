@@ -671,11 +671,33 @@ def executive_summary(stats,competencies,sections):
         summary["strengths"]=[public(i) for i in sorted(eligible,key=lambda i:-i["mean_percent"]) if i["mean_percent"]>=75][:5]
     return summary
 
+def report_comparison_snapshot(conn,version,year,grade,subject_id,group_id):
+    """Same transaction and academic scope as the report; validated applications only."""
+    candidates=conn.execute("""SELECT c.id,c.status,c.exam_version_id,c.scheduled_at,g.name,g.id
+        FROM convocations c JOIN training_groups g ON g.id=c.group_id
+        JOIN academic_years y ON y.id=g.year_id
+        WHERE c.status='closed' AND c.exam_version_id=%s AND y.start_year=%s
+        AND g.grade_code=%s AND c.subject_id=%s
+        AND EXISTS(SELECT 1 FROM correction_validation v WHERE v.convocation_id=c.id)
+        ORDER BY c.scheduled_at DESC,c.id DESC LIMIT 51""",(version,year,grade,subject_id)).fetchall() if grade else []
+    entries=[]
+    for row in candidates[:50]:
+        stats=aggregate_snapshot(correction_snapshot(conn,row[0],row[:3]))
+        entries.append({"convocation_id":row[0],"scheduled_at":row[3],"group_name":row[4],"group_id":row[5],
+            "suppressed":stats["suppressed"],"eligible":stats["global_score_eligible"],"mean_percent":stats["mean_percent"],
+            "participation_percent":stats["participation_percent"],"weighted":stats["weighted"],"result_scale":stats["result_scale"]})
+    history=sorted((e for e in entries if e["group_id"]==group_id),key=lambda e:(e["scheduled_at"],e["convocation_id"]))
+    delta=None
+    if len(history)>1 and all(not e["suppressed"] and e["mean_percent"] is not None and e["eligible"]==history[0]["eligible"] and e["weighted"]==history[0]["weighted"] and e["result_scale"]==history[0]["result_scale"] for e in history):
+        delta=round(history[-1]["mean_percent"]-history[0]["mean_percent"],2)
+    return {"entries":entries,"history":history,"delta_percent_points":delta,"truncated":len(candidates)>50,"classified":bool(grade)}
+
 class ReportSections(BaseModel):
     model_config={"extra":"forbid"}
     executive_summary:bool=False
     item_analysis:bool=False
     charts:bool=False
+    comparison:bool=False
     statistics:bool=True
     competencies:bool=True
     improvement_plan:bool=True
@@ -705,7 +727,7 @@ def report_preview(body:ReportRequest,response:Response,user=Depends(report_read
     with psycopg.connect() as conn:
         with conn.transaction():
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            row=conn.execute("""SELECT c.id,c.status,c.exam_version_id,c.scheduled_at,s.name,g.name,y.start_year,g.grade_code,(SELECT name FROM institution WHERE id=1)
+            row=conn.execute("""SELECT c.id,c.status,c.exam_version_id,c.scheduled_at,s.name,g.name,y.start_year,g.grade_code,(SELECT name FROM institution WHERE id=1),c.subject_id,c.group_id
                 FROM convocations c JOIN subjects s ON s.id=c.subject_id
                 JOIN training_groups g ON g.id=c.group_id JOIN academic_years y ON y.id=g.year_id
                 WHERE c.id=%s AND c.status='closed' AND c.exam_version_id IS NOT NULL""",(body.convocation_id,)).fetchone()
@@ -716,6 +738,7 @@ def report_preview(body:ReportRequest,response:Response,user=Depends(report_read
             model=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]
             competencies=competency_snapshot(snapshot,model)
             item_analysis=item_analysis_snapshot(snapshot,model) if body.sections.item_analysis else None
+            comparison=report_comparison_snapshot(conn,row[2],row[6],row[7],row[9],row[10]) if body.sections.comparison else None
             for indicator in competencies["indicators"]:
                 if not indicator["suppressed"] and indicator["mean_percent"] is not None and indicator["eligible"] is not None:
                     indicator["evidence_token"]=evidence_token(indicator)
@@ -724,7 +747,7 @@ def report_preview(body:ReportRequest,response:Response,user=Depends(report_read
         "recipient":body.recipient,"recipient_detail":body.recipient_detail,"purpose":body.purpose,
         "scope":{"convocation_id":row[0],"exam_version_id":row[2],"scheduled_at":row[3],"subject":row[4],"group":row[5],"academic_start_year":row[6],"grade_code":row[7],"center_name":row[8]},
         "statistics":stats,"competencies":competencies,"sections":body.sections.model_dump(),
-        "item_analysis":item_analysis,
+        "item_analysis":item_analysis,"comparison":comparison,
         "executive_summary":executive_summary(stats,competencies,body.sections.model_dump()) if body.sections.executive_summary else None,
         "methodology":"Media de porcentajes individuales válidos, con ponderación por unidad cuando procede. Indicadores curriculares descriptivos, no escalas calibradas.",
         "limitations":["Resultados de simulación, no oficiales.","Supresión de celdas pequeñas y complementarias.","No se acredita comparabilidad externa ni causalidad.","Borrador sujeto a revisión humana; no implica envío ni concede acceso al destinatario."],
@@ -928,6 +951,26 @@ def render_report_content(draft,line,heading,field,chart=None):
             else:line("Observación docente sin indicador asociado.")
             for key,label in (("need","Necesidad"),("action","Actuación"),("responsible","Responsable"),("deadline","Fecha prevista"),("indicator","Indicador"),("target","Meta"),("review","Revisión")):
                 field(label,a.get(key) or "Pendiente")
+    if sections.get("comparison",False):
+        number+=1
+        heading(f"{number}. Comparación y evolución")
+        line("Solo convocatorias validadas de la misma versión, curso académico, nivel y materia. Cada aplicación permanece separada. No acredita progreso individual ni causalidad.")
+        comparison=report.get("comparison")
+        if not comparison or not comparison["classified"]:line("Comparación no disponible: contexto académico sin clasificar o revisión histórica.")
+        else:
+            if comparison["truncated"]:line("Limitado a las 50 convocatorias validadas más recientes.")
+            for key,title in (("entries","Comparación de convocatorias"),("history","Evolución del grupo seleccionado")):
+                line(title,"Heading3")
+                if not comparison[key]:line("No hay convocatorias compatibles.")
+                for e in comparison[key]:
+                    line(f'{e["group_name"]} · {e["scheduled_at"]} · convocatoria {e["convocation_id"]}')
+                    if e["suppressed"]:line("Datos suprimidos por privacidad.")
+                    else:
+                        field("Resultados válidos",e["eligible"])
+                        field("Participación (%)",e["participation_percent"])
+                        field("Rendimiento medio (%)",e["mean_percent"])
+            field("Variación entre extremos visibles (puntos porcentuales)",comparison["delta_percent_points"])
+            line("La variación exige resultados publicables y denominadores, escalas y ponderaciones iguales en todas las aplicaciones visibles; no acredita identidad del alumnado.")
     if sections.get("charts",False):
         number+=1
         heading(f"{number}. Representación gráfica")
