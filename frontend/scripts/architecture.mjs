@@ -46,3 +46,21 @@ const unreachable=[...graph.keys()].filter(n=>!visited.has(n)).sort();
 for(const name of graph.keys()) walk(name);
 console.log(JSON.stringify({files:inventory.sort((a,b)=>a.file.localeCompare(b.file)),cycles,unreachable},null,2));
 console.log("Frontend architecture: "+files.length+" source modules, "+cycles.length+" cycle signals, "+unreachable.length+" modules not reachable from entry point");
+
+// Verify the shared build dependency inventory before producing either portal.
+const manifest=JSON.parse(fs.readFileSync("package.json","utf8"));
+const lock=JSON.parse(fs.readFileSync("package-lock.json","utf8"));
+if(lock.lockfileVersion!==3 || !lock.packages?.[""]) throw Error("Unexpected npm lockfile format");
+for(const section of ["dependencies","devDependencies"]){
+  const declared=manifest[section]||{};
+  const pinned=lock.packages[""][section]||{};
+  if(Object.keys(declared).length!==Object.keys(pinned).length) throw Error("Dependency inventory mismatch: "+section);
+  for(const [name,version] of Object.entries(declared)){
+    if(!/^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)||pinned[name]!==version||lock.packages["node_modules/"+name]?.version!==version) throw Error("Dependency pin mismatch: "+name);
+  }
+}
+for(const [name,entry] of Object.entries(lock.packages)){
+  if(!name) continue;
+  if(typeof entry.integrity!=="string"||!/^sha(?:256|384|512)-[A-Za-z0-9+/]+={0,2}$/.test(entry.integrity)) throw Error("Missing strong package integrity: "+name);
+}
+console.log("Frontend dependency inventory: "+(Object.keys(lock.packages).length-1)+" locked packages with integrity metadata");
