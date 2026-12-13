@@ -53,11 +53,23 @@ def assign(cid:int,body:Assignment,user=Depends(manager)):
 def list_assigned(response:Response,user=Depends(reader)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
-        return {"convocations":conn.execute("""SELECT c.id,c.title,c.status,g.name AS group_name,s.name AS subject_name,y.start_year AS academic_start_year,g.grade_code,s.id AS subject_id,c.closed_at
+        entries=conn.execute("""SELECT c.id,c.title,c.status,g.name AS group_name,s.name AS subject_name,y.start_year AS academic_start_year,g.grade_code,s.id AS subject_id,c.closed_at,c.exam_version_id
           FROM convocations c JOIN training_groups g ON g.id=c.group_id JOIN academic_years y ON y.id=g.year_id JOIN subjects s ON s.id=c.subject_id
           WHERE c.status='closed' AND ((%s AND c.created_by=%s) OR (%s AND EXISTS
           (SELECT 1 FROM convocation_correctors a WHERE a.convocation_id=c.id AND a.teacher_id=%s))) ORDER BY c.id DESC""",
-          ("manager" in user["roles"],user["id"],"corrector" in user["roles"],user["id"])).fetchall()}
+          ("manager" in user["roles"],user["id"],"corrector" in user["roles"],user["id"])).fetchall()
+    # Use the same completeness rules as the correction detail, not a global score proxy.
+    with psycopg.connect() as conn:
+        for entry in entries:
+            cid=entry["id"]
+            snapshot=correction_snapshot(conn,cid,(cid,entry["status"],entry.pop("exam_version_id")))
+            rows=snapshot["participants"]
+            submitted=[p for p in rows if p["submitted"]]
+            complete=sum(p["evaluation_complete"] for p in submitted)
+            entry.update({"registered_count":len(rows),"submitted_count":len(submitted),"complete_count":complete,
+                "pending_item_count":sum(i["score"] is None for p in submitted for i in p["items"]+p["grouped_items"]) if snapshot["corrected"] else None,
+                "correction_state":"no_submissions" if not submitted else "not_started" if not snapshot["corrected"] else "complete" if complete==len(submitted) else "pending"})
+    return {"convocations":entries}
 
 def score_item(q,choice,text=None,choices=None):
     maximum=Decimal(str(q["points"]))
