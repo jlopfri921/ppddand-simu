@@ -57,8 +57,43 @@ try {
  await page.getByRole("button",{name:"Entregar prueba",exact:true}).click();
  const confirmation=page.locator('[aria-label="Confirmación de entrega"]');
  await confirmation.getByRole("checkbox").check();
- await confirmation.getByRole("button",{name:"Confirmar entrega definitiva"}).click();
+ // Send the real POST once, then discard its successful response. The
+ // browser must reconcile the committed submission through GET /exam.
+ let submitRequests=0,committedResponses=0,reconciliationReads=0;
+ const submitRoute="**/api/student/submit";
+ const examRoute="**/api/student/exam";
+ await page.route(examRoute,async route=>{
+  if(route.request().method()==="GET"&&committedResponses>0)reconciliationReads++;
+  await route.continue();
+ });
+ await page.route(submitRoute,async route=>{
+  if(route.request().method()!=="POST"){await route.continue();return}
+  submitRequests++;
+  const response=await route.fetch({maxRetries:0});
+  assert.equal(response.status(),200);
+  assert.equal((await response.json()).submitted,true);
+  committedResponses++;
+  await route.abort("connectionreset");
+ });
+ const submit=confirmation.getByRole("button",{name:"Confirmar entrega definitiva"});
+ await submit.evaluate(button=>{button.click();button.click()});
  await page.getByRole("heading",{name:"Prueba entregada",exact:true}).waitFor();
+ assert.equal(submitRequests,1,"Duplicate browser submission");
+ assert.equal(committedResponses,1,"Missing real server commitment");
+ assert.ok(reconciliationReads>=1,"Browser did not reconcile submission");
+ assert.equal(await page.getByRole("button",{name:"Entregar prueba",exact:true}).count(),0);
+ await page.unroute(submitRoute);
+ await page.unroute(examRoute);
+ await page.reload();
+ await page.getByRole("heading",{name:"Prueba entregada",exact:true}).waitFor();
+ // A replay of the authenticated POST must be idempotent on the server.
+ const replay=await page.evaluate(async()=>{
+  const response=await fetch("/api/student/submit",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  return {status:response.status(),body:await response.json()};
+ });
+ assert.equal(replay.status,200);
+ assert.equal(replay.body.submitted,true);
+ console.log("Student browser lost submission response and duplicate protection passed");
  const stored=await snapshot();
  assert.equal(stored.submitted,true);
  assert.equal(stored.answers[qid].text,revised);
