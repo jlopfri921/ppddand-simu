@@ -674,6 +674,7 @@ def executive_summary(stats,competencies,sections):
 class ReportSections(BaseModel):
     model_config={"extra":"forbid"}
     executive_summary:bool=False
+    item_analysis:bool=False
     statistics:bool=True
     competencies:bool=True
     improvement_plan:bool=True
@@ -713,6 +714,7 @@ def report_preview(body:ReportRequest,response:Response,user=Depends(report_read
             stats["validated"]=validation_state(conn,row[0])["validated"]
             model=conn.execute("SELECT content FROM exam_versions WHERE id=%s",(row[2],)).fetchone()[0]
             competencies=competency_snapshot(snapshot,model)
+            item_analysis=item_analysis_snapshot(snapshot,model) if body.sections.item_analysis else None
             for indicator in competencies["indicators"]:
                 if not indicator["suppressed"] and indicator["mean_percent"] is not None and indicator["eligible"] is not None:
                     indicator["evidence_token"]=evidence_token(indicator)
@@ -721,6 +723,7 @@ def report_preview(body:ReportRequest,response:Response,user=Depends(report_read
         "recipient":body.recipient,"recipient_detail":body.recipient_detail,"purpose":body.purpose,
         "scope":{"convocation_id":row[0],"exam_version_id":row[2],"scheduled_at":row[3],"subject":row[4],"group":row[5],"academic_start_year":row[6],"grade_code":row[7],"center_name":row[8]},
         "statistics":stats,"competencies":competencies,"sections":body.sections.model_dump(),
+        "item_analysis":item_analysis,
         "executive_summary":executive_summary(stats,competencies,body.sections.model_dump()) if body.sections.executive_summary else None,
         "methodology":"Media de porcentajes individuales válidos, con ponderación por unidad cuando procede. Indicadores curriculares descriptivos, no escalas calibradas.",
         "limitations":["Resultados de simulación, no oficiales.","Supresión de celdas pequeñas y complementarias.","No se acredita comparabilidad externa ni causalidad.","Borrador sujeto a revisión humana; no implica envío ni concede acceso al destinatario."],
@@ -874,6 +877,26 @@ def render_report_content(draft,line,heading,field):
             else:
                 field("Resultados válidos",i["eligible"])
                 field("Media (%)",i["mean_percent"])
+    if sections.get("item_analysis",False):
+        number+=1
+        heading(f"{number}. Resultados por preguntas y unidades")
+        analysis=report.get("item_analysis")
+        line("Resultados de pruebas entregadas y elementos evaluados. Las preguntas agrupadas se contabilizan una sola vez; los bloques competenciales independientes no generan una puntuación global.")
+        if analysis is None:line("Análisis no disponible en la revisión guardada.")
+        else:
+            for key,label in (("items","Preguntas y rúbricas"),("units","Unidades de evaluación")):
+                line(label,"Heading3")
+                if not analysis[key]:line("No hay elementos disponibles.")
+                for item in analysis[key]:
+                    kind={"question":"Pregunta individual","grouped":"Rúbrica conjunta","competency":"Competencia independiente"}.get(item.get("kind"),"Unidad")
+                    line(f'{kind}: {item["title"]}',"Heading3")
+                    if item["suppressed"]:line("Datos suprimidos por privacidad.")
+                    else:
+                        field("Resultados válidos",item["eligible"])
+                        field("Rendimiento medio (%)",item["mean_percent"])
+                        if key=="items":
+                            for status,caption in (("correct","Aciertos"),("partial","Parciales"),("incorrect","Errores"),("omitted","Omisiones")):
+                                field(caption,item["counts"].get(status))
     if sections.get("improvement_plan",True):
         number+=1
         heading(f"{number}. Propuestas y plan de mejora")
