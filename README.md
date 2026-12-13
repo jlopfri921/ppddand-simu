@@ -52,7 +52,7 @@ Acceso local de gestión en https://localhost:8443 y portal exclusivo del alumna
 
 ## Validación y límites
 
-La revisión de validación 92c89d0 ha superado la instalación limpia con esquema 0061, actualización de base de datos, inventarios de dependencias y contenedores, auditoría de dependencias, política de redes, secretos y distribución de recursos. Revisiones anteriores acreditan restauración de PostgreSQL y simulación de 60 alumnos en dos grupos (hasta 30 trabajadores concurrentes de realización). CI integral y recuperación para el SHA definitivo permanecen pendientes. Estas evidencias corresponden a revisiones concretas; no garantizan capacidad de producción ni equivalencia oficial. Consultar [registro de aceptación](docs/F3_02_CANDIDATE_ACCEPTANCE.md). La recuperación administrativa mediante código de un solo uso se verificó en la candidata #36. Pendientes: Ollama real, comprobaciones manuales de accesibilidad y documentos, aceptación de un SHA definitivo. No se acredita conformidad normativa ni autorización para datos reales.
+Los doce workflows requeridos finalizaron correctamente sobre el código `12eb4759eb00915464946f6dc10eb1561834cc44` (1.0.0-rc.1, esquema 0061). E12: 42/42 comprobaciones declaradas correctas por el usuario, sin verificación independiente del entorno o SHA instalado. E1–E11 pendientes de resultados, incluido Ollama real. Consultar [acta de aceptación](docs/CANDIDATE_ACCEPTANCE_RECORD.md) y [protocolo local](docs/LOCAL_ACCEPTANCE.md). Estas evidencias no garantizan capacidad de producción, conformidad normativa ni autorización para datos reales.
 
 ## Licencias y distribución
 

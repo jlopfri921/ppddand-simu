@@ -31,12 +31,13 @@ Versión visible actual: 1.0.0-rc.1. No publicada ni etiquetada. Sin fecha de re
 - Portal estudiantil independiente con gateway HTTPS y rutas restringidas, sin enlaces de gestión.
 - Importación estructurada JSON, ZIP, Word y Excel; validación previa y límites de archivos y multimedia.
 - Panel administrativo de mantenimiento y conservación agregada, sin purgas automáticas.
-- Nuevas pruebas de concurrencia, aislamiento, privacidad, integridad de importación y auditoría; aceptación integral todavía pendiente.
+- Nuevas pruebas de concurrencia, aislamiento, privacidad, integridad de importación y auditoría; validación automatizada integral superada en la revisión indicada a continuación.
 
 ### Pendientes antes de publicación
 
-- Aceptación de candidata única, prueba real de Ollama y comprobaciones manuales visuales/accesibilidad.
+- Validación automatizada: 12/12 workflows superados en `12eb4759eb00915464946f6dc10eb1561834cc44`.
+- E12: 42/42 resultados declarados correctos por el usuario; entorno no verificado independientemente. E1–E11, incluido Ollama real, pendientes.
 - Decisión explícita sobre licencia propia y cumplimiento de distribución de terceros.
 - Autorización institucional y revisión específica antes de cualquier tratamiento de datos reales.
 
-Véase [registro de aceptación](docs/F3_02_CANDIDATE_ACCEPTANCE.md). Estas notas describen trabajo incorporado en la rama de desarrollo y no constituyen una release.
+Véase [registro de aceptación](docs/CANDIDATE_ACCEPTANCE_RECORD.md). Estas notas describen trabajo incorporado en la rama de desarrollo y no constituyen una release.
