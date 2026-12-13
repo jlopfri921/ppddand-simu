@@ -433,6 +433,92 @@ class PortableExam(BaseModel):
             raise ValueError("Título o duración incompatible")
         return self
 
+# Tabular authoring contract. Conversion is independent of the workbook reader.
+EXCEL_COLUMNS={
+    "Prueba":("codigo","materia","titulo","instrucciones","duracion","modalidad","escala"),
+    "Unidades":("clave","orden","titulo","estimulo","peso"),
+    "Preguntas":("clave","unidad","orden","tipo","titulo","enunciado","puntos","respuesta_numerica","tolerancia","rubrica","competencia","criterio","saber","dificultad"),
+    "Opciones":("pregunta","posicion","texto","correcta"),
+    "Rubricas":("clave","titulo","competencia"),
+    "Niveles":("rubrica","criterio","orden","etiqueta","descriptor","puntos"),
+}
+
+def convert_exam_tables(tables):
+    from pydantic import ValidationError
+    import re
+    def require(ok,message):
+        if not ok:raise ValueError(message)
+    def text(v):
+        return "" if v is None else str(v).strip()
+    def key(v):
+        k=text(v)
+        require(bool(re.fullmatch(r"[A-Za-z0-9_-]{1,64}",k)),"Clave no válida")
+        return k
+    def integer(v):
+        require(bool(re.fullmatch(r"[0-9]+",text(v))),"Orden o entero no válido")
+        return int(text(v))
+    def ordered(rows,column):
+        pairs=sorted((integer(r[column]),i,r) for i,r in enumerate(rows))
+        require([p[0] for p in pairs]==list(range(1,len(rows)+1)),"Orden debe comenzar en 1 y ser consecutivo")
+        return [p[2] for p in pairs]
+    def index(rows):
+        result={}
+        for row in rows:
+            k=key(row["clave"])
+            require(k not in result,"Clave repetida")
+            result[k]=row
+        return result
+    try:
+        require(set(tables)==set(EXCEL_COLUMNS),"Hojas incompatibles")
+        require(len(tables["Prueba"])==1,"Una sola fila de prueba")
+        require(1<=len(tables["Unidades"])<=20 and 1<=len(tables["Preguntas"])<=100,"Número de unidades o preguntas no válido")
+        m=tables["Prueba"][0]
+        units=index(tables["Unidades"]);questions=index(tables["Preguntas"]);rubrics=index(tables["Rubricas"])
+        options={k:[] for k in questions};levels={k:{} for k in rubrics}
+        for row in tables["Opciones"]:
+            k=key(row["pregunta"]);require(k in options,"Opción sin pregunta");options[k].append(row)
+        for row in tables["Niveles"]:
+            k=key(row["rubrica"]);require(k in levels,"Nivel sin rúbrica")
+            levels[k].setdefault(text(row["criterio"]),[]).append(row)
+        rubric_data={k:{"title":text(r["titulo"]),"competency":text(r["competencia"]) or None,
+            "criteria":[{"title":title,"levels":[{"label":text(l["etiqueta"]),"descriptor":text(l["descriptor"]),"points":text(l["puntos"])} for l in ordered(ls,"orden")]} for title,ls in levels[k].items()]} for k,r in rubrics.items()}
+        out_questions=[];out_units=[]
+        require(all(key(q["unidad"]) in units for q in questions.values()),"Pregunta sin unidad")
+        for u in ordered(list(units.values()),"orden"):
+            members=ordered([q for q in questions.values() if key(q["unidad"])==key(u["clave"])],"orden")
+            unit={"title":text(u["titulo"]),"question_positions":[]}
+            if text(u["peso"]):unit["weight"]=text(u["peso"])
+            for q in members:
+                kind=text(q["tipo"]);require(kind in ("single_choice","multiple_choice","true_false","numeric","open_text"),"Tipo no admitido en Excel")
+                item={"title":text(q["titulo"]),"prompt":text(q["enunciado"]),"stimulus":text(u["estimulo"]),"type":kind,"points":text(q["puntos"]),
+                    "competency":text(q["competencia"]),"criterion":text(q["criterio"]),"content_area":text(q["saber"]),
+                    "difficulty":text(q["dificultad"]) or "intermediate","difficulty_basis":"teacher_estimate"}
+                entry={"question":item}
+                opts=ordered(options[key(q["clave"])],"posicion")
+                if kind in ("single_choice","multiple_choice","true_false"):
+                    flags=[text(o["correcta"]).lower() for o in opts]
+                    require(all(f in ("0","1") for f in flags),"Correcta debe ser 0 o 1")
+                    correct=[i for i,f in enumerate(flags) if f=="1"]
+                    item["options"]=[text(o["texto"]) for o in opts]
+                    if kind=="multiple_choice":item["correct_indices"]=correct
+                    else:
+                        require(len(correct)==1,"Se requiere una opción correcta")
+                        item["correct_index"]=correct[0]
+                else:require(not opts,"Opciones incompatibles")
+                if kind=="numeric":
+                    item["numeric_value"]=text(q["respuesta_numerica"]);item["numeric_tolerance"]=text(q["tolerancia"]) or "0"
+                else:require(not text(q["respuesta_numerica"]) and not text(q["tolerancia"]),"Respuesta numérica incompatible")
+                if kind=="open_text":entry["rubric_key"]=key(q["rubrica"])
+                else:require(not text(q["rubrica"]),"Rúbrica incompatible")
+                unit["question_positions"].append(len(out_questions));out_questions.append(entry)
+            out_units.append(unit)
+        return PortableExam.model_validate({"schema_version":1,"code":text(m["codigo"]),"title":text(m["titulo"]),
+            "instructions":text(m["instrucciones"]),"duration_minutes":integer(m["duracion"]),"mode":text(m["modalidad"]),
+            "result_scale":integer(m["escala"]) if text(m["escala"]) else None,
+            "package":{"schema_version":2,"subject_code":text(m["materia"]),"rights_confirmed":True,"questions":out_questions,"rubrics":rubric_data},"units":out_units})
+    except (ValueError,TypeError,KeyError,ValidationError) as exc:
+        raise HTTPException(422,"Datos tabulares incompatibles: revise claves, orden, opciones y rúbricas") from exc
+
 def decode_portable_zip(raw:bytes):
     """Read a strictly bounded archive without extracting files to disk."""
     import io,zipfile,json,base64,re,stat
