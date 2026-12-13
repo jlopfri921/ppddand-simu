@@ -14,7 +14,7 @@ try {
  questions[0].content.difficulty_basis="documented";
  questions[1].content.curriculum={profile:"Perfil B",specific_competencies:["CE1"]};
  questions[1].content.difficulty="intermediate";
- let saved, savedRubric, savedQuestion, inlineQuestion, inlineRevision;
+ let saved, savedRubric, savedQuestion, inlineQuestion, inlineRevision, quickRubric;
  const profileFixture={schema_version:1,key:"ci-browser-profile",title:"Perfil sintético navegador",reference_kind:"synthetic_training",academic_year:null,references:[],presentation:{template:"modern",layout:"columns",density:"comfortable",palette:"neutral",show_timer:true,show_progress:true},structure:{modes:["training"],durations:[30,45],default_duration:45,listening_modes:["individual"],warning_minutes:[5,1]}};
  let profileEntries=[{id:701,owner_id:1,version_id:702,revision:1,key:profileFixture.key,status:"approved",content:profileFixture}];
  let profileImported=null;
@@ -43,7 +43,7 @@ try {
   else if(path==="/api/teacher/profile-management/versions/704/status"){const body=route.request().postDataJSON();assert.equal(body.expected_status,"draft");assert.equal(body.status,"in_review");assert.equal(body.note,"Revisión sintética");profileEntries[1].status=body.status;data={version_id:704,status:body.status};}
   else if(path==="/api/teacher/profile-management/versions/704/events")data={events:[{id:1,status:"draft",actor_id:1,note:"Nueva revisión",created_at:"2026-01-01T10:00:00Z"},{id:2,status:"in_review",actor_id:1,note:"Revisión sintética",created_at:"2026-01-01T10:01:00Z"}]};
   else if(path==="/api/teacher/convocations/catalog")data={subjects:[subject],groups:[],years:[]};
-  else if(path==="/api/teacher/rubrics"){if(method==="POST"){savedRubric=route.request().postDataJSON();data={id:88,version_id:89,version:1};}else data={rubrics:[rubric],user_id:1};}
+  else if(path==="/api/teacher/rubrics"){if(method==="POST"){savedRubric=route.request().postDataJSON();if(savedRubric.title==="Rúbrica integrada CI"){quickRubric={id:188,version_id:189,version:1,subject_id:1,content:savedRubric};data={id:188,version_id:189,version:1};}else data={id:88,version_id:89,version:1};}else data={rubrics:[rubric,...(quickRubric?[quickRubric]:[])],user_id:1};}
   else if(path==="/api/teacher/rubrics/5/versions"){rubricReads++;data={versions:[{id:10,version:2,content:rubric.content},oldRubric]};}
   else if(path==="/api/teacher/exam-drafts")data={drafts:[{id:77,subject_id:1,title:"Borrador histórico",revision:1,updated_at:"2026-01-01T00:00:00Z"}]};
   else if(path==="/api/teacher/exam-drafts/77"){
@@ -181,12 +181,31 @@ try {
  await inline.getByLabel("Título",{exact:true}).fill("Pregunta integrada CI");
  await inline.getByLabel("Enunciado",{exact:true}).fill("Pregunta de respuesta escrita");
  await inline.getByLabel("Tipo",{exact:true}).selectOption("open_text");
- await inline.getByLabel("Rúbrica",{exact:true}).selectOption("10");
+ await inline.getByRole("button",{name:"Nueva rúbrica rápida",exact:true}).click();
+ const quick=inline.getByRole("group",{name:"Crear rúbrica sin salir de la pregunta"});
+ const saveQuick=quick.getByRole("button",{name:"Guardar y vincular rúbrica"});
+ assert.equal(await saveQuick.isDisabled(),true);
+ await quick.getByLabel("Título de la rúbrica",{exact:true}).fill("Rúbrica integrada CI");
+ await quick.getByLabel("Criterio de corrección",{exact:true}).fill("Precisión");
+ for(let i=0;i<3;i++)await quick.getByLabel("Descriptor",{exact:true}).nth(i).fill("Descriptor sintético "+i);
+ await quick.getByLabel("Puntos",{exact:true}).nth(2).fill("1");
+ assert.equal(await saveQuick.isDisabled(),true);
+ await quick.getByLabel("Puntos",{exact:true}).nth(2).fill("3");
+ await quick.getByRole("button",{name:"Añadir nivel",exact:true}).click();
+ assert.equal(await quick.getByLabel("Descriptor",{exact:true}).count(),4);
+ await quick.getByRole("button",{name:"Quitar nivel",exact:true}).last().click();
+ await saveQuick.click();
+ await inline.getByText("Rúbrica creada y vinculada. Guarde la pregunta para conservar la asociación.",{exact:true}).waitFor();
+ assert.equal(await inline.getByLabel("Rúbrica",{exact:true}).inputValue(),"189");
+ assert.deepEqual(quickRubric.content.criteria[0].levels.map(l=>l.points),["0","1","3"]);
+ console.log("Quick rubric creation, increasing score validation and attachment passed (mock API)");
+
  await inline.getByRole("button",{name:"Guardar borrador",exact:true}).click();
  await inline.waitFor({state:"detached"});
  const created=page.locator(".builder-question-list>li").filter({hasText:"Pregunta integrada CI"});
  await created.waitFor();
  assert.equal(inlineQuestion.subject_id,1);
+ assert.equal(inlineQuestion.rubric_version_id,189);
  await created.getByRole("button",{name:"Editar pregunta",exact:true}).click();
  await inline.getByLabel("Enunciado",{exact:true}).fill("Enunciado revisado CI");
  await inline.getByRole("button",{name:"Guardar borrador",exact:true}).click();
