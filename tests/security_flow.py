@@ -55,6 +55,25 @@ call(teacher,"/api/teacher/me",expected=401)
 call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password})
 call(teacher,"/api/teacher/spaces/manager")
 call(teacher,"/api/teacher/spaces/corrector",expected=403)
+# AUTH02: account isolation, unknown identity throttling and existing session preservation.
+limited=client()
+limited_pw=secrets.token_urlsafe(24)
+limited_account=call(admin,"/api/admin/teachers","POST",{"idea_id":"ci_limited","email":"limited@example.invalid","roles":["corrector"]},201)
+call(limited,"/api/teacher/activate","POST",{"code":limited_account["activation_code"],"password":limited_pw})
+call(limited,"/api/teacher/login","POST",{"idea_id":"ci_limited","password":limited_pw})
+for _ in range(10):
+    call(anonymous,"/api/teacher/login","POST",{"idea_id":"CI_LIMITED","password":"invalid-test-password"},401)
+call(anonymous,"/api/teacher/login","POST",{"idea_id":"ci_limited","password":limited_pw},429)
+call(limited,"/api/teacher/me")
+for i in range(10):
+    call(anonymous,"/api/teacher/login","POST",{"idea_id":f"ci_unknown_{i}","password":"invalid-test-password"},401)
+call(anonymous,"/api/teacher/login","POST",{"idea_id":"ci_unknown_extra","password":"invalid-test-password"},429)
+call(teacher,"/api/teacher/login","POST",{"idea_id":"ci_teacher","password":password})
+# Advance only synthetic CI guard timestamps to exercise expiry without sleeping.
+subprocess.run(["docker","compose","exec","-T","db","sh","-ec",'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE teachers SET login_blocked_until=now()-interval \'1 second\' WHERE idea_id=\'ci_limited\'; UPDATE teacher_login_guard SET blocked_until=now()-interval \'1 second\' WHERE id=1;"'],check=True,timeout=30)
+call(limited,"/api/teacher/login","POST",{"idea_id":"ci_limited","password":limited_pw})
+call(anonymous,"/api/teacher/login","POST",{"idea_id":"ci_unknown_extra","password":"invalid-test-password"},401)
+print("AUTH02 account isolation and expiry passed",flush=True)
 year=call(admin,"/api/admin/institution/years","POST",{"start_year":2026},201)["id"]
 call(admin,f"/api/admin/institution/years/{year}/activate","PUT")
 

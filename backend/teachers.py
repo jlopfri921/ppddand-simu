@@ -89,18 +89,24 @@ def login(body:TeacherLogin,response:Response):
     error=None
     token=secrets.token_urlsafe(32)
     with psycopg.connect() as conn:
-        guard=conn.execute("SELECT failures,blocked_until FROM teacher_login_guard WHERE id=1 FOR UPDATE").fetchone()
+        row=conn.execute("SELECT id,password_hash,enabled,login_failures,login_blocked_until FROM teachers WHERE idea_id=%s FOR UPDATE",(body.idea_id.lower(),)).fetchone()
+        # The legacy singleton now limits unknown identities only; it cannot block a known account.
+        guard=row[3:5] if row else conn.execute("SELECT failures,blocked_until FROM teacher_login_guard WHERE id=1 FOR UPDATE").fetchone()
+        now=datetime.now(timezone.utc)
         if guard[1] and guard[1]>now:
             error=(429,"Demasiados intentos")
         else:
-            row=conn.execute("SELECT id,password_hash,enabled FROM teachers WHERE idea_id=%s FOR UPDATE",(body.idea_id.lower(),)).fetchone()
             valid=verify(row[1] if row and row[1] else DUMMY_HASH,body.password)
             if not (row and row[1] and row[2] and valid):
                 n=1 if guard[1] else guard[0]+1
-                conn.execute("UPDATE teacher_login_guard SET failures=%s,blocked_until=%s WHERE id=1",(n,now+timedelta(minutes=5) if n>=10 else None))
+                blocked=now+timedelta(minutes=5) if n>=10 else None
+                if row:
+                    conn.execute("UPDATE teachers SET login_failures=%s,login_blocked_until=%s WHERE id=%s",(n,blocked,row[0]))
+                else:
+                    conn.execute("UPDATE teacher_login_guard SET failures=%s,blocked_until=%s WHERE id=1",(n,blocked))
                 error=(401,"Credenciales incorrectas")
             else:
-                conn.execute("UPDATE teacher_login_guard SET failures=0,blocked_until=NULL WHERE id=1")
+                conn.execute("UPDATE teachers SET login_failures=0,login_blocked_until=NULL WHERE id=%s",(row[0],))
                 conn.execute("DELETE FROM teacher_sessions WHERE expires_at<=now()")
                 conn.execute("INSERT INTO teacher_sessions VALUES (%s,%s,%s)",(digest(token),row[0],now+timedelta(hours=2)))
                 audit(conn,"teacher_login",row[0])
