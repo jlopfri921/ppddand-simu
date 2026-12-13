@@ -356,6 +356,16 @@ class WorkingDraft(BaseModel):
 # Portable complete exams use question positions, never database identifiers.
 from bank import LinkedQuestionPackage, PackageRubric, insert_linked_package
 
+from media import PortableAudio, prepare_portable_audio, insert_portable_audio
+
+class PortableListening(BaseModel):
+    model_config={"extra":"forbid"}
+    mode:Literal["individual","collective"]
+    repetitions:int=Field(default=2,ge=1,le=5)
+    reading_seconds:int=Field(default=60,ge=0,le=300)
+    pause_seconds:int=Field(default=30,ge=0,le=300)
+    audio_positions:list[int]=Field(min_length=1,max_length=20)
+
 class PortableGroupedRubric(BaseModel):
     model_config={"extra":"forbid"}
     title:str=Field(min_length=1,max_length=160)
@@ -368,6 +378,7 @@ class PortableExamUnit(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     question_positions:list[int]=Field(min_length=1,max_length=100)
     stimulus_key:str|None=Field(default=None,max_length=64)
+    listening:PortableListening|None=None
     grouped_rubrics:list[PortableGroupedRubric]=Field(default_factory=list,max_length=20)
     weight:Decimal|None=Field(default=None,gt=0,le=100,decimal_places=2)
     geometries:list[Geometry]=Field(default_factory=list,max_length=10)
@@ -384,6 +395,7 @@ class PortableExam(BaseModel):
     duration_minutes:int=Field(default=60,ge=5,le=240)
     mode:Literal["faithful","training"]="training"
     result_scale:Literal[10,100,500,1000]|None=None
+    audio:list[PortableAudio]=Field(default_factory=list,max_length=20)
     package:LinkedQuestionPackage
     units:list[PortableExamUnit]=Field(min_length=1,max_length=20)
     @model_validator(mode="after")
@@ -396,6 +408,19 @@ class PortableExam(BaseModel):
         weights=[u.weight for u in self.units]
         if any(w is not None for w in weights) and (any(w is None for w in weights) or sum(w for w in weights if w is not None)!=100):
             raise ValueError("Los pesos deben sumar 100")
+        audio_refs=set()
+        for unit in self.units:
+            if unit.listening:
+                p=unit.listening.audio_positions
+                if len(set(p))!=len(p) or any(i<0 or i>=len(self.audio) for i in p):
+                    raise ValueError("Referencias de audio incompatibles")
+                if self.mode=="faithful" and unit.listening.mode!="collective":
+                    raise ValueError("El perfil fiel requiere escucha colectiva")
+                audio_refs.update(p)
+        if audio_refs!=set(range(len(self.audio))):
+            raise ValueError("Audios sin utilizar")
+        if len(self.model_dump_json().encode("utf-8"))>17*1024*1024:
+            raise ValueError("Prueba superior a 17 MiB")
         for unit in self.units:
             for group in unit.grouped_rubrics:
                 if not group.title.strip() or len(set(group.question_positions))!=len(group.question_positions) or not set(group.question_positions)<=set(unit.question_positions):
@@ -414,12 +439,16 @@ def import_exam_package(body:PortableExam,user=Depends(manager)):
     payloads={key:image.verified_payload() for key,image in body.package.images.items()}
     if sum(map(len,payloads.values()))>10*1024*1024:
         raise HTTPException(422,"Imágenes normalizadas superiores a 10 MiB")
+    prepared_audio=prepare_portable_audio(body.audio)
+    if sum(map(len,payloads.values()))+sum(len(p) for _,p in prepared_audio)>10*1024*1024:
+        raise HTTPException(422,"Recursos multimedia normalizados superiores a 10 MiB")
     try:
         with psycopg.connect() as conn:
             if conn.execute("SELECT 1 FROM exam_models WHERE code=%s",(body.code,)).fetchone():
                 raise HTTPException(409,"Código de modelo existente")
             imported=insert_linked_package(conn,body.package,user,payloads)
             ids=[q["version_id"] for q in imported["questions"]]
+            audio_ids=insert_portable_audio(conn,imported["subject_id"],user,prepared_audio)
             units=[]
             for u in body.units:
                 groups=[]
@@ -427,7 +456,8 @@ def import_exam_package(body:PortableExam,user=Depends(manager)):
                     rid=conn.execute("INSERT INTO rubrics(subject_id,owner_id) VALUES (%s,%s) RETURNING id",(imported["subject_id"],user["id"])).fetchone()[0]
                     rv=conn.execute("INSERT INTO rubric_versions(rubric_id,version,content) VALUES (%s,1,%s) RETURNING id",(rid,Jsonb({**g.rubric.model_dump(mode="json"),"provenance":"imported_unverified"}))).fetchone()[0]
                     groups.append(GroupedRubricInput(title=g.title,question_version_ids=[ids[p] for p in g.question_positions],rubric_version_id=rv,competency_only=g.competency_only))
-                units.append(UnitInput(title=u.title,question_version_ids=[ids[p] for p in u.question_positions],
+                listening=ListeningPolicy(**u.listening.model_dump(exclude={"audio_positions"}),media_ids=[audio_ids[p] for p in u.listening.audio_positions]) if u.listening else None
+                units.append(UnitInput(title=u.title,question_version_ids=[ids[p] for p in u.question_positions],listening=listening,
                     stimulus_version_id=imported["stimulus_keys"].get(u.stimulus_key),weight=u.weight,grouped_rubrics=groups,
                     geometries=u.geometries,expressions=u.expressions,charts=u.charts,tables=u.tables))
             model=CompositeModel(subject_id=imported["subject_id"],code=body.code,title=body.title,
