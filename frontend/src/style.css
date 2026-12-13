@@ -190,3 +190,27 @@ main:has(.student-template-classic){max-width:1440px;padding-block:1.25rem}
 .student-template-classic .student-summary>div{background:var(--classic-paper);color:var(--classic-ink)}
 .student-template-classic[data-palette=high_contrast] .student-navigation button[data-review=true]{border:3px double #111}
 @media(max-width:760px){main:has(.student-template-classic){padding:.75rem}.student-template-classic .student-step-controls button{flex:1 1 9rem}}
+
+
+/* F4.07.6 — modern student presentation, independent of management UI. */
+main:has(.student-template-modern){max-width:1320px;padding-block:1.5rem}
+.student-template-modern{--student-accent:#216747;--student-on-accent:#fff;--student-muted:#52645a}
+:root[data-theme=dark] .student-template-modern{--student-accent:#a1dbb5;--student-on-accent:#14221b;--student-muted:#b8cdbf}
+.student-template-modern .student-identity{background:#216747;color:#fff;border-color:#216747;border-radius:16px}
+.student-template-modern .student-exam-bar{padding:1rem 1.25rem;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.student-template-modern :is(.student-workspace>article,.student-navigation,.student-instructions,.student-access,.student-finish){border-radius:14px;box-shadow:0 2px 8px #0000000a}
+.student-template-modern .student-workspace>article>h3:first-child{padding-bottom:.65rem;border-bottom:1px solid var(--line)}
+.student-template-modern .student-stimulus{line-height:1.7}
+.student-template-modern .student-access input{min-height:44px}
+.student-template-modern .student-access button[type=submit],.student-template-modern .student-instructions>button{background:var(--student-accent);color:var(--student-on-accent);border-color:var(--student-accent);font-weight:600}
+.student-template-modern .student-navigation .question-pending:not(:disabled){background:var(--panel);color:inherit;border-style:dashed}
+.student-template-modern .student-navigation button[aria-current=step]{outline:3px solid var(--student-accent);outline-offset:2px}
+.student-template-modern .student-step-controls{display:flex;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
+.student-template-modern .student-step-controls button{min-width:min(9rem,100%)}
+.student-template-modern[data-palette=blue] .student-identity{background:#244e70;border-color:#244e70}
+.student-template-modern[data-palette=high_contrast]{--student-accent:#111;--student-on-accent:#fff;--student-muted:#111}
+.student-template-modern[data-palette=high_contrast] .student-identity{background:#111;border-color:#111}
+.student-template-modern[data-palette=high_contrast] .student-navigation .question-pending:not(:disabled){color:#111}
+.student-template-modern[data-palette=high_contrast] .student-navigation .question-answered{background:#fff;color:#111;border:3px solid #111}
+.student-template-modern[data-palette=high_contrast] .student-navigation button[data-review=true]{border:3px double #111}
+@media(max-width:760px){main:has(.student-template-modern){padding:.75rem}.student-template-modern .student-exam-bar{padding:.8rem}.student-template-modern .student-step-controls button{flex:1 1 9rem}}
