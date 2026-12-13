@@ -547,6 +547,28 @@ try {
  await student.getByRole("button",{name:"Marcar para revisión"}).click();
  await student.getByRole("button",{name:"Pregunta 1, respondida, marcada para revisión",exact:true}).waitFor();
  assert.equal(studentWrites,2);
+ // Automatic saving: wait for the real debounced write rather than sleeping.
+ await student.getByLabel("Respuesta escrita").fill("Respuesta guardada automáticamente");
+ await student.waitForFunction(()=>document.querySelector("textarea")?.value==="Respuesta guardada automáticamente");
+ await student.getByText("Sin cambios pendientes",{exact:false}).waitFor();
+ assert.equal(studentAnswers.q1.text,"Respuesta guardada automáticamente");
+ assert.equal(studentWrites,3);
+ // A rejected automatic write retains the draft; an online event retries it.
+ failNextSave=true;
+ await student.getByLabel("Respuesta escrita").fill("Respuesta recuperada tras reconexión");
+ await student.getByText("No se pudo guardar automáticamente.",{exact:false}).waitFor();
+ assert.equal(await student.getByLabel("Respuesta escrita").inputValue(),"Respuesta recuperada tras reconexión");
+ assert.equal(studentAnswers.q1.text,"Respuesta guardada automáticamente");
+ assert.equal(studentWrites,3);
+ await student.evaluate(()=>window.dispatchEvent(new Event("online")));
+ await student.getByText("Sin cambios pendientes",{exact:false}).waitFor();
+ assert.equal(studentAnswers.q1.text,"Respuesta recuperada tras reconexión");
+ assert.equal(studentWrites,4);
+ await student.reload();
+ timer=await openStudent();
+ await student.getByRole("button",{name:"Ir a las preguntas"}).click();
+ assert.equal(await student.getByLabel("Respuesta escrita").inputValue(),"Respuesta recuperada tras reconexión");
+ await student.getByRole("button",{name:"Pregunta 1, respondida, marcada para revisión",exact:true}).waitFor();
  if(template==="classic"){
   const stats=student.locator(".classic-statistics");
   await stats.getByText("Contestadas: 1/2",{exact:true}).waitFor();
