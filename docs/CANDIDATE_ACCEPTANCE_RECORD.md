@@ -51,3 +51,7 @@ Pendientes: aceptación local, Ollama real, revisión visual y accesibilidad, au
 ## E12 — Resultado comunicado por el usuario (2026-12-13)
 
 42/42 comprobaciones comunicadas como correctas: diseño e interfaces 8/8; resoluciones y accesibilidad 10/10; seguridad 9/9; privacidad y auditoría 7/7; calidad general 8/8. Sin fallos comunicados. Referencia prevista del ensayo: 1.0.0-rc.1, SHA 12eb4759eb00915464946f6dc10eb1561834cc44. SHA efectivamente ejecutado y evidencias del entorno no verificados independientemente. Resultado declarado, no certificación formal de accesibilidad o seguridad. E1–E11 no se dan por aceptados por este registro. No autoriza publicación ni tratamiento de datos reales.
+
+## Auditoría de integridad posterior a la candidata
+
+Comparación de árboles Git completos (sin truncamiento), incluyendo SHA de objeto y modo de cada entrada no directorio: código validado `12eb4759eb00915464946f6dc10eb1561834cc44` (291 entradas) frente a rama `86926585389e5a91c89dfddc77a0b065c0c66496` (293 entradas). Nueve rutas distintas: README.md, CHANGELOG.md, docs/CANDIDATE_ACCEPTANCE_RECORD.md, docs/DISTRIBUTION_CHECKLIST.md, docs/INSTALLATION.md, docs/LOCAL_ACCEPTANCE.md, docs/README.md, docs/RELEASE_NOTES_DRAFT.md y docs/RELEASE_PROCEDURE.md. Dos altas y siete modificaciones documentales, cero diferencias no documentales. No implica nueva ejecución de CI ni aceptación del paquete final. Este registro posterior es también exclusivamente documental. Mantener congelación funcional y puertas de aceptación, licencia y publicación pendientes.
