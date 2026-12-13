@@ -173,3 +173,45 @@ def owned_draft(conn,cid,user):
     row=conn.execute("SELECT c.id,g.capacity FROM convocations c JOIN training_groups g ON g.id=c.group_id WHERE c.id=%s AND c.created_by=%s AND c.status='draft' FOR UPDATE OF c",(cid,user["id"])).fetchone()
     if not row: raise HTTPException(404,"Borrador no disponible")
     return row
+
+class TeacherBatch(BaseModel):
+    teachers:list[TeacherInput]=Field(min_length=1,max_length=100)
+    apply:bool=False
+
+@router.post("/api/admin/teachers/batch",dependencies=[Depends(require_admin)])
+def teacher_batch(body:TeacherBatch,response:Response):
+    response.headers["Cache-Control"]="no-store"
+    ids=[t.idea_id.lower() for t in body.teachers]
+    emails=[t.email.lower() for t in body.teachers]
+    if len(set(ids))!=len(ids) or len(set(emails))!=len(emails):raise HTTPException(422,"IdEA o correo duplicado en el lote")
+    try:
+        with psycopg.connect() as conn:
+            if conn.execute("SELECT 1 FROM teachers WHERE idea_id=ANY(%s) OR email=ANY(%s)",(ids,emails)).fetchone():
+                raise HTTPException(409,"Hay cuentas existentes. Retíralas del lote.")
+            if body.apply:
+                for tid,email,t in zip(ids,emails,body.teachers):
+                    row=conn.execute("INSERT INTO teachers(idea_id,email,roles) VALUES(%s,%s,%s) RETURNING id",(tid,email,sorted(set(t.roles)))).fetchone()
+                    audit(conn,"batch_teacher_created",row[0])
+    except UniqueViolation:
+        raise HTTPException(409,"IdEA o correo existente. No se creó ninguna cuenta.")
+    return {"count":len(ids),"applied":body.apply}
+
+class BatchPermissions(BaseModel):
+    teacher_ids:list[int]=Field(min_length=1,max_length=100)
+    operation:Literal["enable","disable","add"]
+    roles:list[Role]=Field(default_factory=list,max_length=6)
+
+@router.put("/api/admin/teachers/batch-permissions",dependencies=[Depends(require_admin)])
+def batch_permissions(body:BatchPermissions):
+    if body.operation=="add" and not body.roles:raise HTTPException(422,"Seleccione permisos")
+    with psycopg.connect() as conn:
+        for tid in sorted(set(body.teacher_ids)):
+            row=conn.execute("SELECT enabled,roles FROM teachers WHERE id=%s FOR UPDATE",(tid,)).fetchone()
+            if not row:raise HTTPException(409,"Actualice el listado")
+            enabled=row[0] if body.operation=="add" else body.operation=="enable"
+            roles=sorted(set(row[1]+(body.roles if body.operation=="add" else [])))
+            conn.execute("UPDATE teachers SET enabled=%s,roles=%s WHERE id=%s",(enabled,roles,tid))
+            if not enabled:conn.execute("UPDATE teachers SET activation_hash=NULL,activation_expires=NULL WHERE id=%s",(tid,))
+            conn.execute("DELETE FROM teacher_sessions WHERE teacher_id=%s",(tid,))
+            audit(conn,"batch_permissions_"+body.operation,tid)
+    return {"ok":True}

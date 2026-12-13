@@ -73,7 +73,7 @@ function FullExamPreview({title,instructions,units,known,stimuli,duration,onClos
  </div></section>
 }
 function move<T,>(items:T[],i:number,delta:number){const n=[...items];[n[i],n[i+delta]]=[n[i+delta],n[i]];return n}
-export default function CompositeBuilder({initialImport=false,initialGrade=""}:{initialImport?:boolean;initialGrade?:string}={}){
+export default function CompositeBuilder({initialDrafts=false,initialImport=false,initialGrade=""}:{initialDrafts?:boolean;initialImport?:boolean;initialGrade?:string}={}){
  const [visual,setVisual]=useState("");
  const [fullPreview,setFullPreview]=useState(false);
  const [createInUnit,setCreateInUnit]=useState<number|null>(null),[editVersion,setEditVersion]=useState<number|null>(null);
@@ -197,6 +197,7 @@ export default function CompositeBuilder({initialImport=false,initialGrade=""}:{
    await refreshDrafts();setListeningImportOpen(false);setDraftStatus("Unidad oral reconstruida como borrador "+d.id+". Abra el borrador desde el listado.");
   }catch(e){setDraftStatus(e instanceof Error?e.message:"Error de reconstrucción")}finally{lock.current=false;setBusy(false)}
  }
+ useEffect(()=>{if(initialDrafts)void refreshDrafts()},[]);
  async function refreshDrafts(){try{const d=await api("exam-drafts");setDrafts(d.drafts);setShowDrafts(true)}catch(e){setDraftStatus(e instanceof Error?e.message:"No se pudieron consultar los borradores")}}
  async function restoreDraft(id:number){
   if(lock.current||busy||saving)return;

@@ -1,7 +1,7 @@
 {
   "candidate": "1.0.0-rc.1",
   "application_version": "1.0.0-rc.1",
-  "schema": "0062",
+  "schema": "0063",
   "scope": "synthetic internal validation only",
   "required_workflows": [
     "CI",

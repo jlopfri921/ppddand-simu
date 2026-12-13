@@ -491,3 +491,18 @@ main:has(>.staff, .admin-shell) {padding-top:.75rem}
  .student-template-classic .classic-clock[open] {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:1rem}
  .student-template-classic .classic-clock[open]>summary,.student-template-classic .classic-clock[open]>section {margin:0}
 }
+.desk-links,.flow-counts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(10rem,100%),1fr));gap:.6rem;margin:.9rem 0}
+.desk-links button,.flow-counts span {background:var(--panel);border:1px solid var(--line);border-radius:.7rem;padding:.8rem;text-align:left;overflow-wrap:anywhere}
+.desk-links strong {display:block;font-size:1.4rem}
+.desk-links button:hover {border-color:currentColor}
+.flow-panel {border:1px solid var(--line);background:var(--panel);border-radius:1rem;margin:1rem 0;padding:clamp(.65rem,2vw,1.3rem)}
+.flow-panel legend {font-weight:650}
+.flow-primary {background:#206344;color:white;font-weight:600}
+.flow-panel a,.guided a {color:inherit;text-decoration:underline}
+.manual-columns {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(24rem,100%),1fr));gap:1rem}
+.manual-columns article {overflow-wrap:anywhere}
+.manual-columns h5 {font-size:1rem;margin:.6rem 0}
+.day-mode {background:var(--panel);padding:1rem;position:fixed;inset:0;overflow:auto;z-index:20;font-size:1.08rem}
+.day-mode button {min-height:44px}
+.day-mode>button:first-of-type {position:sticky;top:0;z-index:2;background:#206344;color:white}
+body:has(.day-mode) {overflow:hidden}

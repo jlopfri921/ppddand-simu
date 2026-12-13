@@ -1011,3 +1011,29 @@ for collection in ("len","eng","fra","costa"):
     assert [a-b for a,b in zip(after[:10],before[:10])]==[20,20,units,units,units,units,int(units==4),1,0,0]
     call(manager,starter_path,"POST",body,409)
 call(anon,"/api/admin/institution/ollama",expected=401)
+
+# Private workspaces, optimistic locking and recovery of a discarded draft.
+space="/api/teacher/workspace/guide"
+call(anon,space,expected=401)
+call(applicator,space,expected=403)
+initial=call(manager,space)
+change={"revision":initial["revision"],"content":{"title":"Ejemplo temporal"}}
+saved=call(manager,space,"PUT",change)
+assert saved["revision"]==initial["revision"]+1
+call(manager,space,"PUT",change,409)
+assert call(manager,space)["content"]==change["content"]
+call(manager,space,"PUT",{"revision":saved["revision"],"content":initial["content"]})
+bank_path="/api/teacher/assembly-bank"
+call(applicator,bank_path,expected=403)
+bank=call(manager,bank_path)
+assert bank["items"] and all(q["unit"] in bank["units"] for q in bank["items"])
+draft_path="/api/teacher/exam-drafts"
+draft=call(manager,draft_path,"POST",{"subject_id":bank["items"][0]["subject_id"],"title":"Prueba de papelera","payload":{}},201)
+call(manager,f'{draft_path}/{draft["id"]}?expected_revision=1',"DELETE")
+trash_path="/api/teacher/discarded-exams"
+assert draft["id"] in [d["id"] for d in call(manager,trash_path)["items"]]
+restore=f'{trash_path}/{draft["id"]}/restore'
+call(applicator,restore,"POST",{},403)
+assert call(manager,restore,"POST",{})["id"]!=draft["id"]
+call(manager,restore,"POST",{},404)
+call(anon,"/api/admin/teachers/batch","POST",{"teachers":[{"idea_id":"preview","email":"preview@example.invalid","roles":["analysis"]}]},401)

@@ -116,3 +116,17 @@ Aplique la migración Alembic 0062 con el procedimiento habitual tras la copia d
 Para disponer de Ollama se requiere el complemento compose.ai.yml, SIMU_AI_ENABLED=true, SIMU_OLLAMA_URL con la dirección del servicio local accesible desde el backend y SIMU_AI_MODELS con los nombres exactos autorizados separados por comas. SIMU_AI_CORRECTION_ENABLED=true permite autorizar además la asistencia de corrección. La dirección se administra en el servidor.
 
 En Administración → Sistema → IA local · Ollama, compruebe la conexión, seleccione los modelos permitidos, ajuste los permisos y guarde. La comprobación consulta el catálogo del servicio. Para comprobar inferencia utilice una respuesta ficticia y una rúbrica, revise la sugerencia y compruebe que puede rechazarla. Sin servicio, corrija manualmente. No envíe datos identificativos.
+
+## Actualización 0063 · espacio docente
+
+Haga una copia de la base de datos antes de aplicar la migración. Actualice el servidor y la interfaz juntos. Desde el directorio de despliegue ejecute `docker compose run --rm backend alembic upgrade head` con la imagen actualizada y compruebe que `alembic current` indica 0063. La reversión a 0062 elimina los autoguardados, favoritos y borradores de la papelera.
+
+La actualización conserva las pruebas existentes. No crea cuentas, convoca sesiones ni activa Ollama. Los cinco paquetes iniciales se incorporan desde el inicio del Gestor, una vez por instalación. Revise las actividades antes de publicarlas.
+
+En Administración → Profesorado, use el apartado de cambios colectivos para validar y después aplicar hasta 100 altas. El formato admite tres columnas simples sin encabezado ni comillas, separadas por tabuladores, comas o punto y coma. Puede pegar desde una hoja de cálculo. Ejemplo de fila ficticia
+
+```text
+docente01;docente01@example.invalid;Aplicador|Corrector
+```
+
+El alta no entrega credenciales. Genere y facilite el código individual por el canal del centro. Cambiar permisos en lote cierra las sesiones de las cuentas afectadas.

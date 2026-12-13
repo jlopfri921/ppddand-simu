@@ -45,7 +45,7 @@ def check_catalog(conn,body):
 def catalog(response:Response,user=Depends(reader)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
-        return {"groups":conn.execute("SELECT g.id,g.name,g.capacity,y.start_year FROM training_groups g JOIN academic_years y ON y.id=g.year_id WHERE y.active ORDER BY g.name").fetchall(),"subjects":conn.execute("SELECT id,code,name FROM subjects WHERE active ORDER BY id").fetchall(),"defaults":conn.execute("SELECT default_duration_minutes,default_visual_template FROM institution WHERE id=1").fetchone()}
+        return {"groups":conn.execute("SELECT g.id,g.name,g.capacity,g.grade_code,y.start_year FROM training_groups g JOIN academic_years y ON y.id=g.year_id WHERE y.active ORDER BY g.name").fetchall(),"subjects":conn.execute("SELECT id,code,name FROM subjects WHERE active ORDER BY id").fetchall(),"defaults":conn.execute("SELECT default_duration_minutes,default_visual_template FROM institution WHERE id=1").fetchone()}
 
 @router.get("")
 def list_convocations(response:Response,assigned_only:bool=False,user=Depends(reader)):
@@ -913,3 +913,42 @@ def finish_external(cid:int,play_id:int,user=Depends(reader)):
         if not row:raise HTTPException(404,"Escucha externa pendiente no disponible")
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"external_listening_finished:{cid}:{play_id}:teacher:{user['id']}",))
     return {"ok":True}
+
+class SessionPlan(BaseModel):
+    group_ids:list[int]=Field(min_length=1,max_length=30)
+    version_id:int=Field(gt=0)
+    scheduled_at:datetime
+    visual_template:Literal["classic","modern"]
+    applicator:int=Field(gt=0)
+    corrector:int|None=Field(default=None,gt=0)
+    title:str=Field(min_length=1,max_length=160)
+    part:str=Field(min_length=1,max_length=80)
+
+@router.post("/plan",status_code=201)
+def plan_sessions(body:SessionPlan,user=Depends(manager)):
+    from exams import publication_blockers
+    if not body.title.strip() or not body.part.strip() or body.scheduled_at.utcoffset() is None:
+        raise HTTPException(422,"Revise título, parte y fecha")
+    with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
+        model=conn.execute("""SELECT m.subject_id,v.content FROM exam_versions v JOIN exam_models m ON m.id=v.model_id
+            JOIN subjects s ON s.id=m.subject_id AND s.active WHERE v.id=%s FOR SHARE OF v""",(body.version_id,)).fetchone()
+        status=conn.execute("SELECT status FROM exam_publication_events WHERE version_id=%s ORDER BY id DESC LIMIT 1",(body.version_id,)).fetchone()
+        if not model or not status or status[0]!="published":raise HTTPException(409,"Se requiere una versión publicada")
+        blockers=publication_blockers(conn,model[1])
+        if blockers:raise HTTPException(409,"Revise el modelo. "+str(blockers[0]))
+        for role,tid in [("applicator",body.applicator),("corrector",body.corrector)]:
+            if tid and not conn.execute("SELECT 1 FROM teachers WHERE id=%s AND enabled AND password_hash IS NOT NULL AND %s=ANY(roles) FOR SHARE",(tid,role)).fetchone():
+                raise HTTPException(409,"El personal seleccionado ya no está disponible")
+        ids=[]
+        for gid in sorted(set(body.group_ids)):
+            group=conn.execute("""SELECT grade_code FROM training_groups g JOIN academic_years y ON y.id=g.year_id
+                WHERE g.id=%s AND y.active FOR SHARE OF g,y""",(gid,)).fetchone()
+            if not group or model[1].get("grade_code") not in (None,group[0]):raise HTTPException(409,"Grupo o nivel incompatible con el modelo")
+            cid=conn.execute("""INSERT INTO convocations(group_id,subject_id,created_by,title,part,scheduled_at,duration_minutes,purpose,visual_template,exam_version_id)
+                VALUES(%s,%s,%s,%s,%s,%s,%s,'simulation',%s,%s) RETURNING id""",(gid,model[0],user["id"],body.title.strip(),body.part.strip(),body.scheduled_at,model[1].get("evaluation",{}).get("duration_minutes",60),body.visual_template,body.version_id)).fetchone()[0]
+            conn.execute("INSERT INTO convocation_applicators VALUES (%s,%s)",(cid,body.applicator))
+            if body.corrector:conn.execute("INSERT INTO convocation_correctors VALUES (%s,%s)",(cid,body.corrector))
+            conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"planned_session:{cid}:teacher:{user['id']}",))
+            ids.append(cid)
+    return {"ids":ids}

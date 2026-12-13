@@ -15,7 +15,7 @@ class SelectVersion(BaseModel):
 def models(response:Response,subject_id:int|None=None,published_only:bool=False,user=Depends(manager)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
-        rows=conn.execute("SELECT m.id,m.subject_id,m.code,m.title,v.id AS version_id,v.version,v.content->>'review_status' AS review_status,v.content->'evaluation'->>'mode' AS evaluation_mode,(v.content->'evaluation'->>'duration_minutes')::integer AS duration_minutes,v.content->'listening'->>'mode' AS listening_mode,jsonb_array_length(v.content->'questions') AS question_count,COALESCE(p.status,'technical_only') AS publication_status FROM exam_models m JOIN exam_versions v ON v.model_id=m.id LEFT JOIN LATERAL (SELECT status FROM exam_publication_events WHERE version_id=v.id ORDER BY id DESC LIMIT 1) p ON true WHERE (%s::integer IS NULL OR m.subject_id=%s::integer) AND (NOT %s OR p.status='published') ORDER BY m.code,v.version DESC",(subject_id,subject_id,published_only)).fetchall()
+        rows=conn.execute("SELECT m.id,m.subject_id,m.code,m.title,v.content->>'grade_code' AS grade_code,v.content->>'visual_template' AS visual_template,v.id AS version_id,v.version,v.content->>'review_status' AS review_status,v.content->'evaluation'->>'mode' AS evaluation_mode,(v.content->'evaluation'->>'duration_minutes')::integer AS duration_minutes,v.content->'listening'->>'mode' AS listening_mode,jsonb_array_length(v.content->'questions') AS question_count,COALESCE(p.status,'technical_only') AS publication_status FROM exam_models m JOIN exam_versions v ON v.model_id=m.id LEFT JOIN LATERAL (SELECT status FROM exam_publication_events WHERE version_id=v.id ORDER BY id DESC LIMIT 1) p ON true WHERE (%s::integer IS NULL OR m.subject_id=%s::integer) AND (NOT %s OR p.status='published') ORDER BY m.code,v.version DESC",(subject_id,subject_id,published_only)).fetchall()
         return {"models":rows}
 
 @router.get("/exam-models/versions/{version_id}")
@@ -1143,6 +1143,10 @@ def delete_working_draft(did:int,expected_revision:int,user=Depends(manager)):
         row=conn.execute("SELECT revision FROM exam_drafts WHERE id=%s AND owner_id=%s FOR UPDATE",(did,user["id"])).fetchone()
         if not row:raise HTTPException(404,"Borrador no disponible")
         if row[0]!=expected_revision:raise HTTPException(409,"El borrador ha cambiado")
+        conn.execute("""INSERT INTO discarded_exams(id,owner_id,subject_id,title,payload)
+            SELECT id,owner_id,subject_id,title,payload FROM exam_drafts WHERE id=%s AND owner_id=%s""",(did,user["id"]))
+        conn.execute("""DELETE FROM discarded_exams WHERE owner_id=%s AND id IN (
+            SELECT id FROM discarded_exams WHERE owner_id=%s ORDER BY deleted_at DESC,id DESC OFFSET 30)""",(user["id"],user["id"]))
         conn.execute("DELETE FROM exam_drafts WHERE id=%s",(did,))
     return {"ok":True}
 
@@ -1311,3 +1315,95 @@ def publication_decision(vid:int,body:PublicationDecision,user=Depends(manager))
         eid=conn.execute("INSERT INTO exam_publication_events(version_id,actor_id,status,note) VALUES (%s,%s,%s,%s) RETURNING id",(vid,user["id"],new,body.note.strip())).fetchone()[0]
         conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"exam_publication:{vid}:{old}:{new}:teacher:{user['id']}",))
     return {"id":eid,"status":new}
+
+@router.get("/discarded-exams")
+def discarded(response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return {"items":conn.execute("SELECT id,title,deleted_at FROM discarded_exams WHERE owner_id=%s ORDER BY deleted_at DESC",(user["id"],)).fetchall()}
+
+@router.post("/discarded-exams/{did}/restore")
+def recover_exam(did:int,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
+        reserve_draft_slot(conn,user["id"])
+        row=conn.execute("""WITH recovered AS (DELETE FROM discarded_exams WHERE id=%s AND owner_id=%s
+            RETURNING owner_id,subject_id,title,payload)
+            INSERT INTO exam_drafts(owner_id,subject_id,title,payload) SELECT * FROM recovered RETURNING id""",(did,user["id"])).fetchone()
+        if not row:raise HTTPException(404,"Borrador no disponible")
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"draft_restored:{did}:{row[0]}:teacher:{user['id']}",))
+        return {"id":row[0]}
+
+class WorkspaceSave(BaseModel):
+    revision:int=Field(ge=0)
+    content:dict
+
+@router.get("/workspace/{area}")
+def read_workspace(area:Literal["guide","collections"],response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        return conn.execute("SELECT content,revision FROM teacher_workspace WHERE owner_id=%s AND area=%s",(user["id"],area)).fetchone() or {"content":{},"revision":0}
+
+@router.put("/workspace/{area}")
+def save_workspace(area:Literal["guide","collections"],body:WorkspaceSave,user=Depends(manager)):
+    if len(body.model_dump_json().encode())>512*1024:raise HTTPException(413,"Borrador demasiado grande")
+    with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
+        row=conn.execute("SELECT revision FROM teacher_workspace WHERE owner_id=%s AND area=%s FOR UPDATE",(user["id"],area)).fetchone()
+        if (row[0] if row else 0)!=body.revision:raise HTTPException(409,"Otra pestaña ha modificado este espacio. Recarga antes de continuar.")
+        conn.execute("""INSERT INTO teacher_workspace VALUES(%s,%s,%s,1) ON CONFLICT(owner_id,area)
+            DO UPDATE SET content=excluded.content,revision=teacher_workspace.revision+1""",(user["id"],area,Jsonb(body.content)))
+        return {"revision":body.revision+1}
+
+@router.get("/assembly-bank")
+def assembly_bank(response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        # Preserve resources that live on the unit, especially listening policies.
+        contexts={}
+        for row in conn.execute("SELECT payload FROM exam_drafts WHERE owner_id=%s ORDER BY updated_at DESC,id DESC",(user["id"],)):
+            try:model=CompositeModel.model_validate(row["payload"])
+            except ValueError:continue
+            for unit in model.units:
+                for vid in unit.question_version_ids:
+                    contexts.setdefault(vid,None if unit.grouped_rubrics or unit.points_override or unit.weight is not None else unit.model_dump(mode="json",exclude_none=True,exclude={"question_version_ids"}))
+        rows=conn.execute("""SELECT q.id,q.subject_id,s.name AS subject,v.id AS version_id,v.content,v.review_status
+            FROM bank_questions q JOIN subjects s ON s.id=q.subject_id AND s.active
+            JOIN LATERAL (SELECT id,content,review_status FROM bank_question_versions WHERE question_id=q.id ORDER BY version DESC LIMIT 1) v ON true
+            WHERE v.review_status<>'archived' ORDER BY q.id DESC LIMIT 2001""").fetchall()
+        units={}
+        items=[]
+        for row in rows[:2000]:
+            data=row.pop("content")
+            vid=row["version_id"]
+            if vid in contexts:
+                unit=contexts[vid]
+                if not unit:continue
+            elif data.get("provenance")=="imported_unverified":continue
+            else:
+                unit={"title":data["title"]}
+                if data.get("stimulus_version_id"):unit["stimulus_version_id"]=data["stimulus_version_id"]
+            import json,hashlib
+            key=hashlib.sha256(json.dumps(unit,sort_keys=True).encode()).hexdigest()
+            units[key]=unit
+            items.append({**row,"unit":key,"manual":bool(data.get("rubric_version_id")),
+                **{k:data.get(k) for k in ("grade_code","title","prompt","difficulty","type","points","curriculum","criterion","competency")}})
+        return {"items":items,"units":units,"truncated":len(rows)>2000}
+
+class AssembleRequest(BaseModel):
+    models:list[CompositeModel]=Field(min_length=1,max_length=3)
+
+@router.post("/assemble-drafts",status_code=201)
+def assemble_drafts(body:AssembleRequest,user=Depends(manager)):
+    with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
+        ids=[]
+        for model in body.models:
+            reserve_draft_slot(conn,user["id"])
+            if not conn.execute("SELECT 1 FROM subjects WHERE id=%s AND active",(model.subject_id,)).fetchone():raise HTTPException(422,"Materia no disponible")
+            compose_units(conn,model)
+            try: draft=WorkingDraft(subject_id=model.subject_id,title=model.title,payload=model.model_dump(mode="json",exclude_none=True))
+            except ValueError as exc:raise HTTPException(422,"Revise el título y el tamaño del borrador") from exc
+            ids.append(conn.execute("INSERT INTO exam_drafts(owner_id,subject_id,title,payload) VALUES(%s,%s,%s,%s) RETURNING id",(user["id"],model.subject_id,model.title,Jsonb(draft.payload))).fetchone()[0])
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"assembled:{ids}:teacher:{user['id']}",))
+        return {"ids":ids}
