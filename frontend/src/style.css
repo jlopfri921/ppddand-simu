@@ -214,3 +214,15 @@ main:has(.student-template-modern){max-width:1320px;padding-block:1.5rem}
 .student-template-modern[data-palette=high_contrast] .student-navigation .question-answered{background:#fff;color:#111;border:3px solid #111}
 .student-template-modern[data-palette=high_contrast] .student-navigation button[data-review=true]{border:3px double #111}
 @media(max-width:760px){main:has(.student-template-modern){padding:.75rem}.student-template-modern .student-exam-bar{padding:.8rem}.student-template-modern .student-step-controls button{flex:1 1 9rem}}
+
+/* Individual student reading preferences: scoped to the isolated exam portal. */
+.student-reading-settings{margin:.75rem 0;padding:.65rem .85rem;border:1px solid var(--line);border-radius:8px}
+.student-reading-settings summary{cursor:pointer;font-weight:600;min-height:32px}
+.student-reading-settings fieldset{margin:.75rem 0 0;min-width:0}
+.student-reading-settings :is(select,button){max-width:100%}
+.student-space[data-reading-size=large] :is(.student-stimulus,.student-question,.student-instructions,.student-navigation,.student-finish){font-size:1.25rem;line-height:1.65}
+.student-space[data-reading-size=extra] :is(.student-stimulus,.student-question,.student-instructions,.student-navigation,.student-finish){font-size:1.5rem;line-height:1.7}
+.student-space:is([data-reading-size=large],[data-reading-size=extra]) :is(.student-stimulus,.student-question,.student-instructions,.student-navigation,.student-finish) :is(button,input,textarea,select,label,table){font-size:inherit}
+.student-space[data-layout=stacked] .student-workspace{grid-template-columns:minmax(0,1fr)}
+.student-space .student-reading-settings :is(button,input,select,summary):focus-visible{outline:3px solid currentColor;outline-offset:3px}
+.student-space[data-palette=high_contrast] .student-reading-settings{background:#fff;color:#111;border-color:#111}
