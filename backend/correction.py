@@ -190,12 +190,31 @@ def criterion_codes(rubric,levels):
             result.append({"criterion_index":index,"title":criterion["title"],"level_index":level_index,"label":level["label"],"response_code":level["response_code"]})
     return result
 
+def correction_integrity(snapshot):
+    findings=[]
+    missing_codes=0
+    for p in snapshot["participants"]:
+        for item in p["items"]+p["grouped_items"]:
+            score=item["score"]
+            maximum=item["max_score"]
+            key=item.get("question_id",item.get("group_id"))
+            status=item["status"]
+            valid=maximum>0 and (score is None if status=="pending" else score is not None and 0<=score<=maximum)
+            if valid and score is not None:
+                valid=(status=="correct" and score==maximum) or (status in ("incorrect","omitted") and score==0) or (status=="partial" and 0<score<maximum)
+            if not valid:
+                findings.append({"position":p["position"],"item":key,"issue":"score_status_mismatch"})
+            if item.get("response_code_missing"):missing_codes+=1
+    return {"inconsistency_count":len(findings),"findings":findings[:1000],"truncated":len(findings)>1000,"missing_response_codes":missing_codes}
+
 @router.get("/convocations/{cid}/correction")
 def results(cid:int,response:Response,user=Depends(reader)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect() as conn:
         row=access(conn,cid,user)
-        return correction_snapshot(conn,cid,row)
+        snapshot=correction_snapshot(conn,cid,row)
+        snapshot["integrity"]=correction_integrity(snapshot)
+        return snapshot
 
 
 def correction_snapshot(conn,cid,row):
