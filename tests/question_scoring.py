@@ -357,3 +357,44 @@ for values in ({"deadline":"2027-02-30"},{"start_date":"2027-03-01","deadline":"
     else:raise AssertionError("Invalid improvement schedule accepted")
 assert ImprovementActionInput(start_date="2027-01-01",deadline="2027-02-01",review_date="2027-03-01").followup_status=="not_started"
 print("Expanded report configuration, chart privacy and action schedules passed",flush=True)
+
+
+# Portable exam serialization: old contracts, scoring, timing, media and ZIP round trips.
+from exams import PortableExam, encode_portable_zip, decode_portable_zip, exam_template_rows, convert_exam_tables, EXCEL_COLUMNS
+from fastapi import HTTPException
+import base64, hashlib, io, wave
+from PIL import Image
+tables={name:[dict(zip(EXCEL_COLUMNS[name],row)) for row in rows] for name,rows in exam_template_rows("MAT","CI-ROUNDTRIP").items()}
+legacy=convert_exam_tables(tables)
+assert legacy.show_timer and legacy.show_progress and legacy.warning_minutes is None
+doc=legacy.model_dump(mode="json")
+doc.update(grade_code="eso_2",show_timer=False,show_progress=False,warning_minutes=[7,2])
+doc["units"][0]["points_override"]={"0":"2.50"}
+image_buffer=io.BytesIO()
+Image.new("RGB",(32,32),"white").save(image_buffer,format="PNG")
+image=image_buffer.getvalue()
+doc["unit_images"]={"ui1":{"title":"Imagen sintética","description":"Cuadro blanco","source_note":"Original sintético CI","mime_type":"image/png","sha256":hashlib.sha256(image).hexdigest(),"data_base64":base64.b64encode(image).decode("ascii")}}
+doc["units"][0]["image_keys"]=["ui1"]
+audio_buffer=io.BytesIO()
+with wave.open(audio_buffer,"wb") as w:
+    w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes(b"\x00\x00"*16000)
+audio=audio_buffer.getvalue()
+doc["audio"]=[{"title":"Audio sintético","description":"Silencio de prueba","transcript":"Silencio","source_note":"Original sintético CI","mime_type":"audio/wav","sha256":hashlib.sha256(audio).hexdigest(),"data_base64":base64.b64encode(audio).decode("ascii")}]
+doc["units"][0]["listening"]={"mode":"collective","repetitions":2,"reading_seconds":45,"pause_seconds":15,"audio_positions":[0]}
+portable=PortableExam.model_validate(doc)
+assert PortableExam.model_validate_json(portable.model_dump_json())==portable
+zipped=encode_portable_zip(portable)
+assert decode_portable_zip(zipped)==portable
+with ZipFile(BytesIO(zipped)) as z:
+    assert set(z.namelist())=={"exam.json","media/resource-1.png","media/resource-2.wav"}
+    assert "data_base64" not in z.read("exam.json").decode()
+for mutate in (lambda d:d["units"][0].update(image_keys=["missing"]),lambda d:d["units"][0].update(points_override={"99":"2"}),lambda d:d.update(warning_minutes=[15]),lambda d:d["units"][0]["listening"].update(audio_positions=[2])):
+    bad=deepcopy(doc);mutate(bad)
+    try:PortableExam.model_validate(bad)
+    except ValidationError:pass
+    else:raise AssertionError("Invalid portable references or timing accepted")
+bad=deepcopy(doc);bad["unit_images"]["ui1"]["sha256"]="0"*64
+try:encode_portable_zip(PortableExam.model_validate(bad))
+except HTTPException as e:assert e.status_code==422
+else:raise AssertionError("Corrupt image exported")
+print("Portable JSON/ZIP round trip and rejection checks passed",flush=True)
