@@ -460,6 +460,25 @@ resources={"image_ids":[image_asset["id"]],"tables":[{"caption":"Datos CI","head
 for invalid in ({"image_ids":[asset["id"]]},{"tables":[{"caption":"Inválida","headers":["A","B"],"rows":[["1"]]}]},{"charts":[{"title":"Inválido","kind":"pie","labels":["A","B"],"values":[-1,2]}]},{"geometries":[{"title":"Inválida","kind":"circle","a":0,"alt":"Círculo"}]},{"expressions":[{"kind":"fraction","a":"1","b":""}]}):
     call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,**invalid},422)
 written_model=call(teacher,"/api/teacher/exam-models/open","POST",{**model_body,**resources,"listening":policy},201)
+
+# Real browser recovery of a written response, isolated from other fixtures.
+if os.environ.get("CI_STUDENT_BROWSER")=="1":
+    recovery_id=call(teacher,"/api/teacher/convocations","POST",{**payload,"title":"Recuperación navegador CI"},201)["id"]
+    recovery_path=f"/api/teacher/convocations/{recovery_id}"
+    call(teacher,recovery_path+"/exam-version","PUT",{"exam_version_id":written_model["version_id"]})
+    call(teacher,recovery_path+"/applicators","PUT",{"teacher_ids":[app["id"]]})
+    req=urllib.request.Request(base+recovery_path+"/credentials",data=b'{"count":1}',method="POST",headers={"Content-Type":"application/json"})
+    with teacher.open(req,timeout=30) as response:
+        key=re.search(r"Clave: ([A-Za-z0-9_-]+)",PdfReader(BytesIO(response.read())).pages[0].extract_text()).group(1)
+    call(applicator,recovery_path+"/open","POST",{})
+    fixture={"convocation":f"SIM-{recovery_id}","username":f"SIM{recovery_id}-01","password":key}
+    subprocess.run(["node","tests/browser_student_recovery.mjs"],input=json.dumps(fixture),text=True,check=True,timeout=120)
+    supervised=call(applicator,recovery_path+"/supervision")["participants"]
+    assert len(supervised)==1 and supervised[0]["submitted"] and supervised[0]["answered"]==1
+    assert supervised[0]["finish_reason"]=="voluntary"
+    call(applicator,recovery_path+"/close","POST",{})
+    print("Real browser written response recovery and supervision passed",flush=True)
+
 stimulus_snapshot=call(teacher,f"/api/teacher/exam-models/versions/{written_model['version_id']}")["content"]["stimulus"]
 for key in ("tables","charts","geometries","expressions"):
     assert stimulus_snapshot[key]==resources[key]
