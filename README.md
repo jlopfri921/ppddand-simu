@@ -4,7 +4,7 @@
 
 Aplicación para preparar, realizar y analizar simulacros digitales de evaluación de diagnóstico en centros educativos. Identifica el centro configurado y permite seleccionar una plantilla clásica o moderna antes de abrir cada convocatoria.
 
-> Estado actual: 0.1.0-dev, candidata interna en preparación para 1.0.0. No existe todavía una release 1.0.0. Uso exclusivo con datos ficticios en un entorno autorizado y aislado.
+> Estado actual: 1.0.0-rc.1, candidata interna pendiente de aceptación. No se ha publicado ni etiquetado la candidata. No existe todavía una release 1.0.0. Uso exclusivo con datos ficticios en un entorno autorizado y aislado.
 
 ## Funcionalidades
 

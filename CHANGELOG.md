@@ -1,8 +1,8 @@
 # Historial de cambios
 
-## En desarrollo — preparación de 1.0.0
+## 1.0.0-rc.1 — candidata interna pendiente de aceptación
 
-Versión visible actual: 0.1.0-dev. Sin fecha de release, etiqueta ni publicación 1.0.0.
+Versión visible actual: 1.0.0-rc.1. No publicada ni etiquetada. Sin fecha de release, etiqueta ni publicación 1.0.0.
 
 ### Funcionalidades incorporadas
 

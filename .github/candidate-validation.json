@@ -1,6 +1,6 @@
 {
-  "candidate": "internal-1.0.0-validation-01",
-  "application_version": "0.1.0-dev",
+  "candidate": "1.0.0-rc.1",
+  "application_version": "1.0.0-rc.1",
   "schema": "0061",
   "scope": "synthetic internal validation only",
   "required_workflows": [
@@ -13,7 +13,9 @@
     "Container network policy",
     "Secret review",
     "Resource distribution review",
-    "Dependency security audit"
+    "Dependency security audit",
+    "Installer checks",
+    "Frontend dependency lock"
   ],
   "open_manual_checks": [
     "real Ollama provider",

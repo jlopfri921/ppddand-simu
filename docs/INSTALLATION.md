@@ -1,6 +1,6 @@
 # Instalación y primer arranque
 
-Guía de la candidata interna, todavía identificada como 0.1.0-dev. No es autorización de publicación ni de tratamiento de datos reales. Utilizar únicamente datos ficticios en un equipo autorizado.
+Guía de la candidata interna, identificada como 1.0.0-rc.1, pendiente de aceptación. No es autorización de publicación ni de tratamiento de datos reales. Utilizar únicamente datos ficticios en un equipo autorizado.
 
 ## 1. Requisitos
 

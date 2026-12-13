@@ -16,7 +16,7 @@ async def lifespan(app):
         with suppress(asyncio.CancelledError):
             await task
 
-app = FastAPI(title="PPDDAND-SIMU", version="0.1.0-dev", docs_url=None, redoc_url=None, lifespan=lifespan)
+app = FastAPI(title="PPDDAND-SIMU", version="1.0.0-rc.1", docs_url=None, redoc_url=None, lifespan=lifespan)
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
