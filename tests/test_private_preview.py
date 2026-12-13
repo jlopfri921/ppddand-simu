@@ -51,7 +51,8 @@ with tempfile.TemporaryDirectory() as tmp:
     write("manifest",{"storage":"private_local","entries":[{"archive":"fixture.zip","path":"Cuadernillo.pdf","object_id":pd,"status":"inventoried"}]})
     write("images",{"documents":[{"archive":"fixture.zip","path":"Cuadernillo.pdf","document_sha256":pd,"status":"needs_review","pages":[{"page":1,"images":[{"object_id":im,"width":32,"height":24}]}]}]})
     write("audio",{"audio":[{"archive":"fixture.zip","path":"audio.wav","object_id":au,"duration_seconds":1,"detected_format":"wav","status":"needs_review"},{"archive":"different.zip","path":"other.wav","object_id":"b"*64,"duration_seconds":1,"detected_format":"wav","status":"needs_review"}]})
-    user={"id":1}
+    from teachers import TeacherPrincipal
+    user=TeacherPrincipal({"id":1,"roles":["manager"]},sha(b"synthetic session"))
     with patch.dict(os.environ,{"RELEASED_PRIVATE_ROOT":tmp}),patch.object(released.psycopg,"connect",return_value=FakeConnection()):
         page=released.preview(1,1,0,user)
         assert page.media_type=="image/png" and page.body.startswith(b"\x89PNG")
@@ -76,7 +77,8 @@ with tempfile.TemporaryDirectory() as tmp:
             def __exit__(self,*args):pass
             def execute(self,query,args):
                 self.row=None
-                if "FROM released_imports" in query and "JOIN" not in query:self.row=(1,)
+                if "SELECT id FROM teachers" in query or "SELECT 1 FROM teacher_sessions" in query:self.row=(1,)
+                elif "FROM released_imports" in query and "JOIN" not in query:self.row=(1,)
                 elif "SELECT revision,review_status" in query:self.row=(2,"reviewed","permitted","ordinary")
                 elif "SELECT 1 FROM released_media_transfers" in query:self.row=(1,) if tuple(args) in transfers else None
                 elif "SELECT 1 FROM subjects" in query:self.row=(1,)
