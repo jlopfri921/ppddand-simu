@@ -851,6 +851,17 @@ def render_report_content(draft,line,heading,field):
         else:
             for key,label in (("registered","Inscritos"),("submitted","Entregadas"),("evaluation_complete","Evaluaciones completas"),("global_score_eligible","Resultados válidos"),("mean_percent","Rendimiento medio (%)")):
                 field(label,stats[key])
+            line("Participación: entregadas / inscritos. Finalización: evaluaciones completas / entregadas. Media, mediana y dispersión: resultados globales elegibles.")
+            for key,label in (("participation_percent","Participación (%)"),("completion_percent","Corrección completada (%)"),("median_percent","Mediana (%)"),("population_sd_percent","Desviación típica poblacional (puntos porcentuales)")):
+                if key not in stats:field(label,"No consta en la revisión guardada")
+                elif stats[key] is None:field(label,"No disponible (privacidad o resultados insuficientes)")
+                else:field(label,stats[key])
+            line("Distribución de puntuaciones","Heading3")
+            if stats.get("distribution_suppressed") is True:line("Distribución suprimida por privacidad.")
+            elif stats.get("distribution_suppressed") is False and stats.get("distribution") is not None:
+                for band in stats["distribution"]:
+                    field(band["label"]+" %",band["count"])
+            else:line("Distribución no disponible en la revisión guardada.")
     if sections.get("competencies",True):
         number+=1
         heading(f"{number}. Indicadores curriculares y competenciales")
