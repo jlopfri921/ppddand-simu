@@ -384,6 +384,7 @@ class PortableExamUnit(BaseModel):
     model_config={"extra":"forbid"}
     title:str=Field(min_length=1,max_length=160)
     question_positions:list[int]=Field(min_length=1,max_length=100)
+    points_override:dict[int,Decimal]=Field(default_factory=dict,max_length=100)
     stimulus_key:str|None=Field(default=None,max_length=64)
     listening:PortableListening|None=None
     grouped_rubrics:list[PortableGroupedRubric]=Field(default_factory=list,max_length=20)
@@ -402,6 +403,9 @@ class PortableExam(BaseModel):
     instructions:str=Field(default="",max_length=12000)
     duration_minutes:int=Field(default=60,ge=5,le=240)
     mode:Literal["faithful","training"]="training"
+    show_timer:bool=True
+    show_progress:bool=True
+    warning_minutes:list[int]|None=Field(default=None,max_length=10)
     result_scale:Literal[10,100,500,1000]|None=None
     audio:list[PortableAudio]=Field(default_factory=list,max_length=20)
     package:LinkedQuestionPackage
@@ -418,8 +422,16 @@ class PortableExam(BaseModel):
         weights=[u.weight for u in self.units]
         if any(w is not None for w in weights) and (any(w is None for w in weights) or sum(w for w in weights if w is not None)!=100):
             raise ValueError("Los pesos deben sumar 100")
+        EvaluationPolicy(mode=self.mode,duration_minutes=self.duration_minutes,show_timer=self.show_timer,show_progress=self.show_progress,warning_minutes=self.warning_minutes if self.warning_minutes is not None else [n for n in (10,5,1) if n<self.duration_minutes])
         audio_refs=set()
         for unit in self.units:
+            grouped={p for g in unit.grouped_rubrics for p in g.question_positions}
+            if any(p not in unit.question_positions or p in grouped or not v.is_finite() or v<Decimal("0.01") or v>100 or v!=v.quantize(Decimal("0.01")) for p,v in unit.points_override.items()):
+                raise ValueError("Puntuaciones personalizadas incompatibles con la unidad")
+            for p,v in unit.points_override.items():
+                q=self.package.questions[p].question
+                if q.get("selection_score_rules") is not None and v!=Decimal(str(q["points"])):
+                    raise ValueError("Las reglas explícitas requieren conservar la puntuación original")
             if unit.listening:
                 p=unit.listening.audio_positions
                 if len(set(p))!=len(p) or any(i<0 or i>=len(self.audio) for i in p):
@@ -862,12 +874,12 @@ def import_exam_package(body:PortableExam,user=Depends(manager)):
                     groups.append(GroupedRubricInput(title=g.title,question_version_ids=[ids[p] for p in g.question_positions],rubric_version_id=rv,competency_only=g.competency_only))
                 listening=ListeningPolicy(**u.listening.model_dump(exclude={"audio_positions"}),media_ids=[audio_ids[p] for p in u.listening.audio_positions]) if u.listening else None
                 units.append(UnitInput(title=u.title,question_version_ids=[ids[p] for p in u.question_positions],listening=listening,
-                    stimulus_version_id=imported["stimulus_keys"].get(u.stimulus_key),weight=u.weight,grouped_rubrics=groups,
+                    stimulus_version_id=imported["stimulus_keys"].get(u.stimulus_key),weight=u.weight,grouped_rubrics=groups,points_override={ids[p]:v for p,v in u.points_override.items()},
                     geometries=u.geometries,expressions=u.expressions,charts=u.charts,tables=u.tables))
             model=CompositeModel(grade_code=body.grade_code,subject_id=imported["subject_id"],code=body.code,title=body.title,
                 instructions=body.instructions,result_scale=body.result_scale,units=units,
-                evaluation=EvaluationPolicy(mode=body.mode,duration_minutes=body.duration_minutes,
-                    warning_minutes=[n for n in (10,5,1) if n<body.duration_minutes]))
+                evaluation=EvaluationPolicy(mode=body.mode,duration_minutes=body.duration_minutes,show_timer=body.show_timer,show_progress=body.show_progress,
+                    warning_minutes=body.warning_minutes if body.warning_minutes is not None else [n for n in (10,5,1) if n<body.duration_minutes]))
             compose_units(conn,model)
             draft=WorkingDraft(subject_id=model.subject_id,title=model.title,payload=model.model_dump(mode="json",exclude_none=True))
             did=conn.execute("INSERT INTO exam_drafts(subject_id,owner_id,title,payload) VALUES (%s,%s,%s,%s) RETURNING id",
@@ -958,10 +970,10 @@ def export_working_exam(did:int,expected_revision:int,user=Depends(manager)):
             try:
                 model=CompositeModel.model_validate(row["payload"])
                 if model.subject_id!=row["subject_id"]:raise HTTPException(422,"Materia incompatible")
-                if model.evaluation.profile_version_id or not model.evaluation.show_timer or not model.evaluation.show_progress or model.evaluation.warning_minutes!=[n for n in (10,5,1) if n<model.evaluation.duration_minutes]:
+                if model.evaluation.profile_version_id:
                     raise HTTPException(422,"El formato portable actual no conserva esta configuración temporal")
-                if any(u.image_ids or u.points_override for u in model.units):
-                    raise HTTPException(422,"El exportador todavía no admite imágenes de unidad ni puntuaciones personalizadas")
+                if any(u.image_ids for u in model.units):
+                    raise HTTPException(422,"El exportador todavía no admite imágenes de unidad")
                 ids=[vid for u in model.units for vid in u.question_version_ids]
                 package=build_linked_export(conn,ids)
                 subject=conn.execute("SELECT code FROM subjects WHERE id=%s",(model.subject_id,)).fetchone()
@@ -990,8 +1002,8 @@ def export_working_exam(did:int,expected_revision:int,user=Depends(manager)):
                         rubric=PackageRubric.model_validate({k:v for k,v in dep["content"].items() if k in PackageRubric.model_fields})
                         groups.append(PortableGroupedRubric(title=g.title,question_positions=[ids.index(v) for v in g.question_version_ids],rubric=rubric,competency_only=g.competency_only))
                     listening=PortableListening(**u.listening.model_dump(exclude={"media_ids"}),audio_positions=[audio_ids.index(mid) for mid in u.listening.media_ids]) if u.listening else None
-                    units.append(PortableExamUnit(title=u.title,question_positions=positions,stimulus_key=stimulus_key,listening=listening,weight=u.weight,grouped_rubrics=groups,geometries=u.geometries,expressions=u.expressions,charts=u.charts,tables=u.tables))
-                result=PortableExam(schema_version=1,grade_code=model.grade_code,code=model.code,title=model.title,instructions=model.instructions,duration_minutes=model.evaluation.duration_minutes,mode=model.evaluation.mode,result_scale=model.result_scale,package=package,units=units,audio=audio)
+                    units.append(PortableExamUnit(title=u.title,question_positions=positions,points_override={ids.index(vid):v for vid,v in u.points_override.items()},stimulus_key=stimulus_key,listening=listening,weight=u.weight,grouped_rubrics=groups,geometries=u.geometries,expressions=u.expressions,charts=u.charts,tables=u.tables))
+                result=PortableExam(schema_version=1,grade_code=model.grade_code,code=model.code,title=model.title,instructions=model.instructions,duration_minutes=model.evaluation.duration_minutes,mode=model.evaluation.mode,show_timer=model.evaluation.show_timer,show_progress=model.evaluation.show_progress,warning_minutes=model.evaluation.warning_minutes,result_scale=model.result_scale,package=package,units=units,audio=audio)
                 prepare_exam_package(result)
             except ValidationError as exc:
                 raise HTTPException(422,"Borrador incompleto o incompatible con el formato portable") from exc
