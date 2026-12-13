@@ -141,6 +141,7 @@ jobs:
             sleep 2
           done
           curl -fsS --cacert /tmp/ppdd-ci-ca.crt https://localhost:8443/api/health
+          python3 tests/test_student_ingress.py https://localhost:8444 /tmp/ppdd-student-ca.crt https://localhost:8443 /tmp/ppdd-ci-ca.crt
           # Seed an administrator only inside the disposable CI database.
           CI_ADMIN_PASSWORD=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')
           docker compose exec -T -e CI_ADMIN_PASSWORD="$CI_ADMIN_PASSWORD" backend python -c "import os,psycopg; from security import hasher; c=psycopg.connect(); c.execute('INSERT INTO admin_credentials(id,password_hash,configured) VALUES (1,%s,true)',(hasher.hash(os.environ['CI_ADMIN_PASSWORD']),)); c.commit(); c.close()"
