@@ -21,6 +21,9 @@ permissions:
 jobs:
   policy:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 25
     env:
       POSTGRES_PASSWORD: ci-only

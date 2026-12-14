@@ -31,6 +31,54 @@ jobs:
             $content=Get-Content "$name-Simulador.bat" -Raw
             if ($content -notmatch ('-Action '+$action) -or $content -match 'ExecutionPolicy|down -v') { throw "Invalid launcher: $name" }
           }
+          foreach ($sample in @('Probar','Detener-Prueba')) {
+            $expected = if ($sample -eq 'Probar') { 'Preview' } else { 'StopPreview' }
+            $bat=Get-Content "$sample.bat" -Raw
+            if ($bat -notmatch ("-Action "+$expected) -or $bat -match 'ExecutionPolicy|down -v') { throw "Invalid sample launcher" }
+          }
       - name: Check shell syntax
         if: runner.os == 'Linux'
         run: sh -n scripts/start-local.sh
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: ppdd-preview-ci
+      POSTGRES_PASSWORD: ci-only-isolated-sample
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Load the local sample twice and verify its boundaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "$(docker volume ls -q --filter label=com.docker.compose.project=ppdd-preview-ci)"
+          docker compose up --wait --build db
+          docker compose build backend
+          docker compose run --rm --no-deps -T backend alembic upgrade head
+          docker compose run --rm --no-deps -T -v "$PWD/scripts/preview.py:/tmp/preview.py:ro" backend python - <<'PY'
+          import os,runpy,secrets,psycopg
+          from unittest.mock import patch
+          from security import verify
+          try:
+              runpy.run_path('/tmp/preview.py',run_name='__main__')
+          except SystemExit as exc:
+              assert 'Solo para el proyecto' in str(exc)
+          else:
+              raise AssertionError("Preview isolation flag required")
+          os.environ['PPDD_SAMPLE_MODE']='isolated-local-preview'
+          key=secrets.token_urlsafe(24)
+          with patch('getpass.getpass',return_value=key) as prompt:
+              for _ in range(2):
+                  runpy.run_path('/tmp/preview.py',run_name='__main__')
+              assert prompt.call_count==2
+          with psycopg.connect() as c:
+              row=c.execute("SELECT password_hash FROM teachers WHERE idea_id='docente'").fetchone()
+              assert row and verify(row[0],key)
+              for table,total in [('teachers',1),('training_groups',2),('exam_drafts',5),('bank_questions',100),('teacher_sessions',0),('admin_credentials',0),('convocations',0)]:
+                  assert c.execute('SELECT count(*) FROM '+table).fetchone()[0]==total, table
+          PY
+      - name: Remove synthetic preview
+        if: always()
+        run: docker compose down -v

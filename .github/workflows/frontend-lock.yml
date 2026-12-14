@@ -4,6 +4,7 @@ on:
   push:
     branches: [feature/initial-architecture]
     paths:
+      - .github/candidate-validation.json
       - frontend/package.json
       - frontend/package-lock.json
       - .github/workflows/frontend-lock.yml

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feature/initial-architecture]
-    paths: ['tools/build_source_package.py', 'tests/test_source_package.py', '.github/workflows/source-package.yml']
+    paths: ['.github/candidate-validation.json', 'tools/build_source_package.py', 'tests/test_source_package.py', '.github/workflows/source-package.yml']
 permissions:
   contents: read
 jobs:

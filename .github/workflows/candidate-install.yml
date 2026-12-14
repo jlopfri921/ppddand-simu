@@ -17,6 +17,9 @@ permissions:
 jobs:
   clean-install:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 20
     env:
       COMPOSE_PROJECT_NAME: ppdd-candidate-ci
@@ -85,7 +88,9 @@ jobs:
           done
           curl -fsS --cacert /tmp/ppdd-candidate-ca.crt https://localhost:18443/api/health
           python3 -m pip install pypdf==5.4.0
+          set -o pipefail
           python3 tests/candidate_admin.py https://localhost:18443 /tmp/ppdd-candidate-ca.crt | tee candidate-evidence/admin.txt
+          grep -Fx "Candidate complete concurrent classrooms passed" candidate-evidence/admin.txt
       - name: Remove disposable installation
         if: always()
         run: |

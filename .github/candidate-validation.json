@@ -24,5 +24,12 @@
     "institutional DNS, TLS trust and student network ACL",
     "approved data retention and backup custody"
   ],
-  "release_authorized": false
+  "release_authorized": false,
+  "preview": {
+    "purpose": "Local synthetic evaluation only",
+    "entry": "Probar.bat",
+    "exit": "Detener-Prueba.bat",
+    "collections": 5,
+    "questions": 100
+  }
 }

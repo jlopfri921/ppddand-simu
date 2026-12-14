@@ -856,7 +856,8 @@ SELECT format('SELECT %L, count(*), md5(coalesce(string_agg(md5(to_jsonb(t)::tex
     assert b"ai_correction_proposals|" in source and b"report_drafts|" in source
     for table in ("ai_correction_proposals","report_drafts"):
         assert int(db_command("psql","-X","-U","ppdd","-d","ppdd_candidate_restored","-At","-c","SELECT count(*) FROM "+table))>0
-    assert db_command("psql","-X","-U","ppdd","-d","ppdd_candidate_restored","-At","-c","SELECT version_num FROM alembic_version").strip()==b"0054"
+    expected_schema=json.loads((Path(__file__).resolve().parents[1]/".github"/"candidate-validation.json").read_text())["schema"]
+    assert db_command("psql","-X","-U","ppdd","-d","ppdd_candidate_restored","-At","-c","SELECT version_num FROM alembic_version").strip()==expected_schema.encode()
     print("Candidate complete database backup and restore fingerprints passed",flush=True)
     # Reopen the real HTTPS application against the restored database.
     import tempfile

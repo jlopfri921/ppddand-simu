@@ -24,3 +24,5 @@ resource-imports/
 *.wav
 *.ogg
 *.m4a
+prueba-gateway.crt
+prueba-student_gateway.crt

@@ -1,0 +1,25 @@
+# PPDDAND-SIMU · Prueba local para Windows
+
+Versión interna 1.0.0-rc.1 · esquema 0063 · Solo para datos ficticios. El simulador es independiente de la Junta de Andalucía.
+
+## Primer inicio
+
+1. Abre Docker Desktop con contenedores Linux. Necesitas Docker Compose 2.24.4 o posterior y conexión a Internet para construir las imágenes. Deja libres los puertos 8443 y 8444.
+2. Extrae el ZIP completo en una carpeta nueva, por ejemplo C:\SimuladorPrueba. Abre la carpeta ppddand-simu. Ejecuta Probar.bat desde allí. Si la directiva de PowerShell bloquea el script, revísalo con el responsable del equipo. No desactives la directiva.
+3. Espera a que se construyan los contenedores. Elige una contraseña exclusiva de 12 a 256 caracteres para el usuario docente y repítela. Mientras la escribes no se muestran caracteres.
+4. El lanzador extrae las dos autoridades públicas locales de Caddy y muestra sus huellas SHA-256. Comprueba su procedencia y contrasta las huellas con Get-FileHash antes de confiar en ellas. En un perfil de pruebas autorizado, usa el almacén de certificados del usuario de pruebas. Los archivos son prueba-gateway.crt y prueba-student_gateway.crt. No ignores advertencias HTTPS. Al terminar el ensayo retira la confianza en ambas autoridades del perfil de pruebas.
+5. Entra en https://localhost:8443 y pulsa Acceso docente. El usuario es docente. Usa la clave del paso 3. Selecciona Gestor.
+
+## Recorrido recomendado
+
+- En el escritorio abre Mis borradores. Hay cinco exámenes de 20 preguntas para 2.º de ESO. En el constructor abre La Campiña en cifras. Revisa las unidades y la vista previa.
+- En Creación guiada prueba el ejemplo del museo. Incluye una pregunta automática y una abierta con rúbrica. Cambia el diseño entre Clásico y Moderno en los datos generales.
+- En Generar desde el banco desmarca Solo validadas para ver el material de prueba. La colección de muestra se deja como borrador para revisión docente.
+- Vuelve al escritorio y explora los perfiles. Aplicación y corrección no tendrán encargos hasta preparar una convocatoria. Los grupos 2 ESO A y B están disponibles en 2026-2027.
+- https://localhost:8444 es el ingreso independiente del alumnado. Necesita una convocatoria abierta y tarjetas generadas para esa sesión. La clave docente no es una tarjeta de alumno. No hay convocatorias abiertas al instalar la muestra.
+
+## Detener y volver a entrar
+
+Ejecuta Detener-Prueba.bat. Vuelve a abrir Probar.bat en la misma carpeta para conservar los cambios. La prueba mantiene un proyecto Compose propio, identificado a partir de .env.preview. Conserva el archivo en privado y no lo modifiques ni lo compartas. No se crean cuentas de administrador ni se activa Ollama. Evita usar a la vez otra instalación de localhost en los mismos puertos.
+
+Para el procedimiento completo de centro, incluido el alta del administrador y la recuperación, consulta docs/INSTALLATION.md. El lanzador Iniciar-Simulador.bat pertenece a esa instalación separada. No uses la muestra para datos reales.
