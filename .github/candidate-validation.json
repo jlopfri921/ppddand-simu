@@ -30,6 +30,7 @@
     "entry": "Probar.bat",
     "exit": "Detener-Prueba.bat",
     "collections": 5,
-    "questions": 100
+    "questions": 100,
+    "atomic_setup": true
   }
 }

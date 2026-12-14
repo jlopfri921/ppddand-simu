@@ -925,20 +925,25 @@ class StarterConfirmation(BaseModel):
 
 @router.post("/exam-drafts/starter-mat",status_code=201)
 def install_starter(body:StarterConfirmation,user=Depends(manager)):
+    return load_starter(body,user)
+
+def load_starter(body:StarterConfirmation,user,*,transaction=None):
     from pathlib import Path
     exam=PortableExam.model_validate_json(Path(__file__).with_name(f"starter_{body.collection}.json").read_bytes())
-    return persist_package(exam,user,starter=True)
+    return persist_package(exam,user,starter=True,transaction=transaction)
 
 @router.post("/workspace/guide/{revision}/finish",status_code=201)
 def finish_guide(revision:int,body:PortableExam,user=Depends(manager)):
     if revision<1:raise HTTPException(422,"Primero guarda la guía")
     return persist_package(body,user,guide_revision=revision)
 
-def persist_package(body:PortableExam,user,*,starter=False,guide_revision=None):
+def persist_package(body:PortableExam,user,*,starter=False,guide_revision=None,transaction=None):
+    from contextlib import nullcontext
     from pydantic import ValidationError
     payloads,prepared_audio,unit_payloads=prepare_exam_package(body)
     try:
-        with psycopg.connect() as conn:
+        # Only the local preview loader supplies an existing transaction.
+        with (psycopg.connect() if transaction is None else nullcontext(transaction)) as conn:
             recheck_teacher_write(conn,user)
             if guide_revision is not None:
                 import hashlib,json

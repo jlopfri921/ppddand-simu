@@ -24,6 +24,10 @@ La administración técnica es independiente de las cuentas docentes. Los permis
 
 React + TypeScript + Vite, FastAPI + Python, PostgreSQL + Alembic, Nginx y Docker Compose. HTTPS local mediante Caddy. Ollama opcional, desactivado por defecto. Los recursos privados autorizados pueden montarse en solo lectura.
 
+## Probar en Windows con datos ficticios
+
+Con Docker Desktop en modo Linux, extrae el ZIP completo en una carpeta nueva y abre `Probar.bat`. Elige una clave privada para **docente** y sigue la [guía de prueba](LEEME-PRUEBA.md) antes de acceder. Encontrarás dos grupos y cinco borradores con 100 actividades en total. El lanzador utiliza un proyecto Docker separado. Para detenerlo conservando los cambios, usa `Detener-Prueba.bat`.
+
 ## Inicio local
 
 Seguir íntegramente la [guía de instalación](docs/INSTALLATION.md). Requiere Docker y Compose v2 compatible, configuración de .env con secreto propio y confianza explícita en la CA local. Desde la raíz:

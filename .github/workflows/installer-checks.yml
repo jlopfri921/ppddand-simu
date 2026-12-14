@@ -5,6 +5,9 @@ on:
     branches: [feature/initial-architecture]
     paths:
       - 'scripts/**'
+      - tests/preview_install.py
+      - tests/launcher.ps1
+      - backend/exams.py
       - '*.bat'
       - .env.example
       - .github/workflows/installer-checks.yml
@@ -36,6 +39,13 @@ jobs:
             $bat=Get-Content "$sample.bat" -Raw
             if ($bat -notmatch ("-Action "+$expected) -or $bat -match 'ExecutionPolicy|down -v') { throw "Invalid sample launcher" }
           }
+      - name: Exercise local launcher with simulated Docker
+        shell: pwsh
+        run: ./tests/launcher.ps1
+      - name: Exercise Windows PowerShell used by the BAT
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./tests/launcher.ps1
       - name: Check shell syntax
         if: runner.os == 'Linux'
         run: sh -n scripts/start-local.sh
@@ -57,28 +67,7 @@ jobs:
           docker compose up --wait --build db
           docker compose build backend
           docker compose run --rm --no-deps -T backend alembic upgrade head
-          docker compose run --rm --no-deps -T -v "$PWD/scripts/preview.py:/tmp/preview.py:ro" backend python - <<'PY'
-          import os,runpy,secrets,psycopg
-          from unittest.mock import patch
-          from security import verify
-          try:
-              runpy.run_path('/tmp/preview.py',run_name='__main__')
-          except SystemExit as exc:
-              assert 'Solo para el proyecto' in str(exc)
-          else:
-              raise AssertionError("Preview isolation flag required")
-          os.environ['PPDD_SAMPLE_MODE']='isolated-local-preview'
-          key=secrets.token_urlsafe(24)
-          with patch('getpass.getpass',return_value=key) as prompt:
-              for _ in range(2):
-                  runpy.run_path('/tmp/preview.py',run_name='__main__')
-              assert prompt.call_count==2
-          with psycopg.connect() as c:
-              row=c.execute("SELECT password_hash FROM teachers WHERE idea_id='docente'").fetchone()
-              assert row and verify(row[0],key)
-              for table,total in [('teachers',1),('training_groups',2),('exam_drafts',5),('bank_questions',100),('teacher_sessions',0),('admin_credentials',0),('convocations',0)]:
-                  assert c.execute('SELECT count(*) FROM '+table).fetchone()[0]==total, table
-          PY
+          docker compose run --rm --no-deps -T -v "$PWD/scripts/preview.py:/tmp/preview.py:ro" -e PREVIEW_SCRIPT=/tmp/preview.py backend python - < tests/preview_install.py
       - name: Remove synthetic preview
         if: always()
         run: docker compose down -v

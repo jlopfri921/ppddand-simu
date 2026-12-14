@@ -18,6 +18,13 @@ Versión interna 1.0.0-rc.1 · esquema 0063 · Solo para datos ficticios. El sim
 - Vuelve al escritorio y explora los perfiles. Aplicación y corrección no tendrán encargos hasta preparar una convocatoria. Los grupos 2 ESO A y B están disponibles en 2026-2027.
 - https://localhost:8444 es el ingreso independiente del alumnado. Necesita una convocatoria abierta y tarjetas generadas para esa sesión. La clave docente no es una tarjeta de alumno. No hay convocatorias abiertas al instalar la muestra.
 
+## Si algo se interrumpe
+
+- Si se corta la primera carga de los cinco exámenes, vuelve a ejecutar Probar.bat. La creación del docente, los dos grupos y las actividades se confirma en conjunto. Si el corte fue anterior a la confirmación, el programa volverá a solicitar una contraseña.
+- Si Docker aún está arrancando, espera a que el motor esté disponible. Si los puertos están ocupados, detén la otra instalación con su propio lanzador antes de repetir.
+- Si la muestra ya funciona, continúa usando la misma carpeta. Una extracción nueva, sin el archivo .env.preview anterior, inicia una muestra distinta. No borres la carpeta anterior ni los volúmenes para resolver un error de acceso.
+- Si necesitas ayuda, comparte el mensaje de error sin incluir tu clave, datos de aula, certificados ni archivos .env.
+
 ## Detener y volver a entrar
 
 Ejecuta Detener-Prueba.bat. Vuelve a abrir Probar.bat en la misma carpeta para conservar los cambios. La prueba mantiene un proyecto Compose propio, identificado a partir de .env.preview. Conserva el archivo en privado y no lo modifiques ni lo compartas. No se crean cuentas de administrador ni se activa Ollama. Evita usar a la vez otra instalación de localhost en los mismos puertos.

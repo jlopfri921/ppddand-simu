@@ -35,17 +35,17 @@ def prepare():
         for group in ("2 ESO A", "2 ESO B"):
             conn.execute("""INSERT INTO training_groups(year_id,name,capacity,exceptional_authorized,grade_code)
                 VALUES(%s,%s,30,false,'eso_2')""", (year, group))
-        conn.execute("INSERT INTO security_audit(event) VALUES (%s)", (MARK,))
         token = teachers.digest(secrets.token_urlsafe(32))
         conn.execute("INSERT INTO teacher_sessions VALUES (%s,%s,now()+interval '5 minutes')", (token, uid))
-    try:
         user = teachers.TeacherPrincipal(dict(id=uid, roles=ROLES), token)
         for key in ("mat", "len", "eng", "fra", "costa"):
-            result = exams.install_starter(exams.StarterConfirmation(confirmed=True, collection=key), user)
-            print(key, result["question_count"], "actividades")
-    finally:
-        with psycopg.connect() as conn:
-            conn.execute("DELETE FROM teacher_sessions WHERE token_hash=%s", (token,))
+            result = exams.load_starter(exams.StarterConfirmation(confirmed=True, collection=key),
+                                        user, transaction=conn)
+            if result["question_count"] != 20:
+                raise RuntimeError("Coleccion de prueba incompleta")
+        conn.execute("DELETE FROM teacher_sessions WHERE token_hash=%s", (token,))
+        conn.execute("INSERT INTO security_audit(event) VALUES (%s)", (MARK,))
+    print("Muestra preparada. 2 grupos, 5 borradores y 100 actividades.")
 
 
 if __name__ == "__main__":
