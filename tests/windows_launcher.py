@@ -10,8 +10,9 @@ import tempfile
 
 
 def fake(args):
-    with open("calls.jsonl","a") as out:
-        print(json.dumps(args), file=out)
+    # Compose and the validator run concurrently on opposite sides of a pipe.
+    with tempfile.NamedTemporaryFile(mode="w", dir=".", suffix=".call", delete=False) as out:
+        json.dump(args, out)
     if args[0]=="info" or args==["compose","version"]:
         return
     if args[0]=="run":
@@ -42,12 +43,13 @@ def check():
         (dest/"docker.cmd").write_text(f'@"{sys.executable}" stub.py %*\n@exit /b %errorlevel%\n')
         def run(name,unsafe=False):
             env=dict(os.environ,TEST_BIND="0.0.0.0" if unsafe else "127.0.0.1")
-            (dest/"calls.jsonl").write_text("")
+            for record in dest.glob("*.call"):
+                record.unlink()
             result=subprocess.run(["cmd.exe","/d","/c",name+".bat"],cwd=dest,env=env,
                                   input=b"\r\n",stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=60)
             print(result.stdout.decode(errors="replace"),flush=True)
             assert bool(result.returncode)==unsafe, (name,result.returncode)
-            return [json.loads(x) for x in (dest/"calls.jsonl").read_text().splitlines()]
+            return [json.loads(record.read_text()) for record in dest.glob("*.call")]
         first=run("Probar")
         assert not (dest/".env").exists()
         config=(dest/".env.preview").read_bytes()
