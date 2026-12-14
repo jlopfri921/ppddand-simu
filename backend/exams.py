@@ -929,12 +929,29 @@ def install_starter(body:StarterConfirmation,user=Depends(manager)):
     exam=PortableExam.model_validate_json(Path(__file__).with_name(f"starter_{body.collection}.json").read_bytes())
     return persist_package(exam,user,starter=True)
 
-def persist_package(body:PortableExam,user,*,starter=False):
+@router.post("/workspace/guide/{revision}/finish",status_code=201)
+def finish_guide(revision:int,body:PortableExam,user=Depends(manager)):
+    if revision<1:raise HTTPException(422,"Primero guarda la guía")
+    return persist_package(body,user,guide_revision=revision)
+
+def persist_package(body:PortableExam,user,*,starter=False,guide_revision=None):
     from pydantic import ValidationError
     payloads,prepared_audio,unit_payloads=prepare_exam_package(body)
     try:
         with psycopg.connect() as conn:
             recheck_teacher_write(conn,user)
+            if guide_revision is not None:
+                import hashlib,json
+                fingerprint=hashlib.sha256(json.dumps(body.model_dump(mode="json"),sort_keys=True).encode()).hexdigest()
+                state=conn.execute("""SELECT revision,content FROM teacher_workspace
+                    WHERE owner_id=%s AND area='guide' FOR UPDATE""",(user["id"],)).fetchone()
+                if not state or state[0]!=guide_revision or not state[1].get("items"):
+                    # Retry after losing the HTTP response. Never recreate the resources.
+                    if state and state[0]==guide_revision+1 and state[1].get("digest")==fingerprint:
+                        existing=conn.execute("SELECT id FROM exam_drafts WHERE owner_id=%s AND id=%s",
+                            (user["id"],state[1].get("lastDraftId"))).fetchone()
+                        if existing:return {"id":existing[0],"status":"draft","recovered":True}
+                    raise HTTPException(409,"Otra pestaña ha cambiado o finalizado la guía. Consulta Mis borradores antes de repetir.")
             if starter:
                 # The shared bank must only receive one copy, even with concurrent managers.
                 conn.execute("SELECT pg_advisory_xact_lock(62104,1)")
@@ -975,6 +992,10 @@ def persist_package(body:PortableExam,user,*,starter=False):
             draft=WorkingDraft(subject_id=model.subject_id,title=model.title,payload=model.model_dump(mode="json",exclude_none=True))
             did=conn.execute("INSERT INTO exam_drafts(subject_id,owner_id,title,payload) VALUES (%s,%s,%s,%s) RETURNING id",
                 (draft.subject_id,user["id"],draft.title,Jsonb(draft.payload))).fetchone()[0]
+            if guide_revision is not None:
+                conn.execute("""UPDATE teacher_workspace SET revision=revision+1,content=%s
+                    WHERE owner_id=%s AND area='guide'""",
+                    (Jsonb({"lastDraftId":did,"digest":fingerprint}),user["id"]))
             conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"exam_package_imported:{did}:teacher:{user['id']}",))
     except ValidationError as exc:
         raise HTTPException(422,"Configuración de prueba incompatible") from exc

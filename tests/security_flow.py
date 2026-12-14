@@ -848,8 +848,45 @@ for classroom_count in (2,4,6,10):
         assert len(snapshot["participants"])==30
         assert all(p["started"] and p["answered"]==1 and not p["submitted"] for p in snapshot["participants"])
     print(f"MULTI LOAD CI classrooms={classroom_count} n={len(active)} workers={workers} elapsed={elapsed:.3f}s login median={median(e[3] for e in active):.3f}s max={max(e[3] for e in active):.3f}s save median={median(saves):.3f}s max={max(saves):.3f}s",flush=True)
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        list(pool.map(lambda entry:call(entry[2],"/api/student/submit","POST",{}),active))
+    if classroom_count==6:
+        # Keep the other scenarios simultaneous. Here every room has both
+        # submitted and active participants during the first two waves.
+        submission_times=[]
+        for wave in range(3):
+            def staggered(entry):
+                mid,pos,pupil,_=entry
+                cohort=(pos-1)%3
+                if cohort<wave:return None
+                if cohort>wave:
+                    call(pupil,"/api/student/heartbeat","POST",{})
+                    return None
+                started=perf_counter()
+                assert call(pupil,"/api/student/submit","POST",{})["submitted"]
+                duration=perf_counter()-started
+                if pos<=3:
+                    assert call(pupil,"/api/student/submit","POST",{})["submitted"]
+                    call(pupil,"/api/student/answers/"+qid2,"PUT",{"text":"Tardía"},409)
+                return duration
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                submission_times.extend(t for t in pool.map(staggered,active) if t is not None)
+                def reconcile(entry):
+                    mid,pos,pupil,_=entry
+                    state=call(pupil,"/api/student/exam")
+                    assert state["submitted"]==((pos-1)%3<=wave)
+                    assert state["answers"][qid2]["text"]==f"CI multicurso {mid}-{pos}"
+                list(pool.map(reconcile,active))
+            for _,path,_ in fixtures:
+                observed=call(applicator,path+"/supervision")["participants"]
+                assert len(observed)==30 and sum(bool(p["submitted"]) for p in observed)==10*(wave+1)
+        assert len(submission_times)==180
+        print("Staggered submission and isolation passed",json.dumps({
+            "classrooms":6,"waves":3,"participants":180,"reads":540,
+            "median_ms":round(median(submission_times)*1000,1),
+            "p95_ms":round(sorted(submission_times)[170]*1000,1),
+            "max_ms":round(max(submission_times)*1000,1)}),flush=True)
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            list(pool.map(lambda entry:call(entry[2],"/api/student/submit","POST",{}),active))
     for _,path,_ in fixtures:
         assert all(p["submitted"] for p in call(applicator,path+"/supervision")["participants"])
         call(applicator,path+"/close","POST",{})
@@ -2055,6 +2092,23 @@ assert list(saved_whole["payload"]["units"][0]["points_override"].values())==["2
 # Imported questions must not acquire original validated provenance.
 call(teacher,draft_path+"/"+str(created_whole["id"])+"/export-package?expected_revision=1",expected=422)
 print("Whole-exam prevalidation, permissions and persisted configuration passed",flush=True)
+
+# A lost finish response must not duplicate a draft, question or stimulus.
+guide="/api/teacher/workspace/guide"
+current_guide=call(teacher,guide)
+revision=call(teacher,guide,"PUT",{"revision":current_guide["revision"],"content":{"items":[{"prompt":"CI"}]}})["revision"]
+finish=guide+"/"+str(revision)+"/finish"
+sample={**whole,"code":"CI-ATOMIC-GUIDE"}
+call(applicator,finish,"POST",sample,403)
+saved=call(teacher,finish,"POST",sample,201)
+counts_after=call(teacher,bankpath+"/inventory")["counts"]
+assert call(teacher,finish,"POST",sample,201)=={"id":saved["id"],"status":"draft","recovered":True}
+call(teacher,finish,"POST",{**sample,"title":"Cambio en otra pestaña"},409)
+call(teacher,guide,"PUT",{"revision":revision,"content":{}},409)
+receipt=call(teacher,guide)
+assert receipt["revision"]==revision+1 and receipt["content"]["lastDraftId"]==saved["id"]
+assert call(teacher,bankpath+"/inventory")["counts"]==counts_after
+print("Guided exam finish, replay and stale workspace checks passed",flush=True)
 
 # Exercise the common quota using a disposable manager, isolated from other fixtures.
 quota_staff=call(admin,"/api/admin/teachers","POST",{"idea_id":"ci_quota_manager","email":"quota@example.invalid","roles":["manager"]},201)

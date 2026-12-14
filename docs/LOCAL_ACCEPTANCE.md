@@ -1,13 +1,18 @@
-# Ensayo local de aceptación — candidata interna 01
+# Ensayo local de aceptación · 1.0.0-rc.1
 
-Referencia exacta: 12eb4759eb00915464946f6dc10eb1561834cc44. Versión 1.0.0-rc.1, esquema 0061. Uso sintético, sin publicación ni exposición a Internet. Este protocolo posterior se consulta por separado de la copia de código nominada.
+La referencia 12eb4759eb00915464946f6dc10eb1561834cc44 con esquema 0061 es histórica. Para ensayar el esquema 0063, fije la revisión de desarrollo que se va a probar y anote su SHA antes de empezar. Una revisión de trabajo no equivale a una candidata aprobada. Use solo datos ficticios en un entorno aislado.
 
 ## Preparación
 
 En una copia de trabajo nueva y autorizada del repositorio, ejecutar:
 
 ```powershell
-git checkout --detach 12eb4759eb00915464946f6dc10eb1561834cc44
+git fetch origin feature/initial-architecture
+if ($LASTEXITCODE -ne 0) { throw "No se pudo obtener la rama" }
+$revision = git rev-parse --verify "FETCH_HEAD^{commit}"
+if ($LASTEXITCODE -ne 0) { throw "Revisión no disponible" }
+git checkout --detach $revision
+if ($LASTEXITCODE -ne 0) { throw "No se pudo fijar la revisión" }
 git rev-parse HEAD
 docker version
 docker compose version
@@ -22,7 +27,7 @@ Registrar fecha, SHA, SO, versiones Docker/Compose, RAM/CPU y navegador, sin sec
 
 | ID | Actuación | Resultado esperado |
 |---|---|---|
-| L01 | Arranque HTTPS y health | PostgreSQL disponible, esquema 0061, certificado verificado |
+| L01 | Arranque HTTPS y health | PostgreSQL disponible, esquema 0063, certificado verificado |
 | L02 | Inicializar admin y recuperación | 25 códigos privados, acceso solo tras enrolamiento |
 | L03 | Configurar centro ficticio, curso y grupo | Identidad visible y aviso no oficial |
 | L04 | Crear gestor, aplicador, corrector, analista e informes | Activación independiente, permisos y denegaciones coherentes |
@@ -36,6 +41,15 @@ Registrar fecha, SHA, SO, versiones Docker/Compose, RAM/CPU y navegador, sin sec
 | L12 | Reiniciar y comprobar datos | Configuración, resultados e informes conservados |
 
 No reutilizar credenciales entre perfiles. Crear otra cohorte pequeña para comprobar supresión. Comparar puntuaciones con cálculo manual previamente anotado.
+
+## Comprobaciones adicionales del esquema 0063
+
+- E2 y E3. Previsualizar una copia de grupos entre dos cursos y verificar que no modifica el destino hasta confirmar. Probar altas colectivas, rechazo de duplicados y revocación de sesiones tras cambiar permisos.
+- E4. Abrir la guía en dos pestañas. Guardar en una, editar en la otra y comprobar que el aviso de conflicto protege la primera versión. Descargar la copia privada de la segunda y recuperarla en una guía de prueba. El archivo incluye soluciones. No adjuntarlo al registro de incidencias.
+- E4. Guardar la visita al museo con las dos actividades. Tras una pérdida de confirmación, repetir el guardado sin editar y comprobar que solo existe un borrador con sus dos preguntas. Comprobar la papelera y la restauración independiente.
+- E5. Comprobar que los modelos A, B y C conservan preguntas y recursos. Programar dos grupos y verificar que ambos siguen cerrados. Probar las dos plantillas con sus cuentas ficticias.
+- E6 y E7. Escalonar las entregas y comprobar que la supervisión distingue los puestos activos de los entregados en cada aula.
+- E10. La prueba con Ollama real se aplaza por decisión del titular. Mantenerla pendiente y documentar por separado la corrección manual con la integración desactivada.
 
 ## Revisión visual y accesibilidad
 

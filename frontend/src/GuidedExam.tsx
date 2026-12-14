@@ -10,6 +10,19 @@ const subjects={
 type Subject=keyof typeof subjects
 const fresh=()=>({prompt:"",kind:"single_choice",answers:["","",""],correct:0,criterion:"",skill:"",knowledge:"",process:"",extra:[] as string[],levels:["No hay evidencia pertinente.","",""]})
 type Item=ReturnType<typeof fresh>
+type Guide={subject:Subject;title:string;text:string;minutes:number;visual:string;items:Item[];pos:number;step:number}
+function complete(x:Item){
+ return !!x.prompt.trim()&&!!x.criterion&&!!x.skill.trim()&&(x.kind==="open_text"?x.levels.every(v=>v.trim()):x.answers.every(v=>v.trim())&&new Set(x.answers.map(v=>v.trim().toLowerCase())).size===3)
+}
+function compatible(c:Guide){
+ const str=(v:string,n:number)=>typeof v==="string"&&v.length<=n
+ const criterion=(v:string)=>str(v,110)&&/^[1-9]\d?\.[1-9]\d? /.test(v)
+ return c&&typeof c.subject==="string"&&Object.hasOwn(subjects,c.subject)&&str(c.title,160)&&str(c.text,12000)&&Number.isFinite(c.minutes)&&["modern","classic"].includes(c.visual)&&
+  [0,1,2].includes(c.step)&&Number.isInteger(c.pos)&&Array.isArray(c.items)&&c.items.length<=100&&!!c.items[c.pos]&&
+  c.items.every(x=>x&&str(x.prompt,4000)&&str(x.skill,160)&&str(x.knowledge,300)&&str(x.process,300)&&["single_choice","open_text"].includes(x.kind)&&[0,1,2].includes(x.correct)&&
+   (x.criterion===""||criterion(x.criterion))&&Array.isArray(x.extra)&&x.extra.length<20&&x.extra.every(criterion)&&
+   [x.answers,x.levels].every(a=>Array.isArray(a)&&a.length===3&&a.every(v=>str(v,1000))))
+}
 function build(item:Item,index:number){
  const criterion=item.criterion.split(" ")[0]
  const competency="CE"+criterion.split(".")[0]
@@ -31,19 +44,34 @@ export default function GuidedExam({open}:{open:()=>void}){
  const [loaded,enable]=useState(false),[sync,status]=useState("Recuperando trabajo…")
  const [custom,setCustom]=useState("")
  const [removed,remember]=useState<{item:Item;pos:number}|null>(null)
+ const attempt=useRef("")
  const rev=useRef(0),last=useRef(""),chain=useRef(Promise.resolve()),conflict=useRef(false)
  const snapshot=JSON.stringify({subject,title,text,minutes,visual,items,pos,step})
+ function restore(c:Guide,fromFile=false){
+  if(!compatible(c))throw Error("La copia no tiene un formato compatible.")
+  setSubject(c.subject);setTitle(c.title);setText(c.text);time(c.minutes);design(c.visual);setItems(c.items);select(c.pos)
+  go(fromFile?0:c.step);remember(null);setCustom("");attempt.current=""
+ }
+ async function upload(file?:File){
+  if(!file)return
+  try{
+   if(file.size>512*1024)throw Error("La guía supera 512 KiB.")
+   const copy=JSON.parse(await file.text())
+   if(!compatible(copy))throw Error("La copia no tiene un formato compatible.")
+   if(!window.confirm("¿Cargar esta copia en la guía? Sustituirá el trabajo en curso al autoguardarse. Los exámenes ya creados se conservan."))return
+   restore(copy,true);notify("Copia cargada. Revisa las actividades antes de guardarlas en el banco.")
+  }catch{notify("No se pudo cargar la copia. Selecciona una guía JSON válida de hasta 512 KiB.")}
+ }
  useEffect(()=>{
   let alive=true
   request("workspace/guide").then(r=>{
    if(!alive)return
    const c=r.content;rev.current=r.revision
    if(c.items){
-    if(typeof c.title!=="string"||typeof c.text!=="string"||!Number.isInteger(c.pos)||![0,1,2].includes(c.step)||!Array.isArray(c.items)||!c.items[c.pos]||!Object.hasOwn(subjects,c.subject)||!c.items.every((i:Item)=>[i.prompt,i.criterion,i.skill,i.process,i.knowledge].every(v=>typeof v==="string")&&[i.answers,i.levels,i.extra].every(a=>Array.isArray(a)&&a.every(v=>typeof v==="string"))&&i.answers.length===3&&i.levels.length===3))throw Error("La copia no tiene un formato compatible.")
-    setSubject(c.subject);setTitle(c.title);setText(c.text);time(c.minutes);design(c.visual);setItems(c.items);select(c.pos);go(c.step)
+    restore(c)
     last.current=JSON.stringify({subject:c.subject,title:c.title,text:c.text,minutes:c.minutes,visual:c.visual,items:c.items,pos:c.pos,step:c.step})
    }else last.current=snapshot
-   status(c.items?"Trabajo recuperado":"Autoguardado disponible");enable(true)
+   status(c.items?"Trabajo recuperado":Number.isInteger(c.lastDraftId)?"Último borrador creado · "+c.lastDraftId+" · Disponible en el constructor":"Autoguardado disponible");enable(true)
   }).catch(e=>status(e.message))
   return ()=>{alive=false}
  },[])
@@ -74,9 +102,30 @@ export default function GuidedExam({open}:{open:()=>void}){
   const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=""}
   window.addEventListener("beforeunload",warn);return ()=>window.removeEventListener("beforeunload",warn)
  },[sync,busy])
+ async function retry(){
+  if(busy)return
+  lock(true)
+  try{
+   const current=await request("workspace/guide")
+   if(current.revision!==rev.current){
+    status("Cambios sin guardar. Hay otra versión en el servidor. Copia tu trabajo antes de recargar.")
+    return
+   }
+   conflict.current=false;last.current=""
+   await persist(snapshot)
+  }catch{status("Cambios sin guardar. No hay conexión con el servidor.")}
+  finally{lock(false)}
+ }
+ function download(){
+  const url=URL.createObjectURL(new Blob([snapshot],{type:"application/json"}))
+  const link=document.createElement("a")
+  link.href=url;link.download="guia-docente-privada.json";link.click()
+  setTimeout(()=>URL.revokeObjectURL(url),1000)
+ }
  const item=items[pos],manual=item.kind==="open_text"
  const patch=(v:Partial<Item>)=>setItems(items.map((x,i)=>i===pos?{...x,...v}:x))
- const ready=!!item.prompt.trim()&&!!item.criterion&&!!item.skill.trim()&&(manual?item.levels.every(x=>x.trim()):item.answers.every(x=>x.trim())&&new Set(item.answers.map(x=>x.trim().toLowerCase())).size===3)
+ const ready=complete(item)
+ const incomplete=items.findIndex(x=>!complete(x))
  const choices=[...new Set([...subjects[subject],...items.flatMap(i=>[i.criterion,...i.extra]).filter(Boolean)])]
  function example(){
   setSubject("MAT");setTitle("Una visita al museo");time(15)
@@ -89,28 +138,37 @@ export default function GuidedExam({open}:{open:()=>void}){
  }
  async function save(){
   if(busy||done)return
+  if(incomplete>=0){select(incomplete);go(1);notify("Completa esta actividad antes de guardar.");return}
   lock(true);notify("Guardando…")
   try{
    await persist(snapshot)
    if(conflict.current)throw Error("No se pudo sincronizar la guía. Conserva los cambios antes de recargar.")
    const data=items.map(build)
-   const payload={schema_version:1,grade_code:"eso_2",visual_template:visual,title:title.trim(),code:subject+"-"+Date.now(),duration_minutes:minutes,mode:"training",
+   if(!attempt.current)attempt.current=subject+"-"+Date.now()
+   const payload={schema_version:1,grade_code:"eso_2",visual_template:visual,title:title.trim(),code:attempt.current,duration_minutes:minutes,mode:"training",
     package:{schema_version:2,subject_code:subject,rights_confirmed:true,questions:data.map(x=>x.entry),
      rubrics:Object.fromEntries(data.flatMap((x,i)=>x.entry.rubric_key?[["r"+i,x.rubric]]:[]))},
     units:[{title:title.trim(),question_positions:items.map((_,i)=>i)}]}
-   const response=await fetch("/api/teacher/exam-drafts/import-package",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload,
+   const response=await fetch("/api/teacher/workspace/guide/"+rev.current+"/finish",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload,
     package:{...payload.package,stimuli:{base:{title:title.trim(),text:text.trim()}},questions:data.map(x=>({...x.entry,stimulus_key:"base"}))},
     units:[{...payload.units[0],stimulus_key:"base"}]})})
    const result=await response.json()
    if(!response.ok)throw Error(typeof result.detail==="string"?result.detail:"Revisa los datos y la materia activa.")
-   await persist("{}");finish(true);notify("Borrador "+result.id+" creado. Las actividades y rúbricas están en el banco. En el constructor pulsa Mis borradores.")
-  }catch(e){notify(e instanceof Error?e.message:"Comprueba Mis borradores antes de repetir.")}
+   status("Trabajo finalizado");finish(true);notify("Borrador "+result.id+" creado. Las actividades y rúbricas están en el banco. En el constructor pulsa Mis borradores.")
+  }catch(e){notify(e instanceof TypeError||e instanceof SyntaxError?"Sin confirmación del servidor. Vuelve a pulsar Guardar para comprobar el resultado sin duplicar la prueba.":(e as Error).message)}
   finally{lock(false)}
  }
  return <div className="guided"><h2>Creación guiada · 2.º ESO</h2>
  <p>Una actividad o un examen con un estímulo común. Para varias unidades o audios, continúa en el constructor.</p>
  <p role="status">{sync}</p>
- {!loaded?null:done?<button onClick={open}>Ir al constructor</button>:<form onSubmit={e=>{e.preventDefault();if(step===0)go(1);else if(step===1&&ready)go(2);else if(step===2)void save()}}>
+ {conflict.current&&<aside role="alert"><p>Conserva una copia privada antes de salir. El archivo incluye las soluciones.</p>
+ <button type="button" disabled={busy} onClick={()=>void retry()}>Reintentar guardado</button>
+ <button type="button" onClick={download}>Descargar copia de la guía</button></aside>}
+ {loaded&&!done&&!conflict.current&&<details><summary>Copia privada de la guía</summary>
+ <p>Incluye las soluciones y las rúbricas. Guárdala en un lugar privado.</p>
+ <button type="button" disabled={busy} onClick={download}>Descargar copia de la guía</button>
+ <label>Recuperar copia JSON<input type="file" accept=".json" disabled={busy} onChange={e=>{void upload(e.target.files?.[0]);e.target.value=""}}/></label></details>}
+ {!loaded?null:done?<button onClick={open}>Ir al constructor</button>:<form onSubmit={e=>{e.preventDefault();if(step===0)go(1);else if(step===1&&ready){if(incomplete<0)go(2);else select(incomplete)}else if(step===2)void save()}}>
  <strong>Paso {step+1} de 3 · {["Preparar","Crear actividades","Revisar"][step]}</strong>
  {step===0?<>{!title&&!text&&items.length===1&&!removed&&Object.entries(fresh()).every(([k,v])=>JSON.stringify(item[k as keyof Item])===JSON.stringify(v))&&<p><button type="button" onClick={example}>Probar con un ejemplo de Matemáticas</button> Incluye una pregunta automática y una rúbrica. Se guarda en tu espacio hasta que decidas incorporarlo al banco.</p>}<div className="guide-grid">
  <label>Materia<select disabled={!!removed||items.some(x=>x.criterion!==""||x.extra.length>0)} value={subject} onChange={e=>{setSubject(e.target.value as Subject);setCustom("")}}>{Object.keys(subjects).map((s,i)=><option key={s} value={s}>{["Matemáticas","Lengua","Inglés","Francés"][i]}</option>)}</select></label>
@@ -119,17 +177,18 @@ export default function GuidedExam({open}:{open:()=>void}){
  <label>Título del examen<input required maxLength={160} value={title} onChange={e=>setTitle(e.target.value)}/></label>
  <label>Texto o situación de partida<textarea required maxLength={12000} value={text} onChange={e=>setText(e.target.value)}/></label>
  <button type="submit" disabled={!title.trim()||!text.trim()}>Crear actividades</button></>:step===1?<><h3>Actividad {pos+1} de {items.length}</h3>
+ {items.length>1&&<label>Ir a la actividad<select value={pos} onChange={e=>{select(Number(e.target.value));setCustom("")}}>{items.map((x,i)=><option key={i} value={i}>{i+1} · {complete(x)?"Lista":"Pendiente"} · {x.prompt.slice(0,55)}</option>)}</select></label>}
  <label>Enunciado<textarea maxLength={4000} value={item.prompt} onChange={e=>patch({prompt:e.target.value})}/></label>
  <div className="guide-grid"><label>Corrección<select value={item.kind} onChange={e=>patch({kind:e.target.value})}><option value="single_choice">Automática · elección única</option><option value="open_text">Docente · respuesta abierta</option></select></label>
  <label>Criterio y competencia<select value={item.criterion} onChange={e=>patch({criterion:e.target.value,extra:item.extra.filter(x=>x!==e.target.value)})}><option value="">Elige un criterio</option>{choices.map(x=><option key={x} value={x}>CE{x.split(".")[0]} · {x}</option>)}</select></label>
  <label>Destreza observable<input maxLength={160} value={item.skill} placeholder="Ej. Interpretar una gráfica" onChange={e=>patch({skill:e.target.value})}/></label></div>
  <details><summary>Más criterios, saberes y procesos</summary>
- {choices.filter(x=>x!==item.criterion).map(x=><label key={x}><input type="checkbox" checked={item.extra.includes(x)} onChange={e=>patch({extra:e.target.checked?[...item.extra,x]:item.extra.filter(y=>y!==x)})}/> CE{x.split(".")[0]} · {x}</label>)}
+ {choices.filter(x=>x!==item.criterion).map(x=><label key={x}><input type="checkbox" disabled={item.extra.length>=19&&!item.extra.includes(x)} checked={item.extra.includes(x)} onChange={e=>patch({extra:e.target.checked?[...item.extra,x]:item.extra.filter(y=>y!==x)})}/> CE{x.split(".")[0]} · {x}</label>)}
  <label>Otro criterio del anexo II<input value={custom} maxLength={100} placeholder="Código y descripción, p. ej. 1.1 Interpretar problemas" onChange={e=>setCustom(e.target.value)}/></label>
  <button type="button" disabled={!/^[1-9]\d?\.[1-9]\d?\s+\S/.test(custom.trim())} onClick={()=>{
   const code=custom.trim().split(/\s/)[0],entry=choices.find(x=>x.split(" ")[0]===code)??custom.trim().replace(/\s+/," · ")
   if(!item.criterion)patch({criterion:entry})
-  else if(item.criterion!==entry&&!item.extra.includes(entry))patch({extra:[...item.extra,entry]})
+  else if(item.extra.length<19&&item.criterion!==entry&&!item.extra.includes(entry))patch({extra:[...item.extra,entry]})
   setCustom("")
  }}>Vincular criterio docente</button>
  <small>El número anterior al punto identifica la competencia específica. Verifica el código y el curso en el BOJA. La aplicación no comprueba los códigos añadidos a mano.</small>
@@ -146,7 +205,7 @@ export default function GuidedExam({open}:{open:()=>void}){
  <button type="button" disabled={!ready||items.length>=100} onClick={()=>{select(items.length);setItems([...items,fresh()])}}>Añadir otra</button>
  {items.length>1&&<button type="button" onClick={()=>{remember({item,pos});setItems(items.filter((_,i)=>i!==pos));select(0)}}>Quitar esta actividad</button>}
  {removed&&items.length<100&&<button type="button" onClick={()=>{const restored=[...items];restored.splice(removed.pos,0,removed.item);setItems(restored);select(removed.pos);remember(null)}}>Deshacer eliminación</button>}
- <button type="submit" disabled={!ready}>Revisar examen</button></>:<fieldset disabled={busy}>
+ <button type="submit" disabled={!ready}>{ready&&incomplete>=0?"Completar actividad "+(incomplete+1):"Revisar examen"}</button></>:<fieldset disabled={busy}>
  <legend>{title} · {minutes} min · {items.reduce((a,x)=>a+(x.kind==="open_text"?2:1),0)} puntos</legend><p>{text}</p>
  {items.map((x,i)=><article key={i}><strong>{i+1}. {x.prompt}</strong><p>{x.criterion} · {x.skill}</p>
  <p>{x.kind==="open_text"?"Rúbrica · "+x.levels.join(" / "):"Solución · "+x.answers[x.correct]}</p>

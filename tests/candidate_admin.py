@@ -477,7 +477,11 @@ import psycopg
 import correction as cor
 import ai_provider as ai
 cid,pos,qid,tid=json.load(sys.stdin)
-user={"id":tid,"roles":["corrector"]}
+from teachers import TeacherPrincipal
+with psycopg.connect() as conn:
+    session=conn.execute("SELECT token_hash FROM teacher_sessions WHERE teacher_id=%s AND expires_at>now() ORDER BY expires_at DESC LIMIT 1",(tid,)).fetchone()
+    assert session
+user=TeacherPrincipal({"id":tid,"roles":["corrector"]},session[0])
 def reject(code,fn):
     try:fn()
     except HTTPException as e:assert e.status_code==code,(e.status_code,code)
@@ -492,7 +496,7 @@ def review(pid,decision,rev,levels=None):
 def history():
     return cor.list_ai_proposals(cid,pos,qid,Response(),user)["proposals"]
 start=current()
-with patch.dict(os.environ,{"SIMU_AI_CORRECTION_ENABLED":"true"}),patch.object(ai,"generate_json",return_value={"levels":[1,1],"justification":"Propuesta sintetica"}):
+with patch.dict(os.environ,{"SIMU_AI_CORRECTION_ENABLED":"true"}),patch.object(ai,"settings",return_value=({"models":["ci-fake"]},True)),patch.object(ai,"generate_json",return_value={"levels":[1,1],"justification":"Propuesta sintetica"}):
     p=generate(start[1])
     assert p["suggested_score"]==3.5 and current()==start
     assert len(history())==1
