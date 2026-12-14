@@ -1,7 +1,8 @@
 @echo off
-setlocal
-powershell.exe -NoLogo -NoProfile -File "%~dp0scripts\Start-Local.ps1" -Action Start
+setlocal EnableExtensions DisableDelayedExpansion
+pushd "%~dp0" || exit /b 1
+call scripts\Start-Local.cmd -Action Start
 set "RESULT=%ERRORLEVEL%"
-if not "%RESULT%"=="0" echo Error: revise Docker Desktop y la guia de instalacion.
+popd
 pause
 exit /b %RESULT%

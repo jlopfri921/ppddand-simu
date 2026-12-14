@@ -31,6 +31,7 @@
     "exit": "Detener-Prueba.bat",
     "collections": 5,
     "questions": 100,
-    "atomic_setup": true
+    "atomic_setup": true,
+    "windows_launcher": "scripts/Start-Local.cmd"
   }
 }

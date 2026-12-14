@@ -5,9 +5,9 @@ Versión interna 1.0.0-rc.1 · esquema 0063 · Solo para datos ficticios. El sim
 ## Primer inicio
 
 1. Abre Docker Desktop con contenedores Linux. Necesitas Docker Compose 2.24.4 o posterior y conexión a Internet para construir las imágenes. Deja libres los puertos 8443 y 8444.
-2. Extrae el ZIP completo en una carpeta nueva, por ejemplo C:\SimuladorPrueba. Abre la carpeta ppddand-simu. Ejecuta Probar.bat desde allí. Si la directiva de PowerShell bloquea el script, revísalo con el responsable del equipo. No desactives la directiva.
+2. Extrae el ZIP completo en una carpeta nueva, por ejemplo C:\SimuladorPrueba. Abre la carpeta ppddand-simu. Ejecuta Probar.bat desde allí. El lanzador usa CMD y Docker Desktop. No ejecuta archivos de PowerShell ni requiere Python instalado en Windows.
 3. Espera a que se construyan los contenedores. Elige una contraseña exclusiva de 12 a 256 caracteres para el usuario docente y repítela. Mientras la escribes no se muestran caracteres.
-4. El lanzador extrae las dos autoridades públicas locales de Caddy y muestra sus huellas SHA-256. Comprueba su procedencia y contrasta las huellas con Get-FileHash antes de confiar en ellas. En un perfil de pruebas autorizado, usa el almacén de certificados del usuario de pruebas. Los archivos son prueba-gateway.crt y prueba-student_gateway.crt. No ignores advertencias HTTPS. Al terminar el ensayo retira la confianza en ambas autoridades del perfil de pruebas.
+4. El lanzador extrae las dos autoridades públicas locales de Caddy y muestra sus huellas SHA-256. Comprueba su procedencia y contrasta las huellas con certutil -hashfile prueba-gateway.crt SHA256 y certutil -hashfile prueba-student_gateway.crt SHA256 antes de confiar en ellas. En un perfil de pruebas autorizado, usa el almacén de certificados del usuario de pruebas. Los archivos son prueba-gateway.crt y prueba-student_gateway.crt. No ignores advertencias HTTPS. Al terminar el ensayo retira la confianza en ambas autoridades del perfil de pruebas.
 5. Entra en https://localhost:8443 y pulsa Acceso docente. El usuario es docente. Usa la clave del paso 3. Selecciona Gestor.
 
 ## Recorrido recomendado

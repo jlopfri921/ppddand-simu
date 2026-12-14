@@ -7,6 +7,7 @@ on:
       - 'scripts/**'
       - tests/preview_install.py
       - tests/launcher.ps1
+      - tests/windows_launcher.py
       - backend/exams.py
       - '*.bat'
       - .env.example
@@ -32,20 +33,24 @@ jobs:
           foreach ($action in @('Start','Stop','Status')) {
             $name=@{Start='Iniciar';Stop='Detener';Status='Estado'}[$action]
             $content=Get-Content "$name-Simulador.bat" -Raw
-            if ($content -notmatch ('-Action '+$action) -or $content -match 'ExecutionPolicy|down -v') { throw "Invalid launcher: $name" }
+            if ($content -notmatch ('-Action '+$action) -or $content -match 'powershell|[.]ps1|ExecutionPolicy|down -v') { throw "Invalid launcher: $name" }
           }
           foreach ($sample in @('Probar','Detener-Prueba')) {
             $expected = if ($sample -eq 'Probar') { 'Preview' } else { 'StopPreview' }
             $bat=Get-Content "$sample.bat" -Raw
-            if ($bat -notmatch ("-Action "+$expected) -or $bat -match 'ExecutionPolicy|down -v') { throw "Invalid sample launcher" }
+            if ($bat -notmatch ("-Action "+$expected) -or $bat -match 'powershell|[.]ps1|ExecutionPolicy|down -v') { throw "Invalid sample launcher" }
           }
       - name: Exercise local launcher with simulated Docker
         shell: pwsh
         run: ./tests/launcher.ps1
-      - name: Exercise Windows PowerShell used by the BAT
+      - name: Exercise optional legacy Windows PowerShell launcher
         if: runner.os == 'Windows'
         shell: powershell
         run: ./tests/launcher.ps1
+      - name: Exercise all five native BAT files with simulated Docker
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: python tests/windows_launcher.py
       - name: Check shell syntax
         if: runner.os == 'Linux'
         run: sh -n scripts/start-local.sh
