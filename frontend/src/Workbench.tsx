@@ -1,3 +1,4 @@
+import {Icon} from "./ManagementNav"
 import {useEffect,useState} from "react"
 import {gradeLabel} from "./educationGrades"
 
@@ -9,7 +10,7 @@ export async function request(path:string,body?:unknown,method=body===undefined?
 }
 type Session={id:number;title:string;status:string;created_by:number;scheduled_at:string;group_name:string}
 type Draft={id:number;title:string}
-export function Desk({owner,open}:{owner:number;open:(id:"builder"|"convocations"|"guide"|"assemble"|"plan")=>void}){
+export function Desk({owner,open}:{owner:number;open:(id:"builder"|"convocations"|"guide"|"assemble"|"plan"|"templates",draft?:number)=>void}){
  const [work,set]=useState<{sessions:Session[];drafts:Draft[];saved:boolean}|null>(null)
  const [deleted,trash]=useState<Draft[]>([]),[message,notify]=useState(""),[busy,lock]=useState(false)
  async function load(){
@@ -25,12 +26,20 @@ export function Desk({owner,open}:{owner:number;open:(id:"builder"|"convocations
  useEffect(()=>{void refresh()},[owner])
  const next=work?.sessions.filter(s=>s.status==="draft"&&Date.parse(s.scheduled_at)>=Date.now()).sort((a,b)=>Date.parse(a.scheduled_at)-Date.parse(b.scheduled_at))[0]
  return <div className="desk-work">
- {work&&<><div className="desk-links">
- <button onClick={()=>open("builder")}><strong>{work.drafts.length}</strong> Mis borradores</button>
- <button onClick={()=>open("convocations")}><strong>{work.sessions.filter(s=>s.status==="draft").length}</strong> Por preparar</button>
- <button onClick={()=>open("convocations")}><strong>{work.sessions.filter(s=>s.status==="open").length}</strong> En curso</button>
- <button onClick={()=>open("assemble")}>Generar desde el banco</button>
- <button onClick={()=>open("plan")}>Programar simulacro</button>
+ {work&&<><div className="work-overview">
+ <div className="drafts-panel">
+  <div><h3>Mis borradores <small>{work.drafts.length}</small></h3><button onClick={()=>open("builder",0)}>Ver todos <Icon name="arrow"/></button></div>
+  {work.drafts.slice(0,5).map(d=><button key={d.id} onClick={()=>open("builder",d.id)}><Icon name="design"/><span>{d.title}</span><Icon name="arrow"/></button>)}
+  {!work.drafts.length&&<p>Empieza con la creación guiada o selecciona un modelo de ejemplo.</p>}
+ </div>
+ <div className="work-side">
+  <h3>Mis convocatorias</h3>
+  <button onClick={()=>open("convocations")}>Por preparar <strong>{work.sessions.filter(s=>s.status==="draft").length}</strong></button>
+  <button onClick={()=>open("convocations")}>En curso <strong>{work.sessions.filter(s=>s.status==="open").length}</strong></button>
+  <h3>Accesos rápidos</h3>
+  <button onClick={()=>open("builder")}>Constructor de exámenes <Icon name="arrow"/></button>
+  <button onClick={()=>open("templates")}>Modelos de ejemplo <Icon name="arrow"/></button>
+ </div>
  </div>
  {work.saved&&<button onClick={()=>open("guide")}>Continuar creación guardada</button>}
  {next&&<p>Próxima sesión · {next.title} · {next.group_name} · {new Date(next.scheduled_at).toLocaleString("es-ES")}</p>}

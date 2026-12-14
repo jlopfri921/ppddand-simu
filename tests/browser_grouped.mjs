@@ -66,6 +66,23 @@ try {
  await page.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
  await page.getByRole("button",{name:"Acceso docente"}).click();
  await page.locator("article").filter({has:page.getByRole("heading",{name:"Gestor",exact:true})}).getByRole("button",{name:"Abrir Gestor",exact:true}).click();
+ const toolsNav=page.getByRole("navigation",{name:"Herramientas de gestión"});
+ await toolsNav.waitFor();
+ await page.setViewportSize({width:1366,height:768});
+ assert.ok(await toolsNav.evaluate(n=>n.scrollHeight<=n.clientHeight+1&&n.scrollWidth<=n.clientWidth+1));
+ await toolsNav.getByRole("button",{name:"Bibliotecas",exact:true}).click();
+ const libraryRows=toolsNav.locator(".work-options button");
+ assert.equal(await libraryRows.count(),6);
+ assert.ok(await libraryRows.evaluateAll(rows=>rows.every((r,i)=>!i||r.getBoundingClientRect().top>=rows[i-1].getBoundingClientRect().bottom-1)));
+ await page.keyboard.press("Escape");
+ assert.equal(await libraryRows.count(),0);
+ await page.setViewportSize({width:390,height:844});
+ const toggleNav=page.getByRole("button",{name:"Menú de gestión"});
+ await toggleNav.click();
+ await toolsNav.getByRole("button",{name:"Inicio",exact:true}).click();
+ assert.ok(await toolsNav.isHidden());
+ await page.setViewportSize({width:1280,height:720});
+ await page.getByRole("navigation",{name:"Herramientas de gestión"}).getByRole("button",{name:"Aplicación",exact:true}).click();
  await page.getByRole("navigation",{name:"Herramientas de gestión"}).getByRole("button",{name:"Convocatorias",exact:true}).click();
  const picker=page.getByRole("group",{name:"Plantilla visual de la prueba"});
  await picker.waitFor();
@@ -85,6 +102,7 @@ try {
  assert.equal(templateWrites,1);
  await page.getByText(/Abierta.*Plantilla: Clásica/).waitFor();
  console.log("Manager template picker save, reload and open lock passed (mock API)");
+ await page.getByRole("navigation",{name:"Herramientas de gestión"}).getByRole("button",{name:"Bibliotecas",exact:true}).click();
  await page.getByRole("button",{name:"Inventario de contenidos",exact:true}).click();
  await page.getByText("Preguntas originales docentes validadas: 2 / 1000",{exact:true}).waitFor();
  await page.getByText("Audios únicos con revisión favorable: 1 / 150",{exact:true}).waitFor();
@@ -126,6 +144,7 @@ try {
  await importedCard.getByRole("button",{name:"Historial de decisiones",exact:true}).click();
  await importedCard.getByText(/in_review · Gestor 1/).waitFor();
  console.log("Profile JSON export/import and review controls passed (mock API)");
+ await page.getByRole("navigation",{name:"Herramientas de gestión"}).getByRole("button",{name:"Exámenes",exact:true}).click();
  await page.getByRole("button",{name:"Constructor de exámenes"}).click();
  await page.getByRole("heading",{name:"Constructor de exámenes",exact:true}).waitFor();
  await page.getByRole("combobox",{name:/^Materia/}).selectOption("1");
@@ -315,8 +334,10 @@ try {
  assert.equal(saved.evaluation.duration_minutes,60);
  assert.deepEqual(failures,[]);
  console.log("Historical question and rubric browser test passed (mock API)");
+ await page.getByRole("navigation",{name:"Herramientas de gestión"}).getByRole("button",{name:"Bibliotecas",exact:true}).click();
  await page.getByRole("button",{name:"Biblioteca de rúbricas",exact:true}).click();
  await page.getByRole("heading",{name:"Biblioteca de rúbricas",exact:true}).waitFor();
+ await page.getByRole("button",{name:"Nueva rúbrica",exact:true}).click();
  await page.getByRole("combobox",{name:/^Materia/}).selectOption("1");
  await page.getByLabel("Título",{exact:true}).fill("Rúbrica codificada CI");
  const rubricCodes=page.getByLabel("Código cualitativo (opcional)",{exact:true});
@@ -325,6 +346,7 @@ try {
  await page.getByRole("button",{name:"Guardar nueva versión",exact:true}).click();
  await page.getByText("Versión guardada",{exact:true}).waitFor();
  assert.deepEqual(savedRubric.criteria[0].levels.map(l=>l.response_code),["N0","N1"]);
+ await page.getByRole("navigation",{name:"Herramientas de gestión"}).getByRole("button",{name:"Bibliotecas",exact:true}).click();
  await page.getByRole("button",{name:"Banco de preguntas",exact:true}).click();
  await page.getByRole("button",{name:"Nueva pregunta",exact:true}).click();
  const identification=page.getByRole("group",{name:"Identificación",exact:true});

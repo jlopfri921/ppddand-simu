@@ -10,11 +10,18 @@ Versión interna 1.0.0-rc.1 · esquema 0063 · Solo para datos ficticios. El sim
 4. El lanzador extrae las dos autoridades públicas locales de Caddy y muestra sus huellas SHA-256. Comprueba su procedencia y contrasta las huellas con certutil -hashfile prueba-gateway.crt SHA256 y certutil -hashfile prueba-student_gateway.crt SHA256 antes de confiar en ellas. En un perfil de pruebas autorizado, usa el almacén de certificados del usuario de pruebas. Los archivos son prueba-gateway.crt y prueba-student_gateway.crt. No ignores advertencias HTTPS. Al terminar el ensayo retira la confianza en ambas autoridades del perfil de pruebas.
 5. Entra en https://localhost:8443 y pulsa Acceso docente. El usuario es docente. Usa la clave del paso 3. Selecciona Gestor.
 
+## Actualizar la prueba d6362f36f914 sin cambiar de usuario
+
+1. Cierra las ventanas de la prueba y ejecuta Detener-Prueba.bat en la carpeta anterior.
+2. Extrae el nuevo ZIP por separado. En la instalación anterior cambia el nombre de la carpeta frontend a frontend-anterior. Copia la carpeta frontend completa del paquete nuevo en su lugar.
+3. Ejecuta Probar.bat desde la carpeta anterior. Deja intacto su archivo .env.preview y conserva los volúmenes de Docker. En el navegador pulsa Ctrl + F5. Para volver al diseño anterior, detén la prueba, intercambia las carpetas y vuelve a arrancar.
+4. Si prefieres una muestra independiente, sigue los pasos de primer inicio en una carpeta nueva con la otra instalación detenida.
+
 ## Recorrido recomendado
 
-- En el escritorio abre Mis borradores. Hay cinco exámenes de 20 preguntas para 2.º de ESO. En el constructor abre La Campiña en cifras. Revisa las unidades y la vista previa.
+- En Inicio pulsa el título de un borrador para editarlo o Ver todos para consultar la lista completa. Hay cinco exámenes de 20 preguntas para 2.º de ESO. En el constructor abre La Campiña en cifras. Revisa las unidades y la vista previa.
 - En Creación guiada prueba el ejemplo del museo. Incluye una pregunta automática y una abierta con rúbrica. Cambia el diseño entre Clásico y Moderno en los datos generales.
-- En Generar desde el banco desmarca Solo validadas para ver el material de prueba. La colección de muestra se deja como borrador para revisión docente.
+- Desde Bibliotecas abre el banco de preguntas, las rúbricas, los estímulos, los recursos multimedia, los recursos liberados o el inventario. En Generar desde el banco desmarca Solo validadas para ver el material de prueba. La colección de muestra se deja como borrador para revisión docente.
 - Vuelve al escritorio y explora los perfiles. Aplicación y corrección no tendrán encargos hasta preparar una convocatoria. Los grupos 2 ESO A y B están disponibles en 2026-2027.
 - https://localhost:8444 es el ingreso independiente del alumnado. Necesita una convocatoria abierta y tarjetas generadas para esa sesión. La clave docente no es una tarjeta de alumno. No hay convocatorias abiertas al instalar la muestra.
 
