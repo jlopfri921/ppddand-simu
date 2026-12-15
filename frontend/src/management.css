@@ -238,3 +238,14 @@ main:has(>.staff,.admin-shell) {max-width:1760px;padding:16px 3vw}
  .admin.staff .session-filters label {font-size:.87rem}
  .admin.staff .session-list {margin:8px 0}
 }
+.admin.staff .lang-grid {min-width:0;margin:14px 0;padding:16px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.lang-grid legend {font-weight:700}
+.lang-row,.lang-totals {display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line)}
+.admin.staff .lang-row label {margin:0;font-size:.92rem}
+.lang-row label:first-child {min-width:175px}
+.lang-row small {display:block;color:var(--muted)}
+.admin.staff .lang-row input[type=number] {display:block;width:106px;margin:4px 0}
+.lang-totals span,.lang-row strong {background:var(--tint);color:var(--accent);border-radius:8px;padding:6px 12px}
+.admin.staff .day-models {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px}
+.admin.staff .day-models section {min-width:0}
+.admin.staff .day-models select {width:100%;min-width:0}

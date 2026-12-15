@@ -1,6 +1,6 @@
 # Ensayo local de aceptación · 1.0.0-rc.1
 
-La referencia 12eb4759eb00915464946f6dc10eb1561834cc44 con esquema 0061 es histórica. Para ensayar el esquema 0063, fije la revisión de desarrollo que se va a probar y anote su SHA antes de empezar. Una revisión de trabajo no equivale a una candidata aprobada. Use solo datos ficticios en un entorno aislado.
+La referencia 12eb4759eb00915464946f6dc10eb1561834cc44 con esquema 0061 es histórica. Para ensayar el esquema 0064, fije la revisión de desarrollo que se va a probar y anote su SHA antes de empezar. Una revisión de trabajo no equivale a una candidata aprobada. Use solo datos ficticios en un entorno aislado.
 
 ## Preparación
 
@@ -27,7 +27,7 @@ Registrar fecha, SHA, SO, versiones Docker/Compose, RAM/CPU y navegador, sin sec
 
 | ID | Actuación | Resultado esperado |
 |---|---|---|
-| L01 | Arranque HTTPS y health | PostgreSQL disponible, esquema 0063, certificado verificado |
+| L01 | Arranque HTTPS y health | PostgreSQL disponible, esquema 0064, certificado verificado |
 | L02 | Inicializar admin y recuperación | 25 códigos privados, acceso solo tras enrolamiento |
 | L03 | Configurar centro ficticio, curso y grupo | Identidad visible y aviso no oficial |
 | L04 | Crear gestor, aplicador, corrector, analista e informes | Activación independiente, permisos y denegaciones coherentes |
@@ -42,7 +42,7 @@ Registrar fecha, SHA, SO, versiones Docker/Compose, RAM/CPU y navegador, sin sec
 
 No reutilizar credenciales entre perfiles. Crear otra cohorte pequeña para comprobar supresión. Comparar puntuaciones con cálculo manual previamente anotado.
 
-## Comprobaciones adicionales del esquema 0063
+## Comprobaciones adicionales del esquema 0064
 
 - E2 y E3. Previsualizar una copia de grupos entre dos cursos y verificar que no modifica el destino hasta confirmar. Probar altas colectivas, rechazo de duplicados y revocación de sesiones tras cambiar permisos.
 - E4. Abrir la guía en dos pestañas. Guardar en una, editar en la otra y comprobar que el aviso de conflicto protege la primera versión. Descargar la copia privada de la segunda y recuperarla en una guía de prueba. El archivo incluye soluciones. No adjuntarlo al registro de incidencias.

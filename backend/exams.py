@@ -948,7 +948,7 @@ class SessionSource(BaseModel):
     revision:int=Field(gt=0)
 
 class SessionSelection(BaseModel):
-    sources:list[SessionSource]=Field(min_length=1,max_length=3)
+    sources:list[SessionSource]=Field(min_length=1,max_length=4)
     visual:Literal["modern","classic"]
 
 @router.get("/session-plans/sources")
@@ -1008,8 +1008,8 @@ def session_plan(action:Literal["preview","create"],body:SessionSelection,user=D
             if model.subject_id!=row[2] or STARTER_CODES.get(model.code)!=row[3] or row[3] in sources:
                 raise HTTPException(422,"Elige un modelo de ejemplo distinto por materia.")
             sources[row[3]]=(ref,model)
-        if len(sources)!=1 and set(sources) not in ({"MAT","LEN","ENG"},{"MAT","LEN","FRA"}):
-            raise HTTPException(422,"Selecciona una materia o Lengua, Matemáticas y un idioma.")
+        if len(sources)!=1 and set(sources) not in ({"MAT","LEN","ENG"},{"MAT","LEN","FRA"},{"MAT","LEN","ENG","FRA"}):
+            raise HTTPException(422,"Selecciona una materia o Lengua, Matemáticas y uno o dos idiomas.")
         result=[]
         for subject in ("LEN","MAT","ENG","FRA"):
             if subject not in sources:continue
@@ -1510,13 +1510,13 @@ class WorkspaceSave(BaseModel):
     content:dict
 
 @router.get("/workspace/{area}")
-def read_workspace(area:Literal["guide","collections"],response:Response,user=Depends(manager)):
+def read_workspace(area:Literal["guide","collections","languages"],response:Response,user=Depends(manager)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
         return conn.execute("SELECT content,revision FROM teacher_workspace WHERE owner_id=%s AND area=%s",(user["id"],area)).fetchone() or {"content":{},"revision":0}
 
 @router.put("/workspace/{area}")
-def save_workspace(area:Literal["guide","collections"],body:WorkspaceSave,user=Depends(manager)):
+def save_workspace(area:Literal["guide","collections","languages"],body:WorkspaceSave,user=Depends(manager)):
     if len(body.model_dump_json().encode())>512*1024:raise HTTPException(413,"Borrador demasiado grande")
     with psycopg.connect() as conn:
         recheck_teacher_write(conn,user)

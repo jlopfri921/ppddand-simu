@@ -56,7 +56,7 @@ def login(body:Login,response:Response):
             previous=conn.execute("""SELECT prior.id,d.minimum_break_minutes
                 FROM convocations current_c JOIN evaluation_campaigns e ON e.id=current_c.campaign_id
                 JOIN diagnostic_series d ON d.id=e.series_id
-                JOIN evaluation_campaigns first_e ON first_e.series_id=e.series_id
+                JOIN evaluation_campaigns first_e ON first_e.series_id=e.series_id AND first_e.subject_id=e.subject_id
                     AND first_e.day_number=e.day_number AND first_e.part_number=1
                 JOIN convocations prior ON prior.campaign_id=first_e.id AND prior.group_id=current_c.group_id
                 WHERE current_c.id=%s AND e.part_number=2 FOR UPDATE OF prior""",(cid,)).fetchone()

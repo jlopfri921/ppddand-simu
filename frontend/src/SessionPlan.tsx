@@ -1,3 +1,4 @@
+import {StarterLanguages} from "./LanguageGrid"
 import {useEffect,useState} from "react"
 import {request} from "./Workbench"
 import type {ManagerPage} from "./ManagementNav"
@@ -9,13 +10,13 @@ type Part={title:string;subject:Subject;units:string[];audio:boolean;rubrics:num
 export default function SessionPlan({go}:{go:(page:ManagerPage,draft?:number)=>void}){
  const [sources,setSources]=useState<Source[]>([])
  const [scope,setScope]=useState<Subject|"all">("all")
- const [language,setLanguage]=useState<"ENG"|"FRA">("ENG")
+ const [language,setLanguage]=useState<"ENG"|"FRA"|"both">("ENG")
  const [selection,choose]=useState<Partial<Record<Subject,number>>>({})
  const [visual,design]=useState("modern")
  const [parts,list]=useState<Part[]>([])
  const [message,notify]=useState(""),[busy,lock]=useState(true)
  const [saved,finish]=useState(false)
- const subjects:Subject[]=scope==="all"?["LEN","MAT",language]:[scope]
+ const subjects:Subject[]=scope!=="all"?[scope]:language==="both"?["LEN","MAT","ENG","FRA"]:["LEN","MAT",language]
  const options=(s:Subject)=>sources.filter(x=>x.subject===s)
  const selected=subjects.map(s=>options(s).find(x=>x.id===selection[s])??options(s)[0])
  function reset(){list([]);finish(false);notify("")}
@@ -43,10 +44,10 @@ export default function SessionPlan({go}:{go:(page:ManagerPage,draft?:number)=>v
   <fieldset disabled={busy} onChange={reset}><legend>1 · Elige el contenido</legend>
    <div className="guide-grid">
     <label>Alcance<select value={scope} onChange={e=>setScope(e.target.value as typeof scope)}>
-     <option value="all">Tres materias · 6 × 30 min</option>
+     <option value="all">Completo · 6 × 30 min por alumno</option>
      {(Object.keys(names) as Subject[]).map(k=><option key={k} value={k}>{names[k]} · 2 × 30 min</option>)}
     </select></label>
-    {scope==="all"&&<label>Idioma<select value={language} onChange={e=>setLanguage(e.target.value as typeof language)}><option value="ENG">Inglés</option><option value="FRA">Francés</option></select></label>}
+    {scope==="all"&&<label>Idioma<select value={language} onChange={e=>setLanguage(e.target.value as typeof language)}><option value="ENG">Inglés</option><option value="FRA">Francés</option><option value="both">Inglés y Francés a la vez</option></select></label>}
     <label>Diseño del alumnado<select value={visual} onChange={e=>design(e.target.value)}><option value="modern">Moderno</option><option value="classic">Clásico · tipo Junta</option></select></label>
    </div>
    <div className="guide-grid">{subjects.map((s,i)=><label key={s}>{names[s]}
@@ -58,6 +59,7 @@ export default function SessionPlan({go}:{go:(page:ManagerPage,draft?:number)=>v
     <button className="primary-plan" onClick={()=>void run(false)}>Revisar {subjects.length*2} partes</button>}
    <button onClick={()=>void load()}>Actualizar modelos</button>
   </fieldset>
+  {subjects.length===4&&<><p>Ocho modelos para el centro. Cada alumno realiza seis partes de 30 minutos, dos de ellas en su idioma. Guarda el reparto para recuperarlo al programar la serie.</p><StarterLanguages/></>}
   <p role="status">{busy?"Comprobando modelos…":message}</p>
   {!!parts.length&&<>
    <h3>2 · {parts.length} partes de 30 minutos · {parts.length*10} preguntas</h3>

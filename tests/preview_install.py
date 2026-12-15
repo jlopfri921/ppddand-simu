@@ -138,4 +138,49 @@ with psycopg.connect(autocommit=True) as c:
   assert len(seen)==60
  assert batch_counts()==(140,19,2)
  print("Session plans: both languages, both maths models, 120 references, rollback and replay passed")
+ # Two language tracks, one mixed class and a class without French.
+ import campaigns,convocations
+ versions=exams.session_plan("create",pick("LEN","MAT","ENG","FRA"),user)["parts"]
+ assert len(versions)==8
+ groups=[v[0] for v in c.execute("SELECT id FROM training_groups ORDER BY id")]
+ ids=dict(c.execute("SELECT code,id FROM subjects").fetchall())
+ schedule=[]
+ for i,part in enumerate(versions):
+  day=min(3,1+i//2)
+  version=exams.finalize_working_draft(part["id"],1,user)
+  schedule.append(dict(day_number=day,part_number=1+i%2,exam_version_id=version["version_id"],
+   groups=[dict(group_id=g,scheduled_at=f"2027-03-{14+day}T{10+i%2}:00:00+01:00") for g in groups]))
+ distribution=[dict(group_id=g,total=2,counts={ids["ENG"]:1+i,ids["FRA"]:1-i}) for i,g in enumerate(groups)]
+ mixed=campaigns.DiagnosticSeries(title="Mixed language test",purpose="technical",minimum_break_minutes=15,
+    parts=schedule,distribution=distribution)
+ for bad in ("total","missing","time","capacity"):
+  case=mixed.model_copy(deep=True)
+  if bad=="total":case.distribution[0].total=3
+  if bad=="missing":case.distribution=[]
+  if bad=="time":case.parts[7].groups[0].scheduled_at=case.parts[6].groups[0].scheduled_at
+  if bad=="capacity":
+   case.distribution[0].total=31
+   case.distribution[0].counts[ids["ENG"]]=30
+  try:campaigns.create_diagnostic_series(case,user)
+  except HTTPException as error:assert error.status_code==422
+  else:raise AssertionError(bad)
+ assert c.execute("SELECT count(*) FROM diagnostic_series").fetchone()[0]==0
+ series=campaigns.create_diagnostic_series(mixed,user)
+ assert sum(len(p["convocation_ids"]) for p in series["parts"])==14
+ sid=series["id"]
+ for g in groups:
+  matrix=campaigns.roster_matrix(sid,g,Response(),user)
+  for pos in (1,2):
+   assert sum(a["position"]==pos and a["attendance"]=="not_prepared" for a in matrix["attendance"])==6
+ french=c.execute("""SELECT c.id FROM convocations c JOIN subjects s ON s.id=c.subject_id
+     WHERE c.group_id=%s AND s.code='FRA'""",(groups[0],)).fetchall()
+ assert len(french)==2
+ for cid, in french:
+  try:convocations.credentials(cid,convocations.Generate(count=2),user)
+  except HTTPException as error:assert error.status_code==409
+  else:raise AssertionError("Wrong language seat count accepted")
+  convocations.credentials(cid,convocations.Generate(count=1),user)
+  assert c.execute("SELECT position FROM participants WHERE convocation_id=%s",(cid,)).fetchall()==[(2,)]
+ assert c.execute("SELECT count(distinct roster_pseudonym) FROM participants").fetchone()[0]==1
+ print("Parallel languages, capacity, schedule, zero seats and stable pseudonyms passed")
  c.execute("DELETE FROM teacher_sessions WHERE token_hash=%s",(token,))

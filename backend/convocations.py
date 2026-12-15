@@ -45,14 +45,14 @@ def check_catalog(conn,body):
 def catalog(response:Response,user=Depends(reader)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
-        return {"groups":conn.execute("SELECT g.id,g.name,g.capacity,g.grade_code,y.start_year FROM training_groups g JOIN academic_years y ON y.id=g.year_id WHERE y.active ORDER BY g.name").fetchall(),"subjects":conn.execute("SELECT id,code,name FROM subjects WHERE active ORDER BY id").fetchall(),"defaults":conn.execute("SELECT default_duration_minutes,default_visual_template FROM institution WHERE id=1").fetchone()}
+        return {"groups":conn.execute("SELECT g.id,g.name,g.capacity,g.grade_code,y.start_year FROM training_groups g JOIN academic_years y ON y.id=g.year_id WHERE y.active ORDER BY g.name").fetchall(),"subjects":conn.execute("SELECT id,code,name,language FROM subjects WHERE active ORDER BY id").fetchall(),"defaults":conn.execute("SELECT default_duration_minutes,default_visual_template FROM institution WHERE id=1").fetchone()}
 
 @router.get("")
 def list_convocations(response:Response,assigned_only:bool=False,user=Depends(reader)):
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
         # Managers see their own drafts; applicators see assigned convocations.
-        return {"convocations":conn.execute("SELECT c.*,g.name AS group_name,s.name AS subject_name,y.start_year AS academic_start_year,g.grade_code FROM convocations c JOIN training_groups g ON g.id=c.group_id JOIN academic_years y ON y.id=g.year_id JOIN subjects s ON s.id=c.subject_id WHERE (%s AND c.created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s)) ORDER BY c.scheduled_at DESC,c.id DESC",("manager" in user["roles"] and not assigned_only,user["id"],"applicator" in user["roles"],user["id"])).fetchall()}
+        return {"convocations":conn.execute("SELECT c.*,(SELECT count(*) FROM diagnostic_seats ds WHERE ds.convocation_id=c.id) AS seat_count,g.name AS group_name,s.name AS subject_name,y.start_year AS academic_start_year,g.grade_code FROM convocations c JOIN training_groups g ON g.id=c.group_id JOIN academic_years y ON y.id=g.year_id JOIN subjects s ON s.id=c.subject_id WHERE (%s AND c.created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s)) ORDER BY c.scheduled_at DESC,c.id DESC",("manager" in user["roles"] and not assigned_only,user["id"],"applicator" in user["roles"],user["id"])).fetchall()}
 
 @router.post("",status_code=201)
 def create(body:ConvocationInput,user=Depends(manager)):
@@ -159,9 +159,9 @@ def credentials(cid:int,body:Generate,user=Depends(manager)):
         if series:
             sid,gid=series
             conn.execute("SELECT id FROM diagnostic_series WHERE id=%s FOR UPDATE",(sid,))
-            roster=dict(conn.execute("SELECT position,pseudonym FROM diagnostic_roster WHERE series_id=%s AND group_id=%s ORDER BY position",(sid,gid)).fetchall())
-            if roster and set(roster)!=set(range(1,body.count+1)):
-                raise HTTPException(409,"Mantenga el mismo censo de participantes en las seis partes; las ausencias no reducen el censo")
+            roster=dict(conn.execute("SELECT position,pseudonym FROM diagnostic_seats WHERE convocation_id=%s ORDER BY position",(cid,)).fetchall())
+            if roster and len(roster)!=body.count:
+                raise HTTPException(409,"El número de tarjetas debe coincidir con las plazas asignadas a esta convocatoria")
             if not roster:
                 for pos in range(1,body.count+1):
                     pseudonym=secrets.token_hex(16)
@@ -189,11 +189,11 @@ def credentials(cid:int,body:Generate,user=Depends(manager)):
                 value=value[:-1]
             pdf.setFont(font,size)
             pdf.drawString(x,y,value)
-        for p in range(1,body.count+1):
+        for index,p in enumerate(roster or range(1,body.count+1)):
             password=secrets.token_urlsafe(16)
             conn.execute("""INSERT INTO participants(convocation_id,position,password_hash,roster_pseudonym) VALUES (%s,%s,%s,%s)
                 ON CONFLICT(convocation_id,position) DO UPDATE SET password_hash=excluded.password_hash,roster_pseudonym=excluded.roster_pseudonym""",(cid,p,digest(password),roster.get(p)))
-            k=(p-1)%8
+            k=index%8
             x=35+(k%2)*265
             y=640-(k//2)*180
             pdf.rect(x,y,250,155)
@@ -551,7 +551,7 @@ def recover_expired(cid:int,position:int,body:RecoverExpired,user=Depends(reader
         # A first-part recovery must not reopen an attempt after the same pupil starts part two.
         # Part-two login locks this first convocation before reading its completion state.
         if conn.execute("""SELECT 1 FROM convocations first_c JOIN evaluation_campaigns e ON e.id=first_c.campaign_id
-            JOIN evaluation_campaigns next_e ON next_e.series_id=e.series_id AND next_e.day_number=e.day_number AND next_e.part_number=2
+            JOIN evaluation_campaigns next_e ON next_e.series_id=e.series_id AND next_e.subject_id=e.subject_id AND next_e.day_number=e.day_number AND next_e.part_number=2
             JOIN convocations next_c ON next_c.campaign_id=next_e.id AND next_c.group_id=first_c.group_id
             JOIN participants first_p ON first_p.convocation_id=first_c.id AND first_p.position=%s
             JOIN participants next_p ON next_p.convocation_id=next_c.id AND next_p.roster_pseudonym=first_p.roster_pseudonym
@@ -642,7 +642,7 @@ def supervision(cid:int,response:Response,user=Depends(reader)):
             CASE WHEN prior_p.submitted_at IS NOT NULL THEN GREATEST(0,FLOOR(EXTRACT(EPOCH FROM (COALESCE(current_p.started_at,clock_timestamp())-prior_p.submitted_at))))::integer END
             FROM convocations current_c JOIN evaluation_campaigns e ON e.id=current_c.campaign_id
             JOIN diagnostic_series d ON d.id=e.series_id
-            JOIN evaluation_campaigns first_e ON first_e.series_id=e.series_id AND first_e.day_number=e.day_number AND first_e.part_number=1
+            JOIN evaluation_campaigns first_e ON first_e.series_id=e.series_id AND first_e.subject_id=e.subject_id AND first_e.day_number=e.day_number AND first_e.part_number=1
             JOIN convocations prior ON prior.campaign_id=first_e.id AND prior.group_id=current_c.group_id
             JOIN participants current_p ON current_p.convocation_id=current_c.id
             LEFT JOIN participants prior_p ON prior_p.convocation_id=prior.id AND prior_p.roster_pseudonym=current_p.roster_pseudonym

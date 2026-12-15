@@ -54,7 +54,7 @@ jobs:
         run: |
           set -eu
           docker compose run --rm --no-deps -T backend alembic upgrade head
-          test "$(docker compose exec -T db psql -X -U ppdd -d ppdd -Atc 'SELECT version_num FROM alembic_version')" = 0063
+          test "$(docker compose exec -T db psql -X -U ppdd -d ppdd -Atc 'SELECT version_num FROM alembic_version')" = 0064
           docker compose exec -T db psql -X -q -U ppdd -d ppdd -At -v ON_ERROR_STOP=1 <<'SQL' > "$RUNNER_TEMP/after.txt"
           \set ECHO none
           SET timezone TO 'UTC';
@@ -69,7 +69,7 @@ jobs:
           docker compose exec -T db psql -X -q -U ppdd -d ppdd -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM invalid_auth_guard WHERE failures=0 AND blocked_until IS NULL" | grep -Fx '2'
           docker compose exec -T db psql -X -q -U ppdd -d ppdd -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM training_groups WHERE grade_code IS NOT NULL" | grep -Fx '0'
           docker compose exec -T db psql -X -q -U ppdd -d ppdd -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename IN ('ollama_policy','teacher_workspace','discarded_exams');" | grep -Fx '3'
-          echo '0050 to 0063: existing table fingerprints match' | tee evidence/upgrade.txt
+          echo '0050 to 0064: existing table fingerprints match' | tee evidence/upgrade.txt
       - name: Verify upgraded application and backup rollback
         run: |
           set -eu

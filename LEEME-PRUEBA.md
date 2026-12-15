@@ -1,6 +1,6 @@
 # PPDDAND-SIMU · Prueba local para Windows
 
-Versión interna 1.0.0-rc.1 · esquema 0063 · Solo para datos ficticios. El simulador es independiente de la Junta de Andalucía.
+Versión interna 1.0.0-rc.1 · esquema 0064 · Solo para datos ficticios. El simulador es independiente de la Junta de Andalucía.
 
 ## Primer inicio
 
@@ -26,7 +26,7 @@ Los accesos de convocatorias y aplicación de **Mis tareas** abarcan todos los c
 
 1. Cierra las ventanas de la prueba y ejecuta Detener-Prueba.bat en la carpeta anterior.
 2. Extrae el nuevo ZIP por separado. En la instalación anterior renombra frontend y backend con un sufijo de respaldo que no esté en uso. Copia las dos carpetas completas frontend y backend del nuevo paquete en su lugar. Esta actualización necesita ambas.
-3. Ejecuta Probar.bat desde la carpeta anterior. Deja intacto su archivo .env.preview y conserva los volúmenes de Docker. En el navegador pulsa Ctrl + F5. Para volver al diseño anterior, detén la prueba, intercambia las carpetas y vuelve a arrancar.
+3. Ejecuta Probar.bat desde la carpeta anterior. Deja intacto su archivo .env.preview y conserva los volúmenes de Docker. En el navegador pulsa Ctrl + F5. Si el esquema es el mismo, para volver al diseño anterior detén la prueba, intercambia las carpetas y vuelve a arrancar.
 4. Si prefieres una muestra independiente, sigue los pasos de primer inicio en una carpeta nueva con la otra instalación detenida.
 
 ## Simulacro completo de 2.º ESO
@@ -59,3 +59,13 @@ Los accesos de convocatorias y aplicación de **Mis tareas** abarcan todos los c
 Ejecuta Detener-Prueba.bat. Vuelve a abrir Probar.bat en la misma carpeta para conservar los cambios. La prueba mantiene un proyecto Compose propio, identificado a partir de .env.preview. Conserva el archivo en privado y no lo modifiques ni lo compartas. No se crean cuentas de administrador ni se activa Ollama. Evita usar a la vez otra instalación de localhost en los mismos puertos.
 
 Para el procedimiento completo de centro, incluido el alta del administrador y la recuperación, consulta docs/INSTALLATION.md. El lanzador Iniciar-Simulador.bat pertenece a esa instalación separada. No uses la muestra para datos reales.
+
+## Inglés y Francés en una misma clase
+
+1. En **Simulacro completo**, selecciona **Inglés y Francés a la vez**. Marca las clases, escribe el total real y reparte las plazas. Por ejemplo, en 2 ESO A puedes indicar 28 en total, 20 de Inglés y 8 de Francés. Las plazas 1 a 20 harán Inglés y las 21 a 28, Francés. Mantén ese orden también en las materias comunes. Usa solo datos ficticios.
+2. Pulsa **Guardar reparto**. Se conserva la última distribución de tu cuenta para recuperarla al programar. La preparación de modelos es independiente del censo. Revisa los ocho borradores y genera las versiones. Cada alumno hará seis partes de 30 minutos.
+3. En **Aplicación → Campañas de centro**, marca **Repartir la clase por idiomas** y pulsa **Recuperar reparto guardado**. También puedes introducir allí el reparto directamente. Elige dos modelos por materia y los horarios. El ensayo técnico acepta versiones sin publicar. El simulacro educativo requiere publicación.
+4. Revisa antes de crear la serie. La creación fija las plazas de cada clase. Un idioma a cero no genera convocatoria para esa clase. En **Convocatorias**, prepara las tarjetas de cada parte y los tiempos individuales. El número de tarjetas corresponde a las plazas asignadas.
+5. Si los audios son colectivos, organiza espacios de escucha separados para los idiomas simultáneos. La aplicación no asigna aulas automáticamente.
+
+Para actualizar desde 0063, guarda antes una copia de la base de datos. El inicio con Compose aplica el esquema 0064. Si necesitas volver a la versión anterior tras crear repartos, restaura también la copia de la base de datos.

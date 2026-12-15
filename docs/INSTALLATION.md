@@ -132,3 +132,9 @@ docente01;docente01@example.invalid;Aplicador|Corrector
 El alta no entrega credenciales. Genere y facilite el código individual por el canal del centro. Cambiar permisos en lote cierra las sesiones de las cuentas afectadas.
 
 Para preparar el siguiente curso, créelo en Cursos académicos y abra Grupos → Copiar grupos de otro curso o importar CSV. Elija primero el destino y luego el origen. Pulse Previsualizar copia. Revise las capacidades y retire las filas que ya existan en destino. Si edita las filas, vuelva a previsualizarlas antes de confirmar. La operación conserva el curso activo y excluye las cuentas, convocatorias, tarjetas y resultados.
+
+## Actualización 0064 · idiomas simultáneos
+
+Antes de actualizar, realiza y comprueba una copia de la base de datos. Actualiza juntos el servidor y la interfaz. El arranque de Compose aplica la migración. Las series anteriores conservan sus seis partes y su censo. La versión 0064 añade la asignación de idioma por plaza anónima y permite varios modelos en un mismo horario. Una vez creados repartos hay que restaurar la copia previa para volver a 0063.
+
+Para añadir otro idioma, registra la materia activa con su código de idioma en Administración y prepara dos versiones de examen compatibles. La planificación utiliza el catálogo del centro. Los modelos de ejemplo automáticos de idiomas son Inglés y Francés.

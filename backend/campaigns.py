@@ -49,11 +49,24 @@ class DiagnosticPart(BaseModel):
     exam_version_id:int=Field(gt=0)
     groups:list[GroupSchedule]=Field(min_length=1,max_length=100)
 
+class ClassLanguages(BaseModel):
+    group_id:int=Field(gt=0)
+    total:int=Field(strict=True,ge=1,le=1000)
+    counts:dict[int,int]=Field(min_length=1,max_length=20)
+
+    @field_validator("counts",mode="before")
+    @classmethod
+    def validate_counts(cls,counts):
+        if not isinstance(counts,dict) or any(type(n) is not int or n<0 or n>1000 for n in counts.values()):
+            raise ValueError("Indique cantidades enteras por idioma")
+        return counts
+
 class DiagnosticSeries(BaseModel):
     purpose:Literal["technical","simulation"]="technical"
     title:str=Field(min_length=1,max_length=160)
     minimum_break_minutes:int=Field(ge=0,le=240)
-    parts:list[DiagnosticPart]=Field(min_length=6,max_length=6)
+    parts:list[DiagnosticPart]=Field(min_length=6,max_length=44)
+    distribution:list[ClassLanguages]=Field(default_factory=list,max_length=100)
     @model_validator(mode="after")
     def validate_slots(self):
         if not self.title.strip() or {(p.day_number,p.part_number) for p in self.parts}!={(d,n) for d in range(1,4) for n in (1,2)}:
@@ -61,7 +74,7 @@ class DiagnosticSeries(BaseModel):
         sets=[{g.group_id for g in p.groups} for p in self.parts]
         if any(len(g)!=len(p.groups) or g!=sets[0] for g,p in zip(sets,self.parts)):
             raise ValueError("Todas las partes deben incluir los mismos grupos, sin duplicados")
-        if len({p.exam_version_id for p in self.parts})!=6:
+        if len({p.exam_version_id for p in self.parts})!=len(self.parts):
             raise ValueError("Seleccione un modelo versionado distinto para cada parte")
         return self
 
@@ -78,7 +91,7 @@ def create_diagnostic_series(body:DiagnosticSeries,user=Depends(manager)):
             raise HTTPException(422,"Todos los grupos deben pertenecer al curso activo")
         validated=[]
         for p in parts:
-            row=conn.execute("""SELECT m.subject_id,s.code,v.content FROM exam_versions v
+            row=conn.execute("""SELECT m.subject_id,s.code,v.content,s.language FROM exam_versions v
                 JOIN exam_models m ON m.id=v.model_id JOIN subjects s ON s.id=m.subject_id
                 WHERE v.id=%s AND s.active FOR UPDATE OF v""",(p.exam_version_id,)).fetchone()
             if not row:raise HTTPException(422,"Modelo no disponible")
@@ -90,16 +103,45 @@ def create_diagnostic_series(body:DiagnosticSeries,user=Depends(manager)):
             duration=policy.get("duration_minutes")
             if policy.get("mode")!="faithful" or type(duration) is not int or not 5<=duration<=240:
                 raise HTTPException(422,"Cada parte requiere un modelo con política de simulación fiel y duración válida")
+            if row[1] not in ("LEN","MAT") and not row[3]:
+                raise HTTPException(422,"La materia debe estar registrada como idioma")
             validated.append((p,row[0],row[1],duration))
-        codes=[v[2] for v in validated]
-        if any(codes[i]!=codes[i+1] for i in (0,2,4)) or "LEN" not in codes[::2] or "MAT" not in codes[::2] or sum(c in ("ENG","FRA") for c in codes[::2])!=1:
-            raise HTTPException(422,"Se requiere Lengua, Matemáticas y una primera lengua extranjera, cada una con dos partes")
+        # A slot can have multiple language versions, always at the same time.
+        slots={}
+        subjects={}
+        for p,sub,code,duration in validated:
+            key=(p.day_number,p.part_number)
+            options=slots.setdefault(key,{})
+            if sub in options:raise HTTPException(422,"Idioma o materia duplicados en una parte")
+            if options and {g.group_id:g.scheduled_at for g in p.groups}!={g.group_id:g.scheduled_at for g in next(iter(options.values())).groups}:
+                raise HTTPException(422,"Los idiomas deben compartir horario por grupo")
+            options[sub]=p
+            subjects[sub]=code
+        days=[set(slots[d,1]) for d in (1,2,3)]
+        languages={sub for sub,code in subjects.items() if code not in ("LEN","MAT")}
+        if (any(days[d-1]!=set(slots[d,2]) for d in (1,2,3)) or not languages
+                or languages not in days or not all(any({subjects[k] for k in day}=={code} for day in days) for code in ("LEN","MAT"))):
+            raise HTTPException(422,"Se requiere una jornada de Lengua, otra de Matemáticas y otra con los mismos idiomas en ambas partes")
+        distribution={r.group_id:r for r in body.distribution}
+        if distribution or len(languages)>1:
+            from timing import authorize_capacity
+            if len(distribution)!=len(body.distribution) or set(distribution)!=set(ids):
+                raise HTTPException(422,"Indique el reparto de idiomas de cada clase")
+            for gid,r in distribution.items():
+                if set(r.counts)!=languages or sum(r.counts.values())!=r.total:
+                    raise HTTPException(422,"El reparto por idioma debe coincidir con el total de la clase y los modelos seleccionados")
+                capacity,ordinary,admin,exception=conn.execute("""SELECT g.capacity,i.ordinary_capacity,i.administrative_capacity,g.exceptional_authorized
+                    FROM training_groups g CROSS JOIN institution i WHERE g.id=%s AND i.id=1 FOR SHARE OF g,i""",(gid,)).fetchone()
+                try:authorize_capacity(r.total,capacity,ordinary=ordinary,administrative=admin,exceptional_authorized=exception)
+                except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+            if any(not any(r.counts[sub] for r in distribution.values()) for sub in languages):
+                raise HTTPException(422,"Retire los idiomas sin alumnado de la planificación")
         zone=ZoneInfo("Europe/Madrid")
         for gid in ids:
             dates=[]
-            for i in (0,2,4):
-                first,_,_,duration=validated[i]
-                second=validated[i+1][0]
+            for day in (1,2,3):
+                first=next(iter(slots[day,1].values()))
+                second=next(iter(slots[day,2].values()))
                 a=next(g.scheduled_at for g in first.groups if g.group_id==gid)
                 b=next(g.scheduled_at for g in second.groups if g.group_id==gid)
                 if a.astimezone(zone).date()!=b.astimezone(zone).date() or b<a:
@@ -108,6 +150,15 @@ def create_diagnostic_series(body:DiagnosticSeries,user=Depends(manager)):
             if not dates[0]<dates[1]<dates[2]:
                 raise HTTPException(422,"Las tres jornadas deben tener fechas distintas y ordenadas")
         sid=conn.execute("INSERT INTO diagnostic_series(year_id,owner_id,title,minimum_break_minutes) VALUES (%s,%s,%s,%s) RETURNING id",(year[0],user["id"],body.title.strip(),body.minimum_break_minutes)).fetchone()[0]
+        import secrets
+        for gid,r in distribution.items():
+            pos=0
+            for sub,n in sorted(r.counts.items()):
+                for _ in range(n):
+                    pos+=1
+                    token=secrets.token_hex(16)
+                    conn.execute("INSERT INTO diagnostic_roster(series_id,group_id,position,pseudonym) VALUES (%s,%s,%s,%s)",(sid,gid,pos,token))
+                    conn.execute("INSERT INTO diagnostic_languages(pseudonym,subject_id) VALUES (%s,%s)",(token,sub))
         created=[]
         for p,subject_id,code,duration in validated:
             title=f"{body.title.strip()[:120]} - {code} - Parte {p.part_number}"
@@ -115,6 +166,7 @@ def create_diagnostic_series(body:DiagnosticSeries,user=Depends(manager)):
                 VALUES (%s,%s,%s,%s,%s,%s,'faithful',%s,%s,%s) RETURNING id""",(year[0],subject_id,p.exam_version_id,user["id"],title,duration,sid,p.day_number,p.part_number)).fetchone()[0]
             convocation_ids=[]
             for g in p.groups:
+                if distribution and subject_id in languages and not distribution[g.group_id].counts[subject_id]:continue
                 cid=conn.execute("""INSERT INTO convocations(group_id,subject_id,created_by,title,part,scheduled_at,duration_minutes,exam_version_id,campaign_id,purpose)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(g.group_id,subject_id,user["id"],title,f"Parte {p.part_number}",g.scheduled_at,duration,p.exam_version_id,campaign,body.purpose)).fetchone()[0]
                 convocation_ids.append(cid)
@@ -141,7 +193,7 @@ def diagnostic_series_detail(series_id:int,response:Response,user=Depends(manage
             FROM evaluation_campaigns e JOIN subjects s ON s.id=e.subject_id JOIN exam_versions v ON v.id=e.exam_version_id JOIN exam_models m ON m.id=v.model_id
             WHERE e.series_id=%s ORDER BY e.day_number,e.part_number""",(series_id,)).fetchall()
         convocations=conn.execute("""SELECT c.id,c.campaign_id,c.group_id,g.name AS group_name,c.scheduled_at,c.status,c.purpose,
-            (SELECT count(*) FROM diagnostic_roster r WHERE r.series_id=e.series_id AND r.group_id=c.group_id) AS roster_count,
+            (SELECT count(*) FROM diagnostic_seats ds WHERE ds.convocation_id=c.id) AS roster_count,
             (SELECT count(*) FROM participants p WHERE p.convocation_id=c.id) AS participant_count,
             (SELECT count(*) FROM participants p WHERE p.convocation_id=c.id AND p.submitted_at IS NOT NULL) AS submitted_count
             FROM convocations c JOIN evaluation_campaigns e ON e.id=c.campaign_id JOIN training_groups g ON g.id=c.group_id
@@ -191,7 +243,7 @@ def roster_matrix(series_id:int,group_id:int,response:Response,user=Depends(mana
             FROM convocations c JOIN evaluation_campaigns e ON e.id=c.campaign_id JOIN subjects s ON s.id=e.subject_id
             WHERE e.series_id=%s AND c.group_id=%s ORDER BY e.day_number,e.part_number""",(series_id,group_id)).fetchall()
         rows=conn.execute("""SELECT r.position,c.id AS convocation_id,
-            CASE WHEN p.position IS NULL THEN 'not_prepared'
+            CASE WHEN ds.position IS NULL THEN 'not_applicable' WHEN p.position IS NULL THEN 'not_prepared'
                  WHEN p.absent THEN 'absent'
                  WHEN p.submitted_at IS NOT NULL THEN COALESCE(p.finish_reason,'submitted')
                  WHEN p.paused_at IS NOT NULL THEN 'paused'
@@ -201,6 +253,7 @@ def roster_matrix(series_id:int,group_id:int,response:Response,user=Depends(mana
                  ELSE 'not_started' END AS attendance
             FROM diagnostic_roster r JOIN evaluation_campaigns e ON e.series_id=r.series_id
             JOIN convocations c ON c.campaign_id=e.id AND c.group_id=r.group_id
+            LEFT JOIN diagnostic_seats ds ON ds.convocation_id=c.id AND ds.position=r.position
             LEFT JOIN participants p ON p.convocation_id=c.id AND p.roster_pseudonym=r.pseudonym
             WHERE r.series_id=%s AND r.group_id=%s ORDER BY r.position,e.day_number,e.part_number""",(series_id,group_id)).fetchall()
         return {"parts":parts,"attendance":rows}
