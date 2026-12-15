@@ -10,6 +10,18 @@ Versión interna 1.0.0-rc.1 · esquema 0063 · Solo para datos ficticios. El sim
 4. El lanzador extrae las dos autoridades públicas locales de Caddy y muestra sus huellas SHA-256. Comprueba su procedencia y contrasta las huellas con certutil -hashfile prueba-gateway.crt SHA256 y certutil -hashfile prueba-student_gateway.crt SHA256 antes de confiar en ellas. En un perfil de pruebas autorizado, usa el almacén de certificados del usuario de pruebas. Los archivos son prueba-gateway.crt y prueba-student_gateway.crt. No ignores advertencias HTTPS. Al terminar el ensayo retira la confianza en ambas autoridades del perfil de pruebas.
 5. Entra en https://localhost:8443 y pulsa Acceso docente. El usuario es docente. Usa la clave del paso 3. Selecciona Gestor.
 
+## Escritorio del profesorado
+
+En **Mis perfiles**, elige una tarea o abre el perfil completo. Los botones dependen de los permisos de la cuenta. Las cifras se consultan al entrar o volver al escritorio. El guion indica que el recuento aún no está disponible.
+
+- **Simulacro completo** abre la preparación de las seis partes de 2.º ESO.
+- **Por preparar** abre los borradores de convocatorias que has creado. **En curso** muestra las abiertas. Busca por materia, grupo, título, parte o identificador. Usa **Quitar filtros** para recuperar la lista completa.
+- **Aplicar o supervisar** muestra las convocatorias pendientes o abiertas que tienes asignadas.
+- **Por corregir** cuenta convocatorias con entregas sin iniciar o con correcciones pendientes. Abre esa selección para revisar las respuestas. Para consultar las finalizadas, selecciona **Evaluación completa**.
+- **Análisis** e **Informes** se abren desde sus respectivos perfiles.
+
+Los accesos de convocatorias y aplicación de **Mis tareas** abarcan todos los cursos y niveles y restablecen esos dos filtros. Para conservar tu selección, entra con **Abrir Gestor** o **Abrir Aplicador**. Los recuentos del inicio del gestor sí respetan el curso y nivel seleccionados.
+
 ## Actualizar la prueba anterior sin cambiar de usuario
 
 1. Cierra las ventanas de la prueba y ejecuta Detener-Prueba.bat en la carpeta anterior.

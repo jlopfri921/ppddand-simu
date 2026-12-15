@@ -1,3 +1,4 @@
+import {matchesScope} from "./taskFilters"
 import {Icon} from "./ManagementNav"
 import {useEffect,useState} from "react"
 import {gradeLabel} from "./educationGrades"
@@ -8,9 +9,9 @@ export async function request(path:string,body?:unknown,method=body===undefined?
  if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Revisa los datos y permisos ("+r.status+")")
  return d
 }
-type Session={id:number;title:string;status:string;created_by:number;scheduled_at:string;group_name:string}
+type Session={academic_start_year?:number;grade_code?:string|null;id:number;title:string;status:string;created_by:number;scheduled_at:string;group_name:string}
 type Draft={id:number;title:string}
-export function Desk({owner,open}:{owner:number;open:(id:"builder"|"convocations"|"guide"|"assemble"|"plan"|"templates",draft?:number)=>void}){
+export function Desk({owner,open,sessions,scope}:{sessions:(status:"draft"|"open")=>void;scope:{academicYear:string;grade:string};owner:number;open:(id:"builder"|"convocations"|"guide"|"assemble"|"plan"|"templates",draft?:number)=>void}){
  const [work,set]=useState<{sessions:Session[];drafts:Draft[];saved:boolean}|null>(null)
  const [deleted,trash]=useState<Draft[]>([]),[message,notify]=useState(""),[busy,lock]=useState(false)
  async function load(){
@@ -24,7 +25,8 @@ export function Desk({owner,open}:{owner:number;open:(id:"builder"|"convocations
   catch(e){notify((e as Error).message)}finally{lock(false)}
  }
  useEffect(()=>{void refresh()},[owner])
- const next=work?.sessions.filter(s=>s.status==="draft"&&Date.parse(s.scheduled_at)>=Date.now()).sort((a,b)=>Date.parse(a.scheduled_at)-Date.parse(b.scheduled_at))[0]
+ const scoped=work?.sessions.filter(c=>matchesScope(c,scope))??[]
+ const next=scoped.filter(s=>s.status==="draft"&&Date.parse(s.scheduled_at)>=Date.now()).sort((a,b)=>Date.parse(a.scheduled_at)-Date.parse(b.scheduled_at))[0]
  return <div className="desk-work">
  {work&&<><div className="work-overview">
  <div className="drafts-panel">
@@ -34,8 +36,9 @@ export function Desk({owner,open}:{owner:number;open:(id:"builder"|"convocations
  </div>
  <div className="work-side">
   <h3>Mis convocatorias</h3>
-  <button onClick={()=>open("convocations")}>Por preparar <strong>{work.sessions.filter(s=>s.status==="draft").length}</strong></button>
-  <button onClick={()=>open("convocations")}>En curso <strong>{work.sessions.filter(s=>s.status==="open").length}</strong></button>
+  <button onClick={()=>sessions("draft")}>Por preparar <strong>{scoped.filter(s=>s.status==="draft").length}</strong></button>
+  <button onClick={()=>sessions("open")}>En curso <strong>{scoped.filter(s=>s.status==="open").length}</strong></button>
+  <button onClick={()=>open("convocations")}>Ver convocatorias <Icon name="arrow"/></button>
   <h3>Accesos rápidos</h3>
   <button onClick={()=>open("builder")}>Constructor de exámenes <Icon name="arrow"/></button>
   <button onClick={()=>open("templates")}>Modelos de ejemplo <Icon name="arrow"/></button>

@@ -1,4 +1,5 @@
 const SessionPlan=lazy(()=>import("./SessionPlan"));
+import {TaskBar,type Shortcut} from "./TaskBar"
 import {Desk,Assemble,Plan} from "./Workbench";
 const GuidedExam=lazy(()=>import("./GuidedExam"));
 import {gradeOptions} from "./educationGrades";
@@ -36,6 +37,7 @@ export default function Teacher(){
  const [contextReady,setContextReady]=useState(false),[availableYears,setAvailableYears]=useState<number[]>([]);
  const [selectedDraft,selectDraft]=useState<number>();
 
+ const [shortcut,setShortcut]=useState<Shortcut>()
  const [managerOpen,setManagerOpen]=useState(false);
  const [draftList,showList]=useState(false);
  const [managerPage,setManagerPage]=useState<ManagerPage>("home");
@@ -48,6 +50,7 @@ export default function Teacher(){
  useEffect(()=>{if(user&&contextReady)try{sessionStorage.setItem(contextKey,JSON.stringify({uid:user.id,year:academicYear,grade}))}catch{}},[user,contextReady,academicYear,grade]);
  async function act(fn:()=>Promise<void>){setBusy(true);setMessage("");try{await fn()}catch(e){setMessage(e instanceof Error?e.message:"Error")}finally{setBusy(false);setPassword("");setCode("")}}
  function go(page:ManagerPage,draft?:number){
+  setShortcut(undefined)
   selectDraft(draft)
   showList(page==="builder"&&draft===0)
   setManagerPage(page)
@@ -67,15 +70,17 @@ export default function Teacher(){
    <button onClick={()=>go("assemble")}><Icon name="library"/><span>Generar desde el banco<small>Selecciona preguntas por materia y criterio</small></span></button>
    <button onClick={()=>go("plan")}><Icon name="calendar"/><span>Programar simulacro<small>Asigna grupos, fecha y responsables</small></span></button>
   </div>
-  <Desk owner={user.id} open={go}/>
+  <Desk owner={user.id} scope={{academicYear,grade}} open={go} sessions={status=>{go("convocations");setShortcut(status)}}/>
  </div>:managerPage==="full"?<SessionPlan go={go}/>:managerPage==="templates"?<><h2>Modelos de ejemplo</h2><StarterBank navigate={go}/></>
 
 
 
- :managerPage==="assemble"?<Assemble open={()=>go("builder",0)}/>:managerPage==="plan"?<Plan next={()=>{setAcademicYear("all");setGrade("");setManagerPage("convocations")}}/>:managerPage==="guide"?<GuidedExam full={()=>go("full")} open={()=>go("builder",0)}/>:managerPage==="inventory"?<ContentInventory/>:managerPage==="profiles"?<EvaluationProfiles userId={user.id}/>:managerPage==="released"?<ReleasedReview/>:(managerPage==="builder"||managerPage==="import")?<CompositeBuilder initialId={selectedDraft} initialDrafts={draftList} key={managerPage} initialImport={managerPage==="import"} initialGrade={grade}/>:managerPage==="media"?<MediaLibrary/>:managerPage==="campaign"?<Campaigns/>:managerPage==="stimuli"?<Stimuli/>:managerPage==="bank"?<QuestionBank/>:managerPage==="rubrics"?<Rubrics/>:managerPage==="model"?<OpenModel/>:<Convocations userId={user.id} academicYear={academicYear} setAcademicYear={setAcademicYear} grade={grade} setGrade={setGrade}/>}</div></>:applicatorOpen&&user.roles.includes("applicator")?<><button onClick={()=>setApplicatorOpen(false)}>Volver al escritorio</button><ApplicatorDashboard academicYear={academicYear} setAcademicYear={setAcademicYear} grade={grade} setGrade={setGrade}/></>:correctorOpen&&user.roles.includes("corrector")?<><button onClick={()=>setCorrectorOpen(false)}>Volver al escritorio</button><CorrectionDashboard/></>:analysisOpen&&user.roles.some(r=>r==="analysis"||r==="leadership")?<><button onClick={()=>setAnalysisOpen(false)}>Volver al escritorio</button><AnalysisDashboard canWriteReferences={user.roles.includes("leadership")}/></>:reportsOpen&&user.roles.some(r=>r==="results"||r==="leadership")?<><button onClick={()=>setReportsOpen(false)}>Volver al escritorio</button><ReportsDashboard/></>:<ProfileMenu roles={user.roles} busy={busy} open={r=>void act(async()=>{
+ :managerPage==="assemble"?<Assemble open={()=>go("builder",0)}/>:managerPage==="plan"?<Plan next={()=>{setAcademicYear("all");setGrade("");setManagerPage("convocations")}}/>:managerPage==="guide"?<GuidedExam full={()=>go("full")} open={()=>go("builder",0)}/>:managerPage==="inventory"?<ContentInventory/>:managerPage==="profiles"?<EvaluationProfiles userId={user.id}/>:managerPage==="released"?<ReleasedReview/>:(managerPage==="builder"||managerPage==="import")?<CompositeBuilder initialId={selectedDraft} initialDrafts={draftList} key={managerPage} initialImport={managerPage==="import"} initialGrade={grade}/>:managerPage==="media"?<MediaLibrary/>:managerPage==="campaign"?<Campaigns/>:managerPage==="stimuli"?<Stimuli/>:managerPage==="bank"?<QuestionBank/>:managerPage==="rubrics"?<Rubrics/>:managerPage==="model"?<OpenModel/>:<Convocations initialStatus={shortcut} userId={user.id} academicYear={academicYear} setAcademicYear={setAcademicYear} grade={grade} setGrade={setGrade}/>}</div></>:applicatorOpen&&user.roles.includes("applicator")?<><button onClick={()=>setApplicatorOpen(false)}>Volver al escritorio</button><ApplicatorDashboard academicYear={academicYear} setAcademicYear={setAcademicYear} grade={grade} setGrade={setGrade}/></>:correctorOpen&&user.roles.includes("corrector")?<><button onClick={()=>setCorrectorOpen(false)}>Volver al escritorio</button><CorrectionDashboard pendingOnly={shortcut==="pending"}/></>:analysisOpen&&user.roles.some(r=>r==="analysis"||r==="leadership")?<><button onClick={()=>setAnalysisOpen(false)}>Volver al escritorio</button><AnalysisDashboard canWriteReferences={user.roles.includes("leadership")}/></>:reportsOpen&&user.roles.some(r=>r==="results"||r==="leadership")?<><button onClick={()=>setReportsOpen(false)}>Volver al escritorio</button><ReportsDashboard/></>:<ProfileMenu owner={user.id} roles={user.roles} busy={busy} open={(r,task)=>void act(async()=>{
    await api("spaces/"+r);
    document.querySelector<HTMLElement>(".staff-session h1")?.focus();
-   if(r==="manager"){setManagerOpen(true);setManagerPage("home")}
+   setShortcut(task)
+   if(task==="active"||task==="draft"||task==="open"){setAcademicYear("all");setGrade("")}
+   if(r==="manager"){setManagerOpen(true);setManagerPage(task==="full"?"full":task?"convocations":"home")}
    else if(r==="applicator")setApplicatorOpen(true)
    else if(r==="corrector")setCorrectorOpen(true)
    else if(r==="analysis")setAnalysisOpen(true)
@@ -95,7 +100,7 @@ const profileGroups = [
  ]}
 ] as const;
 
-function ProfileMenu({roles,busy,open}:{roles:string[],busy:boolean,open:(role:string)=>void}){
+function ProfileMenu({owner,roles,busy,open}:{owner:number,roles:string[],busy:boolean,open:(role:string,task?:Shortcut)=>void}){
  const allowed = new Set(roles);
  if(allowed.has("leadership")){
    allowed.add("analysis");
@@ -107,6 +112,7 @@ function ProfileMenu({roles,busy,open}:{roles:string[],busy:boolean,open:(role:s
  return <nav className="profile-menu" aria-label="Escritorio docente">
    {!groups.length ? <p>No tienes perfiles habilitados. Consulta con la administración del centro.</p> : <>
      <p>{roles.includes("leadership")?"Dirección · ":""}Elige el espacio en el que quieres trabajar.</p>
+     <TaskBar owner={owner} roles={roles} busy={busy} open={open}/>
      {groups.map(group=><section key={group.title} aria-label={group.title}>
        <h2>{group.title}</h2>
        {group.items.map(([id,title,description])=><article key={id}>

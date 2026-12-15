@@ -65,6 +65,19 @@ try {
  });
  await page.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
  await page.getByRole("button",{name:"Acceso docente"}).click();
+ const tasks=page.getByRole("group",{name:"Accesos a mis tareas"});
+ await tasks.getByRole("button",{name:"Por preparar 1"}).click();
+ const sessionState=page.getByLabel("Estado de convocatoria",{exact:true});
+ await page.getByRole("heading",{name:"Convocatoria visual CI"}).waitFor();
+ assert.equal(await sessionState.inputValue(),"draft");
+ await page.getByPlaceholder("Título, grupo o materia").fill("frances");
+ await page.getByRole("heading",{name:"Convocatoria visual CI"}).waitFor();
+ await sessionState.selectOption("closed");
+ await page.getByText("No hay convocatorias con estos filtros.").waitFor();
+ await page.getByRole("button",{name:"Quitar filtros",exact:true}).click();
+ await page.getByRole("heading",{name:"Convocatoria visual CI"}).waitFor();
+ await page.getByRole("button",{name:"Volver al escritorio"}).click();
+ assert.equal(await tasks.getByRole("button",{name:/corregir|supervisar/}).count(),0);
  await page.locator("article").filter({has:page.getByRole("heading",{name:"Gestor",exact:true})}).getByRole("button",{name:"Abrir Gestor",exact:true}).click();
  const toolsNav=page.getByRole("navigation",{name:"Herramientas de gestión"});
  await toolsNav.waitFor();
@@ -383,7 +396,7 @@ try {
   else if(path==="/api/spaces")data={spaces:[{id:"corrector",name:"Corrector",description:"Docente"}]};
   else if(path==="/api/teacher/me")data={id:2,idea_id:"ci_corrector",roles:["corrector"]};
   else if(path==="/api/teacher/spaces/corrector")data={message:"Corrector"};
-  else if(path==="/api/teacher/correction/convocations")data={convocations:[{id:41,title:"Convocatoria sintética",group_name:"2 ESO",subject_name:"Francés"}]};
+  else if(path==="/api/teacher/correction/convocations")data={convocations:[{id:41,correction_state:"not_started",title:"Convocatoria sintética",group_name:"2 ESO",subject_name:"Francés"}]};
   else if(path===resultPath)data={corrected:true,corrector_ids:[2],participants:[{position:1,submitted:true,finish_reason:"submitted",items:[],grouped_items:[{group_id:"u1-g1",title:"Bloque escrito",question_ids:["q1","q2"],status:score===null?"pending":"partial",score,max_score:6,manual:true,criterion_codes:levels? [{criterion_index:0,title:"Adecuación",level_index:1,label:"Completo",response_code:"C1"},{criterion_index:1,title:"Claridad",level_index:0,label:"Inicial",response_code:"=2+2"}]:[]}],score,max_score:6}]};
   else if(path===detailPath&&method==="GET")data={title:"Bloque escrito",status:score===null?"pending":"partial",responses:[{question_id:"q1",prompt:"Primera pregunta",stimulus_text:"Texto sintético",answer:"Respuesta de prueba"},{question_id:"q2",prompt:"Segunda pregunta",stimulus_text:"",answer:""}],rubric:{title:"Rúbrica sintética",criteria:[criterion("Adecuación"),criterion("Claridad")]},levels,revision,max_score:6,score};
   else if(path===detailPath&&method==="PUT"){
@@ -396,6 +409,9 @@ try {
  });
  await correction.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
  await correction.getByRole("button",{name:"Acceso docente"}).click();
+ await correction.getByRole("button",{name:"Por corregir 1"}).click();
+ await correction.getByRole("button",{name:"Abrir corrección",exact:true}).waitFor();
+ await correction.getByRole("button",{name:"Volver al escritorio"}).click();
  await correction.locator("article").filter({has:correction.getByRole("heading",{name:"Corrector",exact:true})}).getByRole("button",{name:"Abrir Corrector",exact:true}).click();
  await correction.getByRole("button",{name:"Abrir corrección",exact:true}).click();
  await correction.getByRole("button",{name:"Ver ítems"}).click();
@@ -452,7 +468,7 @@ try {
   else if(path==="/api/spaces")data={spaces:[{id:"corrector",name:"Corrector",description:"Docente"}]};
   else if(path==="/api/teacher/me")data={id:2,idea_id:"ci_corrector",roles:["corrector"]};
   else if(path==="/api/teacher/spaces/corrector")data={message:"Corrector"};
-  else if(path==="/api/teacher/correction/convocations")data={convocations:[{id:42,title:"Convocatoria IA sintética",group_name:"2 ESO",subject_name:"Lengua"}]};
+  else if(path==="/api/teacher/correction/convocations")data={convocations:[{id:42,correction_state:"pending",title:"Convocatoria IA sintética",group_name:"2 ESO",subject_name:"Lengua"}]};
   else if(path===basePath)data={corrected:true,corrector_ids:[2],participants:[{position:1,submitted:true,finish_reason:"voluntary",items:[{question_id:"q1",status:aiScore===null?"pending":"partial",score:aiScore,max_score:5,manual:true}],score:aiScore,max_score:5}]};
   else if(path===itemPath)data={max_score:5,prompt:"Explica dos ventajas",answer:"Respuesta original sintética",rubric:{title:"Rúbrica IA",criteria},levels:aiLevels,revision:aiRevision};
   else if(path===proposalPath+"/configuration")data={enabled:true,models:["ci-fake"],draft_only:true};
@@ -468,6 +484,7 @@ try {
  });
  await aiPage.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
  await aiPage.getByRole("button",{name:"Acceso docente"}).click();
+ await aiPage.getByRole("button",{name:"Por corregir 1"}).waitFor();
  await aiPage.locator("article").filter({has:aiPage.getByRole("heading",{name:"Corrector",exact:true})}).getByRole("button",{name:"Abrir Corrector",exact:true}).click();
  await aiPage.getByRole("button",{name:"Abrir corrección",exact:true}).click();
  await aiPage.getByRole("button",{name:"Ver ítems"}).click();

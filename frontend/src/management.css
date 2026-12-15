@@ -183,3 +183,29 @@ main:has(>.staff,.admin-shell) {max-width:1760px;padding:16px 3vw}
 .session-parts small,.admin .session-parts summary {color:var(--accent);font-weight:600}
 .admin .session-parts summary {padding:6px 0;font-size:.88rem}
 @media(max-width:780px){.session-parts{grid-template-columns:minmax(0,1fr)}}
+.admin.staff .task-bar,.admin.staff .session-filters {
+ display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px 16px;
+ background:var(--panel);border:1px solid var(--line);border-radius:14px
+}
+.task-bar small {display:block;color:var(--muted)}
+.task-bar>div {margin-right:auto}
+.admin.staff .task-bar button,.admin.staff .session-filters button {margin:0}
+.admin.staff .task-bar button {color:var(--accent);background:var(--tint);border:1px solid transparent}
+.admin.staff .task-bar button:hover {border-color:currentColor}
+.task-bar button strong {margin-left:5px}
+.admin.staff .session-filters {align-items:end}
+.admin.staff .session-filters label {flex:1 1 155px;min-width:0;margin:0}
+.admin.staff .session-filters label:first-child {flex-grow:2}
+.admin.staff .session-filters :is(input,select) {display:block;width:100%;margin:5px 0 0;min-width:0}
+@media(max-width:650px){
+ .task-bar>div {width:100%}
+ .admin.staff .task-bar button {flex:1 1 135px}
+}
+@media(min-width:960px){
+ .admin.staff .profile-menu section {grid-template-columns:repeat(3,minmax(0,1fr))}
+ .admin.staff .profile-menu section:has(article:nth-child(3):last-child) {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .admin.staff .profile-menu article {display:grid;grid-template-columns:auto 1fr;align-items:center;gap:6px 14px;padding:16px}
+ .admin.staff .profile-menu article svg {grid-row:1/3;align-self:start}
+ .admin.staff .profile-menu article p {margin:0 0 6px}
+ .admin.staff .profile-menu article button {grid-column:2;justify-self:start;margin:0}
+}
