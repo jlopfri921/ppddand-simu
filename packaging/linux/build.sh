@@ -25,13 +25,13 @@ cp kit/ppddand-simu/LICENSE "$stage/pkg/usr/share/doc/ppddand-simu/copyright"
 cp kit/LEEME-Linux.txt "$stage/pkg/usr/share/doc/ppddand-simu/"
 cat >"$stage/pkg/DEBIAN/control" <<'EOF'
 Package: ppddand-simu
-Version: 1.0.0-2
+Version: 1.0.0-3
 Architecture: all
 Section: education
 Priority: optional
 Maintainer: PPDDAND-SIMU <jlopfri921@users.noreply.github.com>
 Depends: python3 (>= 3.9), bash
-Suggests: docker-ce | docker.io, docker-compose-plugin | docker-compose-v2
+Suggests: iproute2, docker-ce | docker.io, docker-compose-plugin | docker-compose-v2
 Homepage: https://github.com/jlopfri921/ppddand-simu
 Description: Simulador educativo de pruebas de diagnostico
  Aplicacion local con entornos de prueba y administracion separados.
@@ -51,7 +51,7 @@ Categories=Education;
 EOF
 done
 find "$stage/pkg" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
-dpkg-deb --root-owner-group -Zxz -z6 --build "$stage/pkg" "$out/ppddand-simu_1.0.0-2_all.deb"
+dpkg-deb --root-owner-group -Zxz -z6 --build "$stage/pkg" "$out/ppddand-simu_1.0.0-3_all.deb"
 payload=$stage/kit.tar.gz
 tar --sort=name --mtime=@$SOURCE_DATE_EPOCH --owner=0 --group=0 --numeric-owner -czf "$payload" -C kit .
 run=$out/ppddand-simu-1.0.0-linux.run

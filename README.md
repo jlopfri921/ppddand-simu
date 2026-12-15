@@ -73,3 +73,7 @@ Los materiales oficiales no forman parte del paquete público previsto. Su aprov
 ## Instaladores Linux
 
 La guía [LEEME-Linux.txt](packaging/linux/LEEME-Linux.txt) describe el paquete Debian y el instalador personal. Para construir ambos desde una copia Git en Linux con Python 3, Bash, GNU tar, unzip y dpkg-deb, ejecuta `bash packaging/linux/build.sh` desde la raíz. Usa una carpeta de salida nueva con `bash packaging/linux/build.sh otra-carpeta` si ya existe out-linux. La construcción empaqueta el commit actual sin incorporar archivos locales privados. El flujo Linux installers verifica la instalación con Docker en Ubuntu.
+
+### Piloto de aula en Linux
+
+Los instaladores arrancan en modo local. Para abrir solo el portal del alumnado, inicia primero la muestra y consulta la interfaz autorizada con `ip -br -4 addr`. Ejecuta `ppddand aula IP/PREFIJO` con la dirección privada del servidor. Distribuye únicamente la autoridad pública del portal estudiantil tras verificar su huella. Vuelve al modo local con `ppddand local`. En la instalación completa añade `--completa` a los dos comandos. Consulta el apartado del piloto en la guía Linux antes de cambiar de modo.

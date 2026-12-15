@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Lanzador local PPDDAND-SIMU 1.0.0 para Linux."""
+import ipaddress
 import argparse, fcntl, hashlib, json, os, re, secrets, shutil, ssl, subprocess, sys, time
 from pathlib import Path
 from urllib.request import build_opener, HTTPSHandler, ProxyHandler
@@ -20,7 +21,26 @@ def docker_check():
     if not match or tuple(map(int,match.groups()))<(2,24,4):
         fail("Se requiere Docker Compose 2.24.4 o posterior.")
     print("Docker disponible · Compose",v)
-def check_config(data):
+def classroom_address(spec):
+    try:
+        addr=ipaddress.IPv4Interface(spec)
+    except ValueError:
+        fail("Indica IPv4 y prefijo, por ejemplo 192.168.10.5/24.")
+    net=addr.network
+    private=("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")
+    if not (16<=net.prefixlen<=30 and any(net.subnet_of(ipaddress.IPv4Network(c)) for c in private)
+            and addr.ip not in (net.network_address,net.broadcast_address)):
+        fail("Usa una dirección privada de la red del aula con prefijo de /16 a /30.")
+    if not shutil.which("ip"):fail("Se necesita iproute2 para comprobar la red del aula.")
+    interfaces=json.loads(run("ip","-j","-4","addr","show","up",read=True))
+    for dev in interfaces:
+        if dev["ifname"].startswith(("docker","br-","veth")):continue
+        for a in dev["addr_info"]:
+            if a["local"]==str(addr.ip) and a["prefixlen"]==net.prefixlen and a["scope"]=="global":
+                return str(addr.ip),str(net)
+    fail("La IP y el prefijo deben coincidir con una interfaz activa del servidor. Comprueba ip -br -4 addr.")
+
+def check_config(data,student_ip=None,network=None):
     s=data["services"]
     db=s["db"]["environment"]["POSTGRES_PASSWORD"]
     if len(db)<32 or db=="replace-with-long-random-secret" or db!=s["backend"]["environment"]["PGPASSWORD"]:
@@ -30,11 +50,16 @@ def check_config(data):
     for name,var,port in (("gateway","PPDD_SITE",8443),("student_gateway","PPDD_STUDENT_SITE",8444)):
         entry=s[name]
         ports=entry["ports"]
-        if (len(ports)!=1 or ports[0].get("host_ip")!="127.0.0.1" or int(ports[0]["published"])!=port
-            or int(ports[0]["target"])!=443 or entry["environment"][var]!="localhost"):
+        remote=student_ip if name=="student_gateway" else None
+        if remote and (entry["environment"].get("PPDD_CLASS_NETWORK")!=network or
+                       not any(v.get("source")==str(APP/"packaging/linux/Caddyfile.aula") and v.get("target")=="/etc/caddy/Caddyfile" and v.get("read_only") for v in entry["volumes"])):
+            fail("No se pudo verificar el filtro del aula.")
+        if (len(ports)!=1 or ports[0].get("host_ip")!=(remote or "127.0.0.1") or int(ports[0]["published"])!=port
+            or int(ports[0]["target"])!=443 or entry["environment"][var]!=(remote or "localhost")):
             fail("La configuración no es local. Se cancela el inicio.")
-def wait_https(dc,state):
+def wait_https(dc,state,student_ip=None):
     for service,port in (("gateway",8443),("student_gateway",8444)):
+        host=student_ip if student_ip and service=="student_gateway" else "localhost"
         crt=state/(service+".crt")
         for _ in range(45):
             try:
@@ -42,7 +67,7 @@ def wait_https(dc,state):
                     dc("cp",service+":/data/caddy/pki/authorities/local/root.crt",str(crt))
                 ctx=ssl.create_default_context(cafile=str(crt))
                 client=build_opener(ProxyHandler({}),HTTPSHandler(context=ctx))
-                with client.open("https://localhost:%d/api/health"%port,timeout=3) as response:
+                with client.open(f"https://{host}:{port}/api/health",timeout=3) as response:
                     if json.load(response)["status"]=="ok":break
             except (OSError,ValueError,KeyError,subprocess.CalledProcessError):
                 time.sleep(2)
@@ -72,12 +97,38 @@ def admin(dc,state):
     tmp.replace(backup)
     dc("exec","-T","backend","rm",remote)
     print("Guarda este documento privado fuera del equipo y retira después la copia local:",backup)
+def change_ingress(dc,state,spec):
+    if not (state/"student_gateway.crt").is_file():
+        fail("Completa primero el inicio local y comprueba los certificados.")
+    running=dc("ps","--services","--status","running",read=True).split()
+    if not {"gateway","backend","student_frontend","student_gateway"}<=set(running):
+        fail("Inicia el entorno local antes de cambiar el acceso del alumnado.")
+    host,network=classroom_address(spec) if spec else (None,None)
+    overlay=["-f","packaging/linux/compose.aula.yml"] if host else []
+    if host:
+        os.environ.update(PPDD_STUDENT_SITE=host,STUDENT_BIND_HOST=host,PPDD_CLASS_NETWORK=network)
+    check_config(json.loads(dc(*overlay,"config","--format","json",read=True)),host,network)
+    try:
+        dc(*overlay,"up","--no-deps","--force-recreate","-d","student_gateway")
+        wait_https(dc,state,host)
+    except (Exception,SystemExit,KeyboardInterrupt):
+        print("No se ha podido validar el cambio. Deteniendo el portal del alumnado.",file=sys.stderr)
+        dc("stop","student_gateway")
+        raise
+    print("Gestión local  https://localhost:8443")
+    print("Alumnado  https://"+(host or "localhost")+":8444")
+    if host:
+        print("Subred permitida",network,"· Usa solo datos ficticios. Distribuye únicamente student_gateway.crt.")
+    else:print("Acceso limitado al equipo local.")
+
 def main():
     parser=argparse.ArgumentParser(description="PPDDAND-SIMU · Instalación local para datos ficticios")
-    parser.add_argument("accion",nargs="?",default="probar",choices=["probar","iniciar","detener","estado","comprobar","guia"])
+    parser.add_argument("accion",nargs="?",default="probar",choices=["probar","iniciar","detener","estado","comprobar","guia","aula","local"])
+    parser.add_argument("red",nargs="?",help="IP/prefijo del servidor para aula, por ejemplo 192.168.10.5/24")
     parser.add_argument("--completa",action="store_true",help="Selecciona la instalación completa al consultar o detener.")
     parser.add_argument("--version",action="version",version="PPDDAND-SIMU 1.0.0 · Linux · esquema 0064")
     args=parser.parse_args()
+    if (args.accion=="aula")!=bool(args.red):parser.error("Solo aula requiere la IP y el prefijo de red del servidor.")
     if args.accion=="guia":print((ROOT/"LEEME-Linux.txt").read_text());return
     if args.accion=="probar" and args.completa:fail("Usa iniciar para la instalación completa.")
     full=args.completa or args.accion=="iniciar"
@@ -95,7 +146,7 @@ def main():
     except BlockingIOError:fail("Ya hay otra operación en marcha.")
     env=state/".env"
     if not env.exists():
-        if args.accion in ("detener","estado"):fail("Este entorno aún no se ha iniciado.")
+        if args.accion in ("detener","estado","aula","local"):fail("Este entorno aún no se ha iniciado.")
         text=(APP/".env.example").read_text()
         if text.count("replace-with-long-random-secret")!=1:fail("Plantilla de instalación no válida.")
         with env.open("x") as f:f.write(text.replace("replace-with-long-random-secret",secrets.token_hex(32)))
@@ -108,6 +159,9 @@ def main():
         base+=["-f","compose.ai.yml"]
     def dc(*cmd,read=False):return run(*base,*cmd,read=read)
     print("Proyecto",project,"·",state,flush=True)
+    if args.accion in ("aula","local"):
+        change_ingress(dc,state,args.red)
+        return
     if args.accion=="estado":dc("ps","-a");return
     if args.accion=="detener":dc("stop");print("Servicios detenidos. Se conservan los datos.");return
     if not sys.stdin.isatty():fail("Ejecuta el comando desde una terminal interactiva.")

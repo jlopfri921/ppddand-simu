@@ -1,0 +1,6 @@
+services:
+  student_gateway:
+    environment:
+      PPDD_CLASS_NETWORK: ${PPDD_CLASS_NETWORK:?Falta la subred del aula}
+    volumes:
+      - ./packaging/linux/Caddyfile.aula:/etc/caddy/Caddyfile:ro

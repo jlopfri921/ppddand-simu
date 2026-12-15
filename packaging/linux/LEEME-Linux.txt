@@ -10,7 +10,7 @@ la confianza de certificados del equipo. No ejecutes el lanzador con sudo.
 
 DEBIAN, UBUNTU O LINUX MINT
 Abre una terminal en la carpeta de descarga y ejecuta
-  sudo apt install ./ppddand-simu_1.0.0-2_all.deb
+  sudo apt install ./ppddand-simu_1.0.0-3_all.deb
   ppddand comprobar
   ppddand probar
 
@@ -40,8 +40,39 @@ ambas conexiones y muestra las huellas SHA-256 de los archivos públicos.
 Contrasta las huellas con las mostradas por el lanzador antes de importar
 las dos autoridades en el perfil de navegador de pruebas. No ignores avisos
 de seguridad. Retira la confianza cuando dejes de usar este entorno.
-Los puertos solo se publican en 127.0.0.1. No es un despliegue para la red
-del centro. No compartas la carpeta privada ni el PDF de recuperación.
+Por defecto solo se escucha en 127.0.0.1. No compartas la carpeta privada
+ni el PDF de recuperación.
+
+PILOTO EN UNA RED DE AULA AUTORIZADA
+Con la muestra ya iniciada, usa una red privada aislada de pruebas. Necesitas
+iproute2, Docker Engine local en Linux y una dirección estable del servidor.
+Consulta las direcciones con ip -br -4 addr. Si la interfaz del aula muestra
+192.168.10.5/24, el ejemplo de activación es
+  ppddand aula 192.168.10.5/24
+Introduce la IP y prefijo reales del servidor. No uses la dirección de un
+alumno. El lanzador limita el portal a la subred indicada, en el ejemplo
+192.168.10.0/24. Cualquier equipo de esa subred podrá acceder al inicio
+de sesión. Nunca uses una red compartida con usuarios ajenos al piloto.
+La red debe permitir el tráfico hacia ese servidor por TCP 8444.
+La gestión sigue en https://localhost:8443 del servidor.
+
+Distribuye por un canal de confianza solo el certificado público
+~/.local/share/ppddand-simu/prueba/student_gateway.crt. Comprueba su huella
+en cada equipo antes de confiar en él en el perfil de pruebas. No distribuyas
+gateway.crt ni archivos .env. El alumnado entra en la dirección que imprime
+el lanzador, por ejemplo https://192.168.10.5:8444 con sus credenciales.
+Comprueba el portal desde un puesto del aula antes de repartir las claves.
+Las redes enrutadas, equipos con NAT y otras subredes no se incluyen.
+Si falla el cambio, reinicia en modo local con ppddand probar.
+
+Cambia el modo antes de la sesión o tras finalizar las entregas. Recrear
+el portal del alumnado puede interrumpir conexiones. Para cerrar la red
+del aula manteniendo la aplicación abierta usa
+  ppddand local
+Para la instalación completa inicia con ppddand iniciar y añade --completa
+al final de los comandos aula y local. Usa entonces el certificado de la
+carpeta completa. Los inicios normales probar e iniciar vuelven al modo
+local. Comprueba el estado antes de dejar el servidor sin supervisión.
 
 GESTIÓN
   ppddand estado                Estado de la muestra
