@@ -1,10 +1,11 @@
 import {LanguageGrid,validRows,type Allocation} from "./LanguageGrid";
 import {useEffect,useState} from "react";
-type Group={id:number;name:string;capacity:number;start_year:number};
+type Group={id:number;name:string;capacity:number;grade_code?:string;start_year:number};
 type Subject={id:number;name:string;code:string;language?:string};
 type Purpose="technical"|"simulation";
 const purposeLabel=(p?:Purpose)=>p==="simulation"?"Simulacro educativo · no oficial":"Ensayo técnico · solo datos ficticios";
-type Model={publication_status?:string;subject_id:number;version_id:number;version:number;title:string;code:string;evaluation_mode:string|null;duration_minutes:number|null;listening_mode:string|null;question_count:number};
+type Source={id:number;revision:number;subject:string;title:string};
+type Model={grade_code?:string|null;publication_status?:string;subject_id:number;version_id:number;version:number;title:string;code:string;evaluation_mode:string|null;duration_minutes:number|null;listening_mode:string|null;question_count:number};
 type Campaign={id:number;title:string;subject_name:string;model_title:string;mode:string;duration_minutes:number;group_count:number};
 type Detail={campaign:{title:string;mode:string;duration_minutes:number};convocations:{id:number;group_name:string;scheduled_at:string;status:string;purpose?:Purpose}[]};
 async function api(path:string,body?:unknown){const r=await fetch("/api/teacher/"+path,{method:body===undefined?"GET":"POST",headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Revise los campos o permisos");return d}
@@ -23,9 +24,14 @@ function SeriesRoster({seriesId,groups}:{seriesId:number;groups:{id:number;name:
  async function act(create=false){setBusy(true);setMessage("");try{if(create){const r=await fetch("/api/teacher/"+path,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({count}),cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Revise el censo");setMessage(d.created?"Censo creado":"Censo ya establecido")}setMatrix(await api(path))}catch(e){setMessage(e instanceof Error?e.message:"Error")}finally{setBusy(false)}}
  return <section><h4>Censo maestro y asistencia</h4><p>Mantenga la misma correspondencia entre posiciones y alumnos en las seis partes. No introduzca nombres reales.</p><label>Grupo<select disabled={busy} value={groupId} onChange={e=>{setGroupId(Number(e.target.value));setMatrix(null);setMessage("")}}><option value={0}>Seleccione grupo</option>{groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label><button disabled={busy||!groupId} onClick={()=>void act()}>Consultar censo</button><label>Número de participantes<input type="number" min={1} max={1000} step={1} disabled={busy} value={count} onChange={e=>setCount(Number(e.target.value))}/></label><button disabled={busy||!groupId||!Number.isInteger(count)||count<1||count>1000||positions.length>0} onClick={()=>{if(window.confirm("¿Establecer el censo? Las posiciones se conservarán durante las seis partes."))void act(true)}}>Establecer censo</button><p role="status">{message}</p>{matrix&&<><p>{positions.length} participantes censados</p><div style={{overflowX:"auto"}}><table><thead><tr><th>Plaza</th>{matrix.parts.map(p=><th key={p.id}>{p.subject_code} P{p.part_number} · J{p.day_number}</th>)}</tr></thead><tbody>{positions.map(pos=><tr key={pos}><th>{String(pos).padStart(3,"0")}</th>{matrix.parts.map(p=>{const state=matrix.attendance.find(r=>r.position===pos&&r.convocation_id===p.id)?.attendance??"not_prepared";return <td key={p.id}>{attendanceLabels[state]??state}</td>})}</tr>)}</tbody></table></div><p>Las ausencias acreditadas se registran desde Supervisión. Un intento cerrado sin acceso no equivale automáticamente a una ausencia acreditada.</p></>}</section>
 }
-function DiagnosticPlanner({groups,subjects,models,onCreated}:{groups:Group[];subjects:Subject[];models:Model[];onCreated:()=>Promise<void>}){
+function DiagnosticPlanner({groups,subjects,models,refreshModels,onCreated}:{refreshModels:()=>Promise<Model[]>;groups:Group[];subjects:Subject[];models:Model[];onCreated:()=>Promise<void>}){
  const [title,setTitle]=useState(""),[selected,setSelected]=useState<number[]>([]),[rest,setRest]=useState(15),[slots,setSlots]=useState<Slot[]>(()=>Array.from({length:6},()=>({version:0,date:""}))),[overrides,setOverrides]=useState<Record<string,string>>({}),[items,setItems]=useState<SeriesSummary[]>([]),[detail,setDetail]=useState<SeriesDetail|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[review,setReview]=useState(false);
  const [purpose,setPurpose]=useState<Purpose>("simulation");
+ const [days,setDays]=useState(["","",""])
+ const [sources,setSources]=useState<Source[]>([])
+ const [sourceError,setSourceError]=useState(false)
+ const [visual,setVisual]=useState("modern")
+ useEffect(()=>{api("session-plans/sources").then(d=>setSources(d.sources)).catch(()=>setSourceError(true))},[])
  const available=models.filter(m=>m.evaluation_mode==="faithful"&&m.duration_minutes&&(purpose==="technical"||m.publication_status==="published"));
  async function load(){setItems((await api("campaigns/diagnostic-series")).series)}
  useEffect(()=>{load().catch(e=>setMessage(e.message))},[]);
@@ -36,33 +42,95 @@ function DiagnosticPlanner({groups,subjects,models,onCreated}:{groups:Group[];su
  const langs=subjects.filter(s=>s.language&&s.code!=="LEN"&&s.code!=="MAT").sort((a,b)=>a.id-b.id)
  const used=langs.filter(s=>rows.some(r=>r.counts[s.id]>0))
  const groupsForPlan=split?rows.map(r=>r.group_id):selected
+ const dayCodes=split?["LEN","MAT",""]:days
+ const gradeCodes=new Set(groups.filter(g=>groupsForPlan.includes(g.id)&&g.grade_code).map(g=>g.grade_code))
+ const compatible=available.filter(m=>!m.grade_code||!gradeCodes.size||(gradeCodes.size===1&&gradeCodes.has(m.grade_code)))
+ const subjectsForSeries=subjects.filter(s=>["LEN","MAT"].includes(s.code)||langs.some(l=>l.id===s.id))
+ const subjectAt=(day:number)=>subjectsForSeries.find(s=>s.code===dayCodes[day])
+ function clearVersions(){
+  setSlots(old=>old.map(s=>({...s,version:0})));setPairs({});setMessage("")
+ }
+ function changePurpose(value:Purpose){setPurpose(value);clearVersions()}
+ function changeDay(day:number,code:string){
+  setDays(old=>old.map((v,k)=>k===day?code:v))
+  setSlots(old=>old.map((s,i)=>Math.floor(i/2)===day?{...s,version:0}:s));setMessage("")
+ }
  const parts=slots.flatMap((slot,i)=>{
   const choices=split&&i>=4?used.map(l=>({subject:l,version:pairs[l.id+"-"+i]??0})):[{subject:undefined,version:slot.version}]
-  return choices.map(({subject,version})=>({i,subject,version,model:available.find(m=>m.version_id===version&&(!subject||m.subject_id===subject.id))}))
+  return choices.map(({subject,version})=>({i,subject,version,model:compatible.find(m=>m.version_id===version&&m.subject_id===(subject??subjectAt(Math.floor(i/2)))?.id)}))
  })
- const valid=!!title.trim()&&groupsForPlan.length>0&&(!split||validRows(rows,groups,langs)&&used.length>0)
+ const valid=(split||days.includes("LEN")&&days.includes("MAT")&&days.some(d=>langs.some(l=>l.code===d)))&&!!title.trim()&&groupsForPlan.length>0&&(!split||validRows(rows,groups,langs)&&used.length>0)
   &&parts.every(({model,i})=>model&&groupsForPlan.every(g=>dateFor(i,g)&&Number.isFinite(Date.parse(dateFor(i,g)))))
   &&new Set(parts.map(p=>p.version)).size===parts.length&&Number.isInteger(rest)&&rest>=0&&rest<=240
  const sessions=split?rows.reduce((sum,r)=>sum+4+2*used.filter(l=>r.counts[l.id]>0).length,0):selected.length*6
  async function act(fn:()=>Promise<void>){setBusy(true);setMessage("");try{await fn()}catch(e){setMessage(e instanceof Error?e.message:"Error")}finally{setBusy(false)}}
  async function save(){if(!valid)throw Error("Complete los seis modelos y horarios");const result=await api("campaigns/diagnostic-series",{purpose,title:title.trim(),minimum_break_minutes:rest,distribution:split?rows.map(r=>({...r,counts:Object.fromEntries(used.map(l=>[l.id,r.counts[l.id]??0]))})):[],
  parts:parts.map(({i,version})=>({day_number:Math.floor(i/2)+1,part_number:i%2+1,exam_version_id:version,groups:groupsForPlan.map(g=>({group_id:g,scheduled_at:new Date(dateFor(i,g)).toISOString()}))}))});setReview(false);setTitle("");setDetail(await api("campaigns/diagnostic-series/"+result.id));await load();await onCreated();setMessage("Serie creada con seis partes por alumno. No se han generado credenciales.")}
+ async function starter(source:Source,subject:Subject,day:number){
+  const body={visual,sources:[{id:source.id,revision:source.revision}]}
+  const preview=await api("session-plans/preview",body)
+  if(!window.confirm(preview.parts.map((p:{title:string})=>p.title).join("\n")+"\nCrear o reutilizar dos borradores y sus versiones técnicas para el ensayo. Se sustituirá la selección de esta materia. No se publicarán para uso educativo."))return
+  const created=await api("session-plans/create",body)
+  try{
+   const drafts=await Promise.all(created.parts.map((p:{id:number})=>api("exam-drafts/"+p.id)))
+   if(drafts.length!==2||drafts.some(d=>d.revision!==1||d.subject_id!==subject.id))throw Error("Hay borradores modificados. Revisa y guarda sus versiones desde el constructor.")
+   const ids:number[]=[]
+   for(const draft of drafts){
+    const previous=models.find(m=>m.subject_id===subject.id&&m.code===draft.payload.code&&m.version===1)
+    ids.push(previous?.version_id??(await api("exam-drafts/"+draft.id+"/publish?expected_revision=1",{})).version_id)
+   }
+   const latest=await refreshModels()
+   if(!ids.every(id=>latest.some(m=>m.version_id===id&&m.evaluation_mode==="faithful"&&m.duration_minutes===30)))throw Error("Revisa las versiones en el constructor.")
+   if(split&&day===2)setPairs(old=>({...old,[subject.id+"-4"]:ids[0],[subject.id+"-5"]:ids[1]}))
+   else setSlots(old=>old.map((s,i)=>Math.floor(i/2)===day?{...s,version:ids[i%2]}:s))
+   setMessage(subject.name+" · Dos versiones técnicas seleccionadas. Comprueba los horarios.")
+  }catch(e){await refreshModels();throw e}
+ }
+ function assistance(sub:Subject,day:number){
+  const count=compatible.filter(m=>m.subject_id===sub.id).length
+  const examples=sources.filter(x=>x.subject===sub.code)
+  if(count>=2)return null
+  return <div key={sub.id}><p><strong>{sub.name}</strong> · {count?"Falta otra versión":"Sin versiones compatibles"}. {purpose==="simulation"?"Se necesitan dos versiones publicadas en simulación fiel.":"Se necesitan dos versiones en simulación fiel del nivel seleccionado."}</p>
+   {purpose==="technical"&&examples.length>0&&[...gradeCodes].every(g=>g==="eso_2")?
+   examples.map(x=><button type="button" key={x.id} onClick={()=>void act(()=>starter(x,sub,day))}>Preparar dos partes · {x.title}</button>):
+   <small>Exámenes → Constructor de exámenes → Guardar modelo completo. {purpose==="simulation"?"Completa la revisión y publicación interna.":""}</small>}
+  </div>
+ }
+ function modelSelect(sub:Subject|undefined,i:number,parallel=false){
+  const key=sub?.id+"-"+i
+  const options=compatible.filter(m=>m.subject_id===sub?.id)
+  const value=parallel?pairs[key]:slots[i].version
+  const other=parallel?pairs[sub?.id+"-"+(i^1)]:slots[i^1].version
+  return <label key={key}>{parallel?sub?.name:"Modelo"}
+   <select required disabled={!options.length} value={options.some(m=>m.version_id===value)?value:0}
+    onChange={e=>{const version=Number(e.target.value);if(parallel)setPairs({...pairs,[key]:version});else updateSlot(i,{version})}}>
+    <option value={0} disabled>{!sub?"Elige la materia de la jornada":options.length?"Selecciona modelo":"Sin versiones compatibles"}</option>
+    {options.map(m=><option key={m.version_id} disabled={m.version_id===other} value={m.version_id}>{m.title} · v{m.version} · {m.duration_minutes} min · {m.code}</option>)}
+   </select></label>
+ }
  return <section><h3>Planificación integral · Simulador no oficial</h3><p>Configura tres jornadas con dos partes por alumno y jornada. Los horarios introducidos utilizan la zona horaria del dispositivo; revise la hora peninsular antes de confirmar.</p><p role="status">{message}</p>
- <form onSubmit={e=>{e.preventDefault();if(valid)setReview(true)}}><fieldset disabled={busy||review}><legend>Nueva serie de diagnóstico</legend><label>Finalidad<select value={purpose} onChange={e=>{setPurpose(e.target.value as Purpose);setSlots(old=>old.map(slot=>({...slot,version:0})))}}><option value="simulation">Simulacro educativo</option><option value="technical">Ensayo técnico</option></select></label><p>{purposeLabel(purpose)}. {purpose==="simulation"?"Solo modelos publicados.":"No utilizar con alumnado."}</p>
+ <form onSubmit={e=>{e.preventDefault();if(valid)setReview(true)}}><fieldset disabled={busy||review}><legend>Nueva serie de diagnóstico</legend><label>Finalidad<select value={purpose} onChange={e=>{changePurpose(e.target.value as Purpose)}}><option value="simulation">Simulacro educativo</option><option value="technical">Ensayo técnico</option></select></label><p>{purposeLabel(purpose)}. {purpose==="simulation"?"Solo modelos publicados.":"No utilizar con alumnado."}</p>
+ {purpose==="simulation"&&!available.length&&<aside><p>No hay versiones publicadas en simulación fiel. Los borradores de ejemplo se pueden preparar en un ensayo técnico.</p><button type="button" onClick={()=>changePurpose("technical")}>Usar ensayo técnico con datos ficticios</button></aside>}
+ {purpose==="technical"&&<><label>Diseño de las nuevas partes de ejemplo de 2.º ESO<select value={visual} onChange={e=>setVisual(e.target.value)}><option value="modern">Moderno</option><option value="classic">Clásico · tipo Junta</option></select></label>
+ {sourceError&&<p>No se pudieron consultar los ejemplos. Comprueba la conexión y vuelve a entrar.</p>}</>}
  <label>Título<input required maxLength={160} value={title} onChange={e=>setTitle(e.target.value)}/></label>
  <label>Descanso orientativo (minutos)<input type="number" min={0} max={240} step={1} required value={rest} onChange={e=>setRest(Number(e.target.value))}/></label>
- <label className="role-option"><input type="checkbox" checked={split} onChange={e=>{setSplit(e.target.checked);setSlots(old=>old.map(s=>({...s,version:0})))}}/>Repartir la clase por idiomas</label>
+ <label className="role-option"><input type="checkbox" checked={split} onChange={e=>{setSplit(e.target.checked);clearVersions()}}/>Repartir la clase por idiomas</label>
  {split?<><p>Jornada 1 · Lengua. Jornada 2 · Matemáticas. Jornada 3 · Idiomas simultáneos. Selecciona dos versiones por cada idioma con alumnado.</p>
  <LanguageGrid rows={rows} change={setRows} groups={groups} langs={langs}/></>:
  <fieldset><legend>Grupos del curso activo</legend>{groups.map(g=><label key={g.id} className="role-option"><input type="checkbox" checked={selected.includes(g.id)} onChange={e=>setSelected(old=>e.target.checked?[...old,g.id]:old.filter(id=>id!==g.id))}/>{g.name} · {g.capacity} plazas</label>)}</fieldset>
 }
  {Array.from({length:3},(_,day)=><fieldset key={day} className="day-models"><legend>Jornada {day+1} {split&&["· Lengua","· Matemáticas","· Idiomas"][day]}</legend>
+ <div style={{gridColumn:"1 / -1",minWidth:0}}>
+ {!split&&<label>Materia de la jornada {day+1}
+ <select value={days[day]} required onChange={e=>changeDay(day,e.target.value)}>
+ <option value="">Elige una materia</option>
+ {subjectsForSeries.map(s=><option value={s.code} key={s.id} disabled={days.some((code,k)=>k!==day&&(code===s.code||langs.some(l=>l.code===code)&&langs.includes(s)))}>{s.name}</option>)}
+ </select></label>}
+ {split&&day===2?(used.length?used.map(l=>assistance(l,day)):<p>Indica las plazas de cada idioma en el reparto para elegir sus modelos.</p>):subjectAt(day)&&assistance(subjectAt(day)!,day)}
+ </div>
  {[day*2,day*2+1].map(i=><section key={i}><h4>Parte {i%2+1}</h4>
- {split&&day===2?used.map(l=><label key={l.id}>{l.name}
- <select required value={pairs[l.id+"-"+i]??0} onChange={e=>setPairs({...pairs,[l.id+"-"+i]:Number(e.target.value)})}>
- <option value={0} disabled>{available.some(m=>m.subject_id===l.id)?"Selecciona modelo":"Sin versiones disponibles"}</option>
- {available.filter(m=>m.subject_id===l.id).map(m=><option key={m.version_id} value={m.version_id}>{m.title} · v{m.version}</option>)}
- </select></label>):<label>Modelo<select required value={slots[i].version} onChange={e=>updateSlot(i,{version:Number(e.target.value)})}><option value={0} disabled>Seleccione</option>{subjects.filter(s=>!split||s.code===(day===0?"LEN":"MAT")).map(sub=><optgroup key={sub.id} label={sub.name}>{available.filter(m=>m.subject_id===sub.id).map(m=><option key={m.version_id} value={m.version_id}>{m.code} · {m.title} · v{m.version} · {m.duration_minutes} min</option>)}</optgroup>)}</select></label>}
+ {split&&day===2?used.map(l=>modelSelect(l,i,true)):modelSelect(subjectAt(day),i)}
  <label>Horario común<input type="datetime-local" value={slots[i].date} onChange={e=>updateSlot(i,{date:e.target.value})}/></label><details><summary>Horarios específicos por grupo</summary>{groups.filter(g=>groupsForPlan.includes(g.id)).map(g=><label key={g.id}>{g.name}<input type="datetime-local" value={overrides[i+":"+g.id]??""} onChange={e=>setOverrides(old=>{const next={...old};if(e.target.value)next[i+":"+g.id]=e.target.value;else delete next[i+":"+g.id];return next})}/></label>)}</details></section>)}</fieldset>)}
  <button disabled={!valid||busy}>Revisar las seis partes</button></fieldset>
  {review&&<article><h4>Confirmar planificación</h4><p>{purposeLabel(purpose)}</p><p>{sessions} convocatorias en borrador. Descanso orientativo: {rest} minutos.</p>{split&&<p>Al crear la serie se fija el censo y el orden de plazas. Revisa el reparto antes de continuar.</p>}
@@ -80,7 +148,7 @@ export default function Campaigns(){
  async function act(fn:()=>Promise<void>){setBusy(true);setMessage("");try{await fn()}catch(e){setMessage(e instanceof Error?e.message:"Error")}finally{setBusy(false)}}
  function toggle(id:number,checked:boolean){setDates(d=>{const n={...d};if(checked)n[id]=commonDate;else delete n[id];return n})}
  async function save(){if(!chosen||!title.trim()||!selected.length||selected.some(g=>!dates[g.id]))throw Error("Complete título, modelo, grupos y horarios");const result=await api("campaigns",{purpose,title:title.trim(),exam_version_id:version,groups:selected.map(g=>({group_id:g.id,scheduled_at:new Date(dates[g.id]).toISOString()}))});setConfirm(false);setTitle("");setDates({});await load();setDetail(await api("campaigns/"+result.id));setMessage("Campaña creada. Convocatorias generadas: "+result.convocation_ids.length)}
- return <div><h2>Campañas de evaluación del centro</h2><DiagnosticPlanner groups={groups} subjects={subjects} models={models} onCreated={()=>load()}/><p>El modelo, duración, modo y política de escucha son comunes. Los horarios pueden variar por grupo.</p><p role="status">{message}</p>
+ return <div><h2>Campañas de evaluación del centro</h2><DiagnosticPlanner refreshModels={async()=>{const list=(await api("exam-models")).models.filter((m:Model)=>m.evaluation_mode&&m.duration_minutes);setModels(list);return list}} groups={groups} subjects={subjects} models={models} onCreated={()=>load()}/><p>El modelo, duración, modo y política de escucha son comunes. Los horarios pueden variar por grupo.</p><p role="status">{message}</p>
  <form onSubmit={e=>{e.preventDefault();setConfirm(true)}}><fieldset disabled={busy||confirm}><legend>Nueva campaña</legend><label>Finalidad<select value={purpose} onChange={e=>{setPurpose(e.target.value as Purpose);setVersion(0)}}><option value="simulation">Simulacro educativo</option><option value="technical">Ensayo técnico</option></select></label><p>{purposeLabel(purpose)}. {purpose==="simulation"?"Solo modelos publicados.":"No utilizar con alumnado."}</p><label>Título<input required maxLength={160} value={title} onChange={e=>setTitle(e.target.value)}/></label>
  <label>Materia<select required value={subject} onChange={e=>{setSubject(Number(e.target.value));setVersion(0)}}><option value={0} disabled>Seleccione</option>{subjects.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
  <label>Modelo y versión<select required value={version} onChange={e=>setVersion(Number(e.target.value))}><option value={0} disabled>Seleccione modelo</option>{eligible.filter(m=>m.subject_id===subject).map(m=><option key={m.version_id} value={m.version_id}>{m.code} · {m.title} · v{m.version}</option>)}</select></label>
