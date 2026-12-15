@@ -258,7 +258,7 @@ def word_text(data):
         assert "NO OFICIAL" in "".join(footer.itertext())
         return "\n".join(t.text or "" for t in body.findall(".//w:t",ns))
 text=word_text(report_docx(draft))
-for expected in ("Evaluación & revisión <interna>","Comprensión & expresión <texto>","75.5","Reforzar comprensión","2027-01-30","Segunda revisión","ETCP","BORRADOR"):
+for expected in ("Evaluación & revisión <interna>","Comprensión & expresión <texto>","75,5","Documentada","01/12/2026","Reforzar comprensión","2027-01-30","Segunda revisión","ETCP","BORRADOR"):
     assert expected in text,expected
 assert "private-token-sentinel" not in text
 assert report_pdf(draft).startswith(b"%PDF-")
@@ -398,3 +398,12 @@ try:encode_portable_zip(PortableExam.model_validate(bad))
 except HTTPException as e:assert e.status_code==422
 else:raise AssertionError("Corrupt image exported")
 print("Portable JSON/ZIP round trip and rejection checks passed",flush=True)
+
+from correction import report_timestamp,report_basis
+assert report_timestamp("2026-07-01T22:30:00+00:00")=="02/07/2026 · 00:30 (Madrid)"
+assert report_timestamp("2026-12-01T09:00:00+00:00")=="01/12/2026 · 10:00 (Madrid)"
+assert report_timestamp("2026-12-01")=="01/12/2026"
+assert report_basis("teacher_estimate")=="Estimación docente"
+assert report_basis("rubric")=="Rúbrica independiente"
+assert "documented" not in text
+print("Report dates, Spanish number formatting and curriculum labels passed")

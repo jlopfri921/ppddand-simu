@@ -872,8 +872,37 @@ def report_chart_series(report):
         if rows:series.append(("Rendimiento por unidades (primeras 20)",rows[:20],100," %"))
     return series
 
-def render_report_content(draft,line,heading,field,chart=None):
+def report_timestamp(value):
+    """Render saved instants without guessing the time zone of older snapshots."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+    if not value:
+        return "No consta"
+    try:
+        stamp=datetime.fromisoformat(str(value))
+    except ValueError:
+        return str(value)
+    if len(str(value))==10:
+        return stamp.strftime("%d/%m/%Y")
+    if stamp.tzinfo is None:
+        return stamp.strftime("%d/%m/%Y · %H:%M (sin zona horaria)")
+    try:
+        return stamp.astimezone(ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y · %H:%M (Madrid)")
+    except ZoneInfoNotFoundError:
+        return stamp.strftime("%d/%m/%Y · %H:%M %z")
+
+def report_basis(value):
+    return {"teacher_estimate":"Estimación docente","documented":"Documentada","rubric":"Rúbrica independiente"}.get(value,"Sin clasificar")
+
+def report_number(value):
+    if isinstance(value,float):
+        return str(value).removesuffix(".0").replace(".",",")
+    return value
+
+def render_report_content(draft,line,heading,output_field,chart=None):
     """Single content source for PDF and editable Word exports."""
+    def field(label,value):
+        output_field(label,report_number(value))
     content=draft["content"]
     report=content["report"]
     scope=report["scope"]
@@ -891,9 +920,9 @@ def render_report_content(draft,line,heading,field,chart=None):
     grades={**{f"primary_{i}":f"{i}.º Primaria" for i in range(1,7)},**{f"eso_{i}":f"{i}.º ESO" for i in range(1,5)},**{f"bach_{i}":f"{i}.º Bachillerato" for i in range(1,3)},"other":"Otros"}
     field("Nivel educativo",grades.get(scope.get("grade_code"),"Sin clasificar"))
     field("Ámbito",f'{scope["subject"]} · {scope["group"]}')
-    field("Fecha de convocatoria",scope["scheduled_at"])
+    field("Fecha de convocatoria",report_timestamp(scope["scheduled_at"]))
     field("Convocatoria y versión",f'{scope["convocation_id"]} / {scope["exam_version_id"]}')
-    field("Generado",report["generated_at"])
+    field("Generado",report_timestamp(report["generated_at"]))
     field("Estado de la evaluación al generar el informe","Validada" if stats.get("validated") is True else "Provisional / no consta validación")
     sections=report.get("sections") or {}
     number=0
@@ -912,7 +941,7 @@ def render_report_content(draft,line,heading,field,chart=None):
                     line(label,"Heading3")
                     if not summary[key]:line("No hay indicadores elegibles para esta categoría.")
                     for i in summary[key]:
-                        field(f'{dimensions.get(i["dimension"],i["dimension"])}: {i["label"]}',f'{i["mean_percent"]} % · n={i["eligible"]} · {i["mapping_basis"]}')
+                        field(f'{dimensions.get(i["dimension"],i["dimension"])}: {i["label"]}',f'{report_number(i["mean_percent"])} % · n={i["eligible"]} · {report_basis(i["mapping_basis"])}')
     if sections.get("statistics",True):
         number+=1
         heading(f"{number}. Resultados agregados")
@@ -937,7 +966,7 @@ def render_report_content(draft,line,heading,field,chart=None):
         if not report["competencies"]["indicators"]:line("No hay indicadores curriculares disponibles.")
         for i in report["competencies"]["indicators"]:
             line(f'{dimensions.get(i["dimension"],i["dimension"])}: {i["label"]}',"Heading3")
-            field("Perfil y base",f'{i["profile"] or "Sin perfil"} / {i["mapping_basis"]}')
+            field("Perfil y base",f'{i["profile"] or "Sin perfil"} / {report_basis(i["mapping_basis"])}')
             field("Ítems o rúbricas",i["item_count"])
             if i["suppressed"]:line("Datos suprimidos por privacidad.")
             else:
@@ -970,7 +999,7 @@ def render_report_content(draft,line,heading,field,chart=None):
         for n,a in enumerate(content["actions"],1):
             line(f"Actuación {n} — pendiente de aprobación","Heading3")
             e=a.get("evidence")
-            if e and not e["suppressed"]:field("Evidencia",f'{e["label"]} · {e["mean_percent"]} % (n={e["eligible"]})')
+            if e and not e["suppressed"]:field("Evidencia",f'{e["label"]} · {report_number(e["mean_percent"])} % (n={e["eligible"]})')
             else:line("Observación docente sin indicador asociado.")
             for key,label in (("need","Necesidad"),("action","Actuación"),("responsible","Responsable"),("start_date","Inicio previsto"),("deadline","Fecha prevista"),("baseline","Situación de partida"),("indicator","Indicador"),("target","Meta"),("review_date","Fecha de revisión"),("review","Revisión"),("followup_notes","Observaciones de seguimiento")):
                 field(label,a.get(key) or "Pendiente")
@@ -988,7 +1017,7 @@ def render_report_content(draft,line,heading,field,chart=None):
                 line(title,"Heading3")
                 if not comparison[key]:line("No hay convocatorias compatibles.")
                 for e in comparison[key]:
-                    line(f'{e["group_name"]} · {e["scheduled_at"]} · convocatoria {e["convocation_id"]}')
+                    line(f'{e["group_name"]} · {report_timestamp(e["scheduled_at"])} · convocatoria {e["convocation_id"]}')
                     if e["suppressed"]:line("Datos suprimidos por privacidad.")
                     else:
                         field("Resultados válidos",e["eligible"])
@@ -1006,7 +1035,7 @@ def render_report_content(draft,line,heading,field,chart=None):
             field("Escala",f"0–{maximum}{unit}")
             if chart:chart(points,maximum,unit)
             else:
-                for label,value in points:field(label,f"{value}{unit}")
+                for label,value in points:field(label,f"{report_number(value)}{unit}")
     heading(f"{number+1}. Metodología")
     line(report["methodology"])
     heading(f"{number+2}. Limitaciones")
@@ -1081,7 +1110,7 @@ def report_pdf(draft):
             bar=Drawing(width,14)
             bar.add(Rect(0,2,width,9,fillColor=rule,strokeColor=None))
             if value>0:bar.add(Rect(0,2,width*min(1,max(0,value/maximum)),9,fillColor=colors.HexColor("#426B85"),strokeColor=None))
-            story.append(KeepTogether([paragraph(f"{label}: {value}{unit}"),bar,Spacer(1,5)]))
+            story.append(KeepTogether([paragraph(f"{label}: {report_number(value)}{unit}"),bar,Spacer(1,5)]))
     render_report_content(draft,line,heading,field,chart)
     flush()
     scope=draft["content"]["report"]["scope"]
@@ -1144,7 +1173,7 @@ def report_docx(draft):
     def chart(points,maximum,unit):
         # Editable native Word table bars, rather than external images or linked data.
         for label,value in points:
-            line(f"{label}: {value}{unit}")
+            line(f"{label}: {report_number(value)}{unit}")
             filled=round(8000*min(1,max(0,value/maximum)))
             cells=[]
             for width,color in ((filled,"426B85"),(8000-filled,"E2E8F0")):
