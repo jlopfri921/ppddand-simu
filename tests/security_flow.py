@@ -626,7 +626,8 @@ stats=call(applicator,tpath+"/supervision")
 assert stats["participants"][1]["resume_remaining_seconds"]==batch[1]["remaining_seconds"]+5
 restart_ci_service("backend")
 persisted=call(applicator,tpath+"/supervision")
-assert persisted["participants"][1]["resume_remaining_seconds"]==batch[1]["remaining_seconds"]+5
+for index,entry in enumerate(entries):
+    assert persisted["participants"][index]["resume_remaining_seconds"]==batch[index]["remaining_seconds"]+entry["compensation_seconds"]
 assert any(i["id"]==entries[1]["interruption_id"] and i["compensated_seconds"]==5 for i in persisted["interruptions"])
 
 for pupil,login_data in zip(pupils,logins):

@@ -510,3 +510,4 @@ main:has(.station-check){padding-block:1.2rem}
  .station-check .check-result{position:sticky;top:0;z-index:2}
  .station-check .check-grid>div{scroll-margin-top:7rem}
 }
+.student-space .student-save-warning{padding:.6rem .9rem;border-left:4px solid #995709;background:#fff2d6;color:#633500;font-weight:600;overflow-wrap:anywhere}

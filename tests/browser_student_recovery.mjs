@@ -36,7 +36,13 @@ try {
  let failed=0;
  const drop=async route=>{if(route.request().method()==="PUT"){failed++;await route.abort("internetdisconnected")}else await route.continue()};
  await page.route(answerRoute,drop);
+ await context.setOffline(true);
+ await input.fill("Borrador temporal sin conexión");
+ await page.getByText(/Sin conexión. Hay cambios sin guardar/).waitFor();
+ assert.equal(await page.getByText("Respuesta guardada",{exact:true}).count(),0);
+ assert.equal(await page.getByRole("button",{name:"Entregar prueba",exact:true}).isDisabled(),true);
  await input.fill(revised);
+ await context.setOffline(false);
  await page.getByText(/No se pudo guardar automáticamente/).waitFor();
  assert.equal(failed,1);
  assert.equal(await input.inputValue(),revised);
