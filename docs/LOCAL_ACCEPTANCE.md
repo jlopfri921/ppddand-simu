@@ -108,3 +108,12 @@ Ensayo local en Chromium con datos sintéticos y PostgreSQL desechable. Se midie
 En el portátil, el área de trabajo de Gestor empezó a 164 px del borde superior frente a los 348 px iniciales. Con 25 registros, la altura de la página del banco de preguntas pasó de 8119 a 4036 px. Los valores dependen de la tipografía, del contenido y del navegador.
 
 Para repetir la comprobación, abra Mis borradores, Historial de modelos y Previsualizar desde Biblioteca multimedia. Compruebe el acceso por teclado, el cierre con Escape, el retorno al control de origen y el desplazamiento interior en móvil. Compruebe la cancelación antes de eliminar un borrador de ensayo. En la plantilla clásica, revise la primera pregunta, el reloj inferior y las estadísticas plegables con zoom y contraste elevado. En la moderna, revise el reparto de columnas. La revisión local no sustituye la aceptación del centro.
+
+## Comprobación de simulacro completo con datos ficticios
+
+Desde el gestor de la muestra, abrir Exámenes → Simulacro completo. Revisar una serie con Inglés en modo moderno y una con Francés en modo clásico, alternando los dos modelos de Matemáticas. Verificar los siguientes puntos y registrar el SHA y el navegador.
+
+- Seis partes de 30 minutos, con 10 preguntas distintas en cada una. Ninguna sesión se abre al crear los borradores. Al repetir la misma elección se recuperan los mismos identificadores.
+- El inventario inicial permanece en 100 preguntas. La parte de Matemáticas que continúa la unidad central conserva los recursos. Escuchar en aula el audio de las primeras partes de Lengua e idioma y confirmar que la segunda parte no ordena escucharlo.
+- Contrastar en el constructor las referencias curriculares, la solución y la rúbrica de cada actividad con el equipo docente. Registrar tiempos observados en el ensayo. La existencia de códigos no implica conformidad normativa.
+- Comprobar la ampliación por plaza y su independencia de la siguiente parte. Verificar lectura, teclado y contraste en ambas plantillas y en el dispositivo previsto.

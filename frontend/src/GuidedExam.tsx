@@ -75,7 +75,7 @@ function build(item:Item,index:number){
  const rubric={title,competency,criteria:[{title:item.criterion,levels:item.levels.map((descriptor,points)=>({points,descriptor,label:["Inicial","Parcial","Completa"][points]}))}]}
  return {entry:{question,...(manual?{rubric_key:"r"+index}:{})},rubric}
 }
-export default function GuidedExam({open}:{open:()=>void}){
+export default function GuidedExam({open,full}:{open:()=>void;full:()=>void}){
  const [subject,setSubject]=useState<Subject>("MAT"),[title,setTitle]=useState(""),[text,setText]=useState("")
  const [minutes,time]=useState(30),[visual,design]=useState("modern")
  const [items,setItems]=useState<Item[]>([fresh()]),[pos,select]=useState(0)
@@ -212,7 +212,8 @@ export default function GuidedExam({open}:{open:()=>void}){
   finally{lock(false)}
  }
  return <div className="guided"><h2>Creación guiada · 2.º ESO</h2>
- <p>Lengua, Matemáticas e idioma · Dos partes por materia. Añade audios y más unidades en el constructor.</p>
+ <div className="full-link"><div><strong>Simulacro completo</strong><p>Dos partes de 10 preguntas por materia · 30 minutos cada una</p></div>
+ <button type="button" className="primary-plan" disabled={!loaded||busy||sync.startsWith("Cambios")||sync.startsWith("Guardando")} onClick={full}>Preparar desde los modelos</button></div>
  <details className="guide-support"><summary>Adaptaciones y ampliaciones de tiempo</summary>
  <p>La duración base se mantiene para el grupo. En Convocatorias → Preparación, selecciona las plazas antes del reparto y asigna los minutos autorizados para cada parte. No introduzcas diagnósticos.</p>
  <p>El alumnado puede ajustar el tamaño del texto, el contraste y la disposición en una columna. Durante una sesión activa, usa Supervisión para ampliar el tiempo individual.</p></details>
@@ -227,14 +228,14 @@ export default function GuidedExam({open}:{open:()=>void}){
  {!loaded?null:done?<button onClick={open}>Ir al constructor</button>:<form onSubmit={e=>{e.preventDefault();if(step===0)go(1);else if(step===1&&ready){if(incomplete<0)go(2);else select(incomplete)}else if(step===2)void save()}}>
  <strong>Paso {step+1} de 3 · {["Preparar","Crear actividades","Revisar"][step]}</strong>
  {!multi&&step===0&&<div className="guide-start">
- <h3>Ejemplos por materia</h3>
+ <h3>Ejemplos breves por materia</h3>
  <div className="guide-options">{(Object.keys(names) as Subject[]).map(code=>
   <button type="button" key={code} onClick={()=>{
    if((title||text||removed||JSON.stringify(items)!==JSON.stringify([fresh()]))&&!window.confirm("¿Sustituir el contenido actual de la guía por el ejemplo?"))return
    loadPart({...sample(code,0,visual),step:1});notify("")
   }}><strong>{names[code]}</strong><small>{examples[code][0][0]}</small></button>)}</div>
  <p>Cada ejemplo incluye dos actividades, una automática y otra con rúbrica. Amplía el contenido antes de usarlo con el grupo.</p>
- <h3>Organizar sesiones de 30 minutos</h3>
+ <h3>Crear mis propias sesiones de 30 minutos</h3>
  <div className="guide-grid">
  <label>Materia para dos partes<select value={pairSubject} onChange={e=>pickSubject(e.target.value as Subject)}>{(Object.keys(names) as Subject[]).map(s=><option key={s} value={s}>{names[s]}</option>)}</select></label>
  <label>Idioma para la serie completa<select value={language} onChange={e=>setLanguage(e.target.value as "ENG"|"FRA")}><option value="ENG">Inglés</option><option value="FRA">Francés</option></select></label>

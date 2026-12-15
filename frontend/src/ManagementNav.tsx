@@ -18,7 +18,7 @@ export function Icon({name}:{name:keyof typeof paths}){
 
 const groups=[
  ["Exámenes","design",[
-  ["guide","Creación guiada"],["builder","Constructor de exámenes"],["assemble","Generar desde el banco"],
+  ["guide","Creación guiada"],["full","Simulacro completo"],["builder","Constructor de exámenes"],["assemble","Generar desde el banco"],
   ["model","Crear actividad escrita"],["import","Importar prueba completa"],["templates","Modelos de ejemplo"]
  ]],
  ["Bibliotecas","library",[

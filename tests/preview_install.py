@@ -96,4 +96,46 @@ with psycopg.connect(autocommit=True) as c:
  replay=exams.finish_parts(revision,batch,user)
  assert replay["ids"]==saved["ids"] and replay["recovered"] and batch_counts()==(140,7,2)
  print("batch rollback/retry/replay passed",flush=True)
+ from fastapi import Response,HTTPException
+ catalog=exams.session_sources(Response(),user)["sources"]
+ assert len(catalog)==5
+ def pick(*codes,visual="modern"):
+  chosen=[next(x for x in catalog if x["code"].startswith(code)) for code in codes]
+  return exams.SessionSelection(sources=chosen,visual=visual)
+ plan=pick("ENG","MAT","LEN")
+ preview=exams.session_plan("preview",plan,user)["parts"]
+ assert len(preview)==6 and all(item["mapped"]==10 for item in preview)
+ assert [p["audio"] for p in preview]==[True,False,False,False,True,False]
+ assert sum(p["rubrics"] for p in preview)==13
+ assert batch_counts()==(140,7,2)
+ stale=plan.model_copy(deep=True)
+ stale.sources[0].revision+=1
+ try:exams.session_plan("create",stale,user)
+ except HTTPException as error:assert error.status_code==409
+ else:raise AssertionError("Stale revision accepted")
+ original_reserve=exams.reserve_draft_slot
+ def interrupt_pair(conn,owner):
+  original_reserve(conn,owner)
+  if conn.execute("SELECT count(*) FROM exam_drafts").fetchone()[0]==8:raise InterruptedError
+ with patch.object(exams,"reserve_draft_slot",interrupt_pair):
+  try:exams.session_plan("create",plan,user)
+  except InterruptedError:pass
+  else:raise AssertionError("Missing interruption")
+ assert batch_counts()==(140,7,2)
+ for choice in (plan,pick("FRA","MAT-ESO2-COSTA","LEN",visual="classic")):
+  parts=exams.session_plan("create",choice,user)["parts"]
+  again=exams.session_plan("create",choice,user)["parts"]
+  assert [p["id"] for p in parts]==[p["id"] for p in again] and all(p["existing"] for p in again)
+  seen=set()
+  for part in parts:
+   payload=c.execute("SELECT payload FROM exam_drafts WHERE id=%s",(part["id"],)).fetchone()[0]
+   assert payload["visual_template"]==choice.visual and payload["evaluation"]["duration_minutes"]==30
+   assert payload["evaluation"]["mode"]=="faithful"
+   ids=[q for u in payload["units"] for q in u["question_version_ids"]]
+   assert len(ids)==10 and not seen.intersection(ids)
+   seen.update(ids)
+   assert all(u["listening"]["mode"]=="collective" for u in payload["units"] if u.get("listening"))
+  assert len(seen)==60
+ assert batch_counts()==(140,19,2)
+ print("Session plans: both languages, both maths models, 120 references, rollback and replay passed")
  c.execute("DELETE FROM teacher_sessions WHERE token_hash=%s",(token,))

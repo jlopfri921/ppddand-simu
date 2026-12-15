@@ -937,6 +937,113 @@ def finish_guide(revision:int,body:PortableExam,user=Depends(manager)):
     if revision<1:raise HTTPException(422,"Primero guarda la guía")
     return persist_package(body,user,guide_revision=revision)
 
+# Reuse the installed model's immutable references instead of importing its bank again.
+STARTER_CODES={
+    "MAT-ESO2-CAMPINA-01":"MAT","MAT-ESO2-COSTA-02":"MAT","LEN-ESO2-RUTAS-01":"LEN",
+    "ENG-ESO2-RUTAS-01":"ENG","FRA-ESO2-RUTAS-01":"FRA",
+}
+
+class SessionSource(BaseModel):
+    id:int=Field(gt=0)
+    revision:int=Field(gt=0)
+
+class SessionSelection(BaseModel):
+    sources:list[SessionSource]=Field(min_length=1,max_length=3)
+    visual:Literal["modern","classic"]
+
+@router.get("/session-plans/sources")
+def session_sources(response:Response,user=Depends(manager)):
+    response.headers["Cache-Control"]="no-store"
+    with psycopg.connect(row_factory=dict_row) as conn:
+        rows=conn.execute("""SELECT d.id,d.title,d.revision,s.code AS subject,d.payload->>'code' AS code
+            FROM exam_drafts d JOIN subjects s ON s.id=d.subject_id
+            WHERE d.owner_id=%s AND s.active AND d.payload->>'code'=ANY(%s)
+            ORDER BY d.id""",(user["id"],list(STARTER_CODES))).fetchall()
+    return {"sources":[r for r in rows if STARTER_CODES[r["code"]]==r["subject"]]}
+
+def split_starter(source:CompositeModel,subject,source_id,revision,visual):
+    if (source.grade_code!="eso_2" or source.evaluation.profile_version_id or
+        any(u.weight is not None or u.grouped_rubrics for u in source.units) or
+        sum(len(u.question_version_ids) for u in source.units)!=20):
+        raise HTTPException(422,"El modelo debe conservar 20 preguntas de 2.º ESO sin ponderación, perfil personalizado ni rúbricas agrupadas.")
+    halves=[[],[]]
+    cursor=0
+    for unit in source.units:
+        ids=unit.question_version_ids
+        cut=max(0,10-cursor)
+        if unit.listening and 0<cut<len(ids):
+            raise HTTPException(422,"La división cortaría un audio. Reordena las unidades en el constructor.")
+        for part,subset in enumerate((ids[:cut],ids[cut:])):
+            if not subset:continue
+            u=unit.model_copy(deep=True)
+            u.question_version_ids=subset
+            u.points_override={k:v for k,v in unit.points_override.items() if k in subset}
+            if u.listening:u.listening.mode="collective"
+            halves[part].append(u)
+        cursor+=len(ids)
+    for n,units in enumerate(halves,1):
+        audio=any(u.listening for u in units)
+        yield CompositeModel(
+            subject_id=source.subject_id,grade_code="eso_2",visual_template=visual,
+            title=f"Parte {n} · {source.title}"[:160],
+            code=f"{subject}-{source_id}-{revision}-{visual[0].upper()}-P{n}",
+            instructions="Simulacro no oficial. "+("Escucha el audio en el aula. " if audio else "")+
+                "Lee cada situación y responde a las diez preguntas. Revisa las respuestas antes de entregar.",
+            units=units,result_scale=source.result_scale,evaluation=EvaluationPolicy(mode="faithful",duration_minutes=30))
+
+@router.post("/session-plans/{action}")
+def session_plan(action:Literal["preview","create"],body:SessionSelection,user=Depends(manager)):
+    from pydantic import ValidationError
+    with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
+        sources={}
+        for ref in body.sources:
+            row=conn.execute("""SELECT d.revision,d.payload,d.subject_id,s.code FROM exam_drafts d
+                JOIN subjects s ON s.id=d.subject_id WHERE d.id=%s AND d.owner_id=%s AND s.active
+                FOR UPDATE OF d""",(ref.id,user["id"])).fetchone()
+            if not row:raise HTTPException(404,"Modelo no disponible")
+            if row[0]!=ref.revision:raise HTTPException(409,"El modelo cambió. Actualiza la lista y vuelve a revisar.")
+            try:model=CompositeModel.model_validate(row[1])
+            except ValidationError:raise HTTPException(422,"Completa el modelo en el constructor antes de dividirlo.")
+            if model.subject_id!=row[2] or STARTER_CODES.get(model.code)!=row[3] or row[3] in sources:
+                raise HTTPException(422,"Elige un modelo de ejemplo distinto por materia.")
+            sources[row[3]]=(ref,model)
+        if len(sources)!=1 and set(sources) not in ({"MAT","LEN","ENG"},{"MAT","LEN","FRA"}):
+            raise HTTPException(422,"Selecciona una materia o Lengua, Matemáticas y un idioma.")
+        result=[]
+        for subject in ("LEN","MAT","ENG","FRA"):
+            if subject not in sources:continue
+            ref,source=sources[subject]
+            compose_units(conn,source)
+            for part in split_starter(source,subject,ref.id,ref.revision,body.visual):
+                content=compose_units(conn,part)
+                ids=[q["bank_question_version_id"] for q in content["questions"]]
+                records=conn.execute("""SELECT content,review_status FROM bank_question_versions
+                    WHERE id=ANY(%s)""",(ids,)).fetchall()
+                curricula=[q.get("curriculum") or {} for q,_ in records]
+                summary={"title":part.title,"subject":subject,"units":[u.title for u in part.units],
+                    "audio":any(u.listening for u in part.units),
+                    "rubrics":sum(bool(q.get("rubric_version_id")) for q,_ in records),
+                    "pending":sum(status!="validated" for _,status in records),
+                    "mapped":sum(bool(c.get("specific_competencies") and c.get("assessment_criteria")) for c in curricula),
+                    "criteria":sorted({v for c in curricula for v in c.get("assessment_criteria",[])}),
+                    "competencies":sorted({v for c in curricula for v in c.get("specific_competencies",[])})}
+                existing=conn.execute("""SELECT id,title FROM exam_drafts
+                    WHERE owner_id=%s AND payload->>'code'=%s ORDER BY id LIMIT 1""",(user["id"],part.code)).fetchone()
+                if existing:
+                    summary.update(id=existing[0],existing=True,title=existing[1])
+                elif action=="create":
+                    if conn.execute("SELECT 1 FROM exam_models WHERE code=%s",(part.code,)).fetchone():
+                        raise HTTPException(409,"Una parte ya se convirtió en modelo. Consulta el historial.")
+                    reserve_draft_slot(conn,user["id"])
+                    draft=WorkingDraft(subject_id=part.subject_id,title=part.title,payload=part.model_dump(mode="json",exclude_none=True))
+                    did=conn.execute("""INSERT INTO exam_drafts(subject_id,owner_id,title,payload)
+                        VALUES (%s,%s,%s,%s) RETURNING id""",(draft.subject_id,user["id"],draft.title,Jsonb(draft.payload))).fetchone()[0]
+                    conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"session_part:{did}:source:{ref.id}:teacher:{user['id']}",))
+                    summary.update(id=did,existing=False)
+                result.append(summary)
+        return {"parts":result}
+
 class GuidedParts(BaseModel):
     model_config={"extra":"forbid"}
     parts:list[PortableExam]=Field(min_length=2,max_length=6)

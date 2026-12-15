@@ -20,6 +20,7 @@
   "open_manual_checks": [
     "real Ollama provider",
     "manual visual and accessibility review",
+    "classroom timing, collective audio and pedagogical review of the six parts",
     "institutional authorization and distribution licensing",
     "institutional DNS, TLS trust and student network ACL",
     "approved data retention and backup custody"
@@ -32,6 +33,15 @@
     "collections": 5,
     "questions": 100,
     "atomic_setup": true,
+    "session_plans": {
+      "grade": "eso_2",
+      "subjects": ["LEN", "MAT", "ENG or FRA"],
+      "parts_per_subject": 2,
+      "minutes_per_part": 30,
+      "questions_per_part": 10,
+      "listening": "collective",
+      "publication": "manual"
+    },
     "windows_launcher": "scripts/Start-Local.cmd"
   }
 }

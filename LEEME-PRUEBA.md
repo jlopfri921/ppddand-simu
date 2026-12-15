@@ -17,6 +17,14 @@ Versión interna 1.0.0-rc.1 · esquema 0063 · Solo para datos ficticios. El sim
 3. Ejecuta Probar.bat desde la carpeta anterior. Deja intacto su archivo .env.preview y conserva los volúmenes de Docker. En el navegador pulsa Ctrl + F5. Para volver al diseño anterior, detén la prueba, intercambia las carpetas y vuelve a arrancar.
 4. Si prefieres una muestra independiente, sigue los pasos de primer inicio en una carpeta nueva con la otra instalación detenida.
 
+## Simulacro completo de 2.º ESO
+
+1. En Acceso docente → Gestor → Exámenes → Simulacro completo elige una materia o las tres. También puedes abrirlo desde Creación guiada → Preparar desde los modelos.
+2. Elige Inglés o Francés, la plantilla y los modelos. Se usan los cinco originales de 20 preguntas de tus borradores. Si falta uno, revisa Modelos de ejemplo. Un modelo instalado por otro gestor no se copia automáticamente a tu cuenta.
+3. Pulsa Revisar para ver el reparto. Cada parte tiene 10 preguntas y 30 minutos. En Matemáticas se comparte el estímulo de la unidad central, con preguntas distintas. La primera parte de Lengua y la del idioma incluyen escucha colectiva. Usa el constructor para comprobar que se oyen los audios en el dispositivo del aula.
+4. Abre Referencias curriculares y comprueba la adecuación de cada actividad. Tener códigos vinculados no acredita la validación docente. Los tiempos requieren un ensayo con tu grupo.
+5. Pulsa Crear borradores pendientes. La misma revisión y plantilla recupera las partes que conservan sus códigos, sin descartar los cambios. Cambiar la plantilla o la revisión de origen crea otro conjunto. Revisa las versiones antes de publicar y organizar las jornadas en Campañas de centro. Por sí sola esta acción no crea tarjetas ni abre la prueba.
+
 ## Recorrido recomendado
 
 - En Inicio pulsa el título de un borrador para editarlo o Ver todos para consultar la lista completa. Hay cinco exámenes de 20 preguntas para 2.º de ESO. En el constructor abre La Campiña en cifras. Revisa las unidades y la vista previa.

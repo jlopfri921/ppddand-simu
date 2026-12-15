@@ -171,3 +171,15 @@ main:has(>.staff,.admin-shell) {max-width:1760px;padding:16px 3vw}
 .guide-start .guide-grid label {margin:4px 0}
 .guide-start h3 {font-size:1.04rem}
 @media(min-width:1000px){.guide-options {grid-template-columns:repeat(4,minmax(0,1fr))}}
+.full-link,.session-plan fieldset {border:1px solid var(--line);border-radius:12px;padding:12px 18px;background:var(--panel);margin:10px 0}
+.full-link {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.full-link p,.session-parts p {margin:5px 0;color:var(--muted);font-size:.91rem}
+.admin .primary-plan {background:#086b61;color:white;border:0;font-weight:600}
+.session-plan button {margin:4px 8px 4px 0}
+.session-plan legend {font-weight:650}
+.session-parts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.admin .session-parts article {margin:0;padding:14px 18px}
+.session-parts h4 {margin:6px 0}
+.session-parts small,.admin .session-parts summary {color:var(--accent);font-weight:600}
+.admin .session-parts summary {padding:6px 0;font-size:.88rem}
+@media(max-width:780px){.session-parts{grid-template-columns:minmax(0,1fr)}}

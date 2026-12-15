@@ -6,6 +6,9 @@ Versión visible actual: 1.0.0-rc.1. No publicada ni etiquetada. Sin fecha de re
 
 ### Funcionalidades incorporadas
 
+- Planificador de 2.º ESO con vista previa y creación conjunta de dos o seis borradores de 30 minutos a partir de los modelos instalados. Reutiliza preguntas, rúbricas, audios y recursos. No publica automáticamente.
+- Indicadores por parte de criterios y competencias vinculados, preguntas pendientes de validación y escucha colectiva. Pruebas de reversión, reintentos y conservación del banco.
+
 - Administración institucional independiente y permisos docentes granulares, activación y revocación de sesiones.
 - Banco de preguntas versionado, estímulos, rúbricas, recursos multimedia y revisión privada de recursos liberados autorizados.
 - Perfiles de evaluación, constructor de modelos, campañas y convocatorias; elección de plantilla clásica/moderna antes de apertura.
