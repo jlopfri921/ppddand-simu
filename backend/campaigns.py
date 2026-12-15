@@ -65,12 +65,13 @@ class DiagnosticSeries(BaseModel):
     purpose:Literal["technical","simulation"]="technical"
     title:str=Field(min_length=1,max_length=160)
     minimum_break_minutes:int=Field(ge=0,le=240)
-    parts:list[DiagnosticPart]=Field(min_length=6,max_length=44)
+    day_count:int=Field(default=3,ge=1,le=3)
+    parts:list[DiagnosticPart]=Field(min_length=2,max_length=44)
     distribution:list[ClassLanguages]=Field(default_factory=list,max_length=100)
     @model_validator(mode="after")
     def validate_slots(self):
-        if not self.title.strip() or {(p.day_number,p.part_number) for p in self.parts}!={(d,n) for d in range(1,4) for n in (1,2)}:
-            raise ValueError("Se requieren exactamente seis partes distintas")
+        if not self.title.strip() or {(p.day_number,p.part_number) for p in self.parts}!={(d,n) for d in range(1,self.day_count+1) for n in (1,2)}:
+            raise ValueError("Cada jornada seleccionada requiere la parte 1 y la parte 2")
         sets=[{g.group_id for g in p.groups} for p in self.parts]
         if any(len(g)!=len(p.groups) or g!=sets[0] for g,p in zip(sets,self.parts)):
             raise ValueError("Todas las partes deben incluir los mismos grupos, sin duplicados")
@@ -117,13 +118,23 @@ def create_diagnostic_series(body:DiagnosticSeries,user=Depends(manager)):
                 raise HTTPException(422,"Los idiomas deben compartir horario por grupo")
             options[sub]=p
             subjects[sub]=code
-        days=[set(slots[d,1]) for d in (1,2,3)]
+        days=range(1,body.day_count+1)
         languages={sub for sub,code in subjects.items() if code not in ("LEN","MAT")}
-        if (any(days[d-1]!=set(slots[d,2]) for d in (1,2,3)) or not languages
-                or languages not in days or not all(any({subjects[k] for k in day}=={code} for day in days) for code in ("LEN","MAT"))):
-            raise HTTPException(422,"Se requiere una jornada de Lengua, otra de Matemáticas y otra con los mismos idiomas en ambas partes")
+        seen=set()
+        parallel=False
+        for day in days:
+            current=set(slots[day,1])
+            if current!=set(slots[day,2]) or seen & current:
+                raise HTTPException(422,"Las dos partes deben tener las mismas materias, sin repetirlas en otras jornadas")
+            seen.update(current)
+            if len(current)>1:
+                if current!=languages:
+                    raise HTTPException(422,"Solo se pueden agrupar idiomas y deben coincidir en la misma jornada")
+                parallel=True
         distribution={r.group_id:r for r in body.distribution}
-        if distribution or len(languages)>1:
+        if distribution or parallel:
+            if not languages or (len(languages)>1 and not parallel):
+                raise HTTPException(422,"El reparto requiere una jornada común de idiomas")
             from timing import authorize_capacity
             if len(distribution)!=len(body.distribution) or set(distribution)!=set(ids):
                 raise HTTPException(422,"Indique el reparto de idiomas de cada clase")
@@ -139,7 +150,7 @@ def create_diagnostic_series(body:DiagnosticSeries,user=Depends(manager)):
         zone=ZoneInfo("Europe/Madrid")
         for gid in ids:
             dates=[]
-            for day in (1,2,3):
+            for day in days:
                 first=next(iter(slots[day,1].values()))
                 second=next(iter(slots[day,2].values()))
                 a=next(g.scheduled_at for g in first.groups if g.group_id==gid)
@@ -147,8 +158,8 @@ def create_diagnostic_series(body:DiagnosticSeries,user=Depends(manager)):
                 if a.astimezone(zone).date()!=b.astimezone(zone).date() or b<a:
                     raise HTTPException(422,"La segunda parte no puede programarse antes de la primera ni en otra fecha")
                 dates.append(a.astimezone(zone).date())
-            if not dates[0]<dates[1]<dates[2]:
-                raise HTTPException(422,"Las tres jornadas deben tener fechas distintas y ordenadas")
+            if any(a>=b for a,b in zip(dates,dates[1:])):
+                raise HTTPException(422,"Las jornadas deben tener fechas distintas y ordenadas")
         sid=conn.execute("INSERT INTO diagnostic_series(year_id,owner_id,title,minimum_break_minutes) VALUES (%s,%s,%s,%s) RETURNING id",(year[0],user["id"],body.title.strip(),body.minimum_break_minutes)).fetchone()[0]
         import secrets
         for gid,r in distribution.items():

@@ -1368,6 +1368,14 @@ for p in series_parts:
     assert original["evaluation"]["duration_minutes"]==60
     assert call(teacher,f"/api/teacher/exam-models/versions/{model30['version_id']}")["content"]["evaluation"]["duration_minutes"]==30
     short_parts.append({**p,"exam_version_id":model30["version_id"],"groups":[{"group_id":group,"scheduled_at":f"2027-01-{20+p['day_number']:02d}T09:{(p['part_number']-1)*45:02d}:00+01:00"}]})
+# A partial programme must be explicit, complete and ordered.
+for count in (1,2):
+    partial={**series_body,"title":f"Programa de {count} jornadas","day_count":count,"parts":short_parts[:2*count]}
+    created_partial=call(teacher,series_path,"POST",partial,201)
+    assert len(created_partial["parts"])==count*2
+    call(teacher,series_path,"POST",{**partial,"parts":partial["parts"][:-1]},422)
+call(teacher,series_path,"POST",{**partial,"parts":short_parts[:3]+[short_parts[5]]},422)
+call(teacher,series_path,"POST",{**partial,"parts":short_parts[:2]+short_parts[4:]},422)
 short_series=call(teacher,series_path,"POST",{**series_body,"title":"Serie temporal CI 30 minutos","parts":short_parts},201)
 short_detail=call(teacher,series_path+"/"+str(short_series["id"]))
 assert len(short_detail["parts"])==6

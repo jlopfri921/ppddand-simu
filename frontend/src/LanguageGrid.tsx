@@ -30,7 +30,7 @@ export function LanguageGrid({groups,langs,rows,change}:{groups:ClassGroup[];lan
  }
  return <fieldset className="lang-grid" disabled={busy}>
  <legend>Alumnado por clase e idioma</legend>
- <p>Marca las clases e indica el total real. Escribe 0 si no hay alumnado de un idioma. Las plazas son las mismas en las seis partes.</p>
+ <p>Marca las clases e indica el total real. Escribe 0 si no hay alumnado de un idioma. Las plazas son las mismas en todas las partes.</p>
  {saved.length>0&&<button type="button" onClick={()=>{
   if(!validRows(saved,groups,langs)){notify("El reparto guardado contiene grupos o idiomas que no están disponibles. Revisa las clases.");return}
   update(saved)
