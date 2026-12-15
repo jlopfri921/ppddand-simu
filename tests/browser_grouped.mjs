@@ -19,6 +19,7 @@ try {
  let profileEntries=[{id:701,owner_id:1,version_id:702,revision:1,key:profileFixture.key,status:"approved",content:profileFixture}];
  let profileImported=null;
 
+ let multiSession=true;
  const templateFixture={id:501,created_by:1,title:"Convocatoria visual CI",group_name:"2 ESO A",subject_name:"Francés",part:"Parte 1",purpose:"technical",scheduled_at:"2026-01-01T10:00:00Z",duration_minutes:60,status:"draft",exam_version_id:null,campaign_id:null,visual_template:"modern"};
  let templateWrites=0;
 
@@ -33,7 +34,7 @@ try {
   else if(path==="/api/spaces")data={spaces:[{id:"manager",name:"Gestor",description:"Docente"}]};
   else if(path==="/api/teacher/me")data={id:1,idea_id:"ci_browser",roles:["manager"]};
   else if(path==="/api/teacher/spaces/manager")data={message:"Gestor"};
-  else if(path==="/api/teacher/convocations")data={convocations:[templateFixture]};
+  else if(path==="/api/teacher/convocations")data={convocations:multiSession?[templateFixture,{...templateFixture,id:502,status:"open",title:"Otra sesión"}]:[templateFixture]};
   else if(path==="/api/teacher/convocations/501/visual-template"&&method==="PUT"){templateFixture.visual_template=route.request().postDataJSON().visual_template;templateWrites++;data={ok:true,visual_template:templateFixture.visual_template};}
   else if(path==="/api/teacher/convocations/501/open"&&method==="POST"){templateFixture.status="open";data={ok:true};}
   else if(path==="/api/teacher/bank/questions/inventory")data={subjects:[{id:1,code:"LCL",name:"Lengua CI",active:true},{id:2,code:"MAT",name:"Matemáticas CI",active:true}],counts:{question_entities:5,revisions:8},groups:[{subject_id:1,subject_code:"LCL",subject_name:"Lengua CI",provenance:"teacher_original",review_status:"validated",question_type:"single_choice",question_count:2},{subject_id:1,subject_code:"LCL",subject_name:"Lengua CI",provenance:"released_resource_digitized",review_status:"validated",question_type:"single_choice",question_count:1},{subject_id:1,subject_code:"LCL",subject_name:"Lengua CI",provenance:"ai_assisted_draft",review_status:"draft",question_type:"open_text",question_count:2}]};
@@ -76,6 +77,12 @@ try {
  await page.getByText("No hay convocatorias con estos filtros.").waitFor();
  await page.getByRole("button",{name:"Quitar filtros",exact:true}).click();
  await page.getByRole("heading",{name:"Convocatoria visual CI"}).waitFor();
+ const sessions=page.locator(".session-row");
+ assert.equal(await sessions.count(),2);
+ await sessions.getByRole("button",{name:"Gestionar SIM-501"}).click();
+ await sessions.getByRole("button",{name:"Gestionar SIM-502"}).click();
+ assert.equal(await sessions.locator("button[aria-expanded=true]").count(),1);
+ multiSession=false;
  await page.getByRole("button",{name:"Volver al escritorio"}).click();
  assert.equal(await tasks.getByRole("button",{name:/corregir|supervisar/}).count(),0);
  await page.locator("article").filter({has:page.getByRole("heading",{name:"Gestor",exact:true})}).getByRole("button",{name:"Abrir Gestor",exact:true}).click();
