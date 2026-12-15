@@ -1,6 +1,6 @@
 # PPDDAND-SIMU · Prueba local para Windows
 
-Versión interna 1.0.0-rc.1 · esquema 0064 · Solo para datos ficticios. El simulador es independiente de la Junta de Andalucía.
+Versión interna 1.0.0 · esquema 0064 · Solo para datos ficticios. El simulador es independiente de la Junta de Andalucía.
 
 ## Primer inicio
 

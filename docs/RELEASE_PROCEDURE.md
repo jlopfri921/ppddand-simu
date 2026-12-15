@@ -1,6 +1,6 @@
 # Procedimiento de publicación y recuperación de versiones
 
-Estado: borrador interno, no autorización. Candidata 1.0.0-rc.1, SHA evaluado 12eb4759eb00915464946f6dc10eb1561834cc44, esquema 0061. Doce workflows superados en ese SHA; E12 42/42 declaradas correctas, E1–E11 pendientes. Consultar CANDIDATE_ACCEPTANCE_RECORD.md.
+Preparación interna 1.0.0 con esquema 0064. La versión del código está actualizada. Este documento no acredita la aceptación manual ni la publicación. Ollama se reserva para una actualización. Identifica el commit de cada ZIP en su manifiesto externo y registra por separado los resultados de la revisión publicada.
 
 ## Puertas de publicación
 

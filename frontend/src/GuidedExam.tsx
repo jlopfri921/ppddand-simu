@@ -276,7 +276,7 @@ export default function GuidedExam({open,full}:{open:()=>void;full:()=>void}){
  <a href="https://www.juntadeandalucia.es/boja/2023/104/36" target="_blank" rel="noreferrer">Consultar la Orden de ESO en el BOJA</a>
  </details>
  <small>Selección orientativa del anexo II de la Orden de 30 de mayo de 2023. Revisa la correspondencia en el banco antes de publicar.</small>
- {manual?<><h3>Rúbrica · {item.criterion}</h3><p>Describe qué debe demostrar la respuesta en cada nivel. Ollama puede sugerir un nivel si está habilitado. Tú decides la puntuación.</p>
+ {manual?<><h3>Rúbrica · {item.criterion}</h3><p>Describe qué debe demostrar la respuesta en cada nivel. Usa la rúbrica para valorar cada respuesta y confirmar su puntuación.</p>
  {item.levels.map((v,i)=><label key={i}>{["0 · Inicial","1 · Parcial","2 · Completa"][i]}<input maxLength={1000} value={v} onChange={e=>patch({levels:item.levels.map((x,j)=>i===j?e.target.value:x)})}/></label>)}</>:<>
  {item.answers.map((v,i)=><label key={i}>Opción {i+1}<input maxLength={1000} value={v} onChange={e=>patch({answers:item.answers.map((x,j)=>i===j?e.target.value:x)})}/></label>)}
  <label>Respuesta correcta · 1 punto<select value={item.correct} onChange={e=>patch({correct:Number(e.target.value)})}>{item.answers.map((x,i)=><option key={i} value={i}>{i+1} · {x}</option>)}</select></label></>}

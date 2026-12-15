@@ -121,7 +121,7 @@ export function Assemble({open}:{open:()=>void}){
  }
  const chosen=selected.map(q=>q.id)
  return <div><h2>Generar desde el banco</h2>
- <p>Selecciona actividades o pide una propuesta sin IA. Los modelos A, B y C usan las mismas preguntas en distinto orden.</p>
+ <p>Selecciona actividades o genera una propuesta desde el banco. Los modelos A, B y C usan las mismas preguntas en distinto orden.</p>
  <p role="status">{message}</p>
  {saved?<button onClick={open}>Abrir mis borradores</button>:<fieldset disabled={busy} className="flow-panel">
  <div className="guide-grid">

@@ -4,7 +4,8 @@
 
 Aplicación para preparar, realizar y analizar simulacros digitales de evaluación de diagnóstico en centros educativos. Identifica el centro configurado y permite seleccionar una plantilla clásica o moderna antes de abrir cada convocatoria.
 
-> Estado actual: 1.0.0-rc.1, candidata interna pendiente de aceptación. No se ha publicado ni etiquetado la candidata. No existe todavía una release 1.0.0. Uso exclusivo con datos ficticios en un entorno autorizado y aislado.
+> **1.0.0 · esquema 0064**. Paquete para aceptación interna con datos ficticios. La distribución pública y el uso institucional requieren decisiones independientes. Ollama queda fuera de esta versión.
+
 
 ## Funcionalidades
 
@@ -14,7 +15,7 @@ Aplicación para preparar, realizar y analizar simulacros digitales de evaluaci�
 | Gestión docente | Banco de preguntas, estímulos, rúbricas, multimedia, perfiles, constructor de exámenes, campañas y convocatorias |
 | Aplicación | Credenciales privadas, supervisión, temporización, escucha e incidencias |
 | Alumnado | Realización con dos plantillas, navegación, guardado y entrega |
-| Corrección | Automática, manual, agrupada y asistencia IA opcional supervisada |
+| Corrección | Automática, manual y agrupada con rúbricas |
 | Análisis | Resultados agregados, indicadores curriculares y comparaciones contextualizadas |
 | Informes | Borradores, planes de mejora, PDF y Word editable |
 
@@ -22,7 +23,7 @@ La administración técnica es independiente de las cuentas docentes. Los permis
 
 ## Arquitectura
 
-React + TypeScript + Vite, FastAPI + Python, PostgreSQL + Alembic, Nginx y Docker Compose. HTTPS local mediante Caddy. Ollama opcional, desactivado por defecto. Los recursos privados autorizados pueden montarse en solo lectura.
+React + TypeScript + Vite, FastAPI + Python, PostgreSQL + Alembic, Nginx y Docker Compose. HTTPS local mediante Caddy. No se necesita un proveedor de IA. Los recursos privados autorizados pueden montarse en solo lectura.
 
 ## Probar en Windows con datos ficticios
 
@@ -48,7 +49,7 @@ Acceso local de gestión en https://localhost:8443 y portal exclusivo del alumna
 | [Aplicación](docs/APPLICATOR_GUIDE.md) | Aplicadores |
 | [Corrección](docs/CORRECTION_GUIDE.md) | Correctores |
 | [Análisis e informes](docs/REPORTS_GUIDE.md) | Analistas, responsables de informes y dirección |
-| [Configuración IA](docs/AI_SETUP.md) | Responsable técnico y docentes autorizados |
+| [Prueba en Windows](LEEME-PRUEBA.md) | Profesorado y responsables de la prueba |
 | [Copias y restauración](docs/BACKUP_RESTORE.md) | Responsable técnico |
 | [Resolución de incidencias](docs/TROUBLESHOOTING.md) | Personal autorizado |
 
@@ -56,7 +57,7 @@ Acceso local de gestión en https://localhost:8443 y portal exclusivo del alumna
 
 ## Validación y límites
 
-Los doce workflows requeridos finalizaron correctamente sobre el código `12eb4759eb00915464946f6dc10eb1561834cc44` (1.0.0-rc.1, esquema 0061). E12: 42/42 comprobaciones declaradas correctas por el usuario, sin verificación independiente del entorno o SHA instalado. E1–E11 pendientes de resultados, incluido Ollama real. Consultar [acta de aceptación](docs/CANDIDATE_ACCEPTANCE_RECORD.md) y [protocolo local](docs/LOCAL_ACCEPTANCE.md). Estas evidencias no garantizan capacidad de producción, conformidad normativa ni autorización para datos reales.
+La [guía de aceptación](docs/LOCAL_ACCEPTANCE.md) separa las comprobaciones automáticas del ensayo en el centro. Comprueba los resultados de GitHub Actions sobre el commit indicado en el paquete. Las actas de versiones anteriores se conservan como histórico.
 
 ## Licencias y distribución
 

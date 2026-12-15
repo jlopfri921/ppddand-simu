@@ -1,8 +1,16 @@
 # Historial de cambios
 
+## 1.0.0 · preparación para distribución
+
+- Acceso docente por perfil con tareas, filtros y convocatorias compactas.
+- Simulacro de 2.º ESO con Lengua, Matemáticas e idiomas simultáneos. Reparto por clase, seis partes por alumno y credenciales por plaza.
+- Corrección automática, manual y agrupada. Ollama queda aplazado y bloqueado incluso en instalaciones previamente configuradas.
+- Esquema 0064. La actualización desde 1.0.0-rc.1 con esquema 0064 no cambia el esquema. Las revisiones siguientes son históricas.
+
+
 ## 1.0.0-rc.1 — candidata interna pendiente de aceptación
 
-Versión visible actual: 1.0.0-rc.1. No publicada ni etiquetada. Sin fecha de release, etiqueta ni publicación 1.0.0.
+Versión anterior: 1.0.0-rc.1. No publicada ni etiquetada. Sin fecha de release, etiqueta ni publicación 1.0.0.
 
 ### Funcionalidades incorporadas
 

@@ -1,4 +1,7 @@
 # IA local opcional — Ollama
+
+**Archivo de desarrollo para una actualización futura.** Las instrucciones siguientes no son aplicables a 1.0.0. La conexión con Ollama está bloqueada en el servidor.
+
 La aplicación no necesita IA para aplicar o corregir pruebas. La configuración se controla en el servidor, no en el navegador. No enviar datos de alumnado, credenciales ni documentos personales al modelo.
 
 ## Configuración

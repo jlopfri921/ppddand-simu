@@ -7,9 +7,9 @@ type Year={id:number;start_year:number;active:boolean;group_count?:number;draft_
 type Subject={id:number;code:string;name:string;language:string|null;active:boolean};
 
 type Group={grade_code?:string|null;id:number;year_id:number;name:string;capacity:number;capacity_reason:string|null;exceptional_authorized:boolean};
-const menu=[{id:"home",label:"Inicio",icon:"▦"},{id:"center",label:"Centro educativo",icon:"⌂"},{id:"years",label:"Cursos académicos",icon:"▤"},{id:"groups",label:"Grupos",icon:"▥"},{id:"subjects",label:"Materias e idiomas",icon:"▧"},{id:"teachers",label:"Profesorado",icon:"♙"},{id:"defaults",label:"Preferencias de pruebas",icon:"⚙"},{id:"capacity",label:"Política de capacidad",icon:"⚙"},{id:"ollama",label:"IA local · Ollama",icon:"◎"},{id:"maintenance",label:"Mantenimiento",icon:"◇"}] as const;
+const menu=[{id:"home",label:"Inicio",icon:"▦"},{id:"center",label:"Centro educativo",icon:"⌂"},{id:"years",label:"Cursos académicos",icon:"▤"},{id:"groups",label:"Grupos",icon:"▥"},{id:"subjects",label:"Materias e idiomas",icon:"▧"},{id:"teachers",label:"Profesorado",icon:"♙"},{id:"defaults",label:"Preferencias de pruebas",icon:"⚙"},{id:"capacity",label:"Política de capacidad",icon:"⚙"},{id:"maintenance",label:"Mantenimiento",icon:"◇"}] as const;
 type Page=typeof menu[number]["id"];
-const navGroups:[string,Page[]][]=[["General",["home"]],["Centro y organización",["center","years","groups","subjects"]],["Usuarios y permisos",["teachers"]],["Sistema",["defaults","capacity","ollama","maintenance"]]];
+const navGroups:[string,Page[]][]=[["General",["home"]],["Centro y organización",["center","years","groups","subjects"]],["Usuarios y permisos",["teachers"]],["Sistema",["defaults","capacity","maintenance"]]];
 type Config={institution:Institution;years:Year[];subjects:Subject[];groups:Group[]};
 async function api(path:string,method="GET",body?:unknown){
  const r=await fetch("/api/admin"+path,{method,headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
@@ -116,35 +116,7 @@ export default function Admin({onTeacher}:{onTeacher:()=>void}){
  <button disabled={busy}>Autorizar capacidad</button><button type="button" disabled={busy} onClick={()=>setEditing(null)}>Cancelar</button></form>}
  </>}
  {page==="teachers"&&<AdminTeachers onDirtyChange={setTeachersDirty}/>}
- {page==="ollama"&&<OllamaSettings/>}
  {page==="maintenance"&&<><h2>Mantenimiento y diagnóstico</h2><p>Consulta administrativa de solo lectura. No modifica la configuración ni interrumpe las pruebas.</p><article><h3>Estado del sistema</h3><button type="button" disabled={maintenanceBusy} onClick={()=>void refreshMaintenance()}>{maintenanceBusy?"Consultando…":"Consultar diagnóstico"}</button><p role="status">{maintenanceBusy?"Consultando estado del sistema":maintenanceError|| (maintenanceChecked?"Última consulta: "+maintenanceChecked:"Diagnóstico todavía no consultado")}</p>{maintenance&&<div className="admin-metrics">{[{label:"Base de datos",value:"Disponible"},{label:"Esquema instalado",value:maintenance.schema_revisions.join(", ")||"Sin revisión registrada"},{label:"Tamaño de base de datos",value:(maintenance.database_bytes/1048576).toLocaleString("es-ES",{maximumFractionDigits:2})+" MiB"},{label:"Convocatorias abiertas",value:maintenance.open_convocations},{label:"Cursos activos",value:maintenance.active_academic_years}].map(m=><div key={m.label}><small>{m.label}</small><p><strong>{m.value}</strong></p></div>)}</div>}{maintenance&&maintenance.active_academic_years!==1&&<p role="status">Revise la configuración del curso académico activo.</p>}</article><article><h3>Copias de seguridad y recuperación</h3><p><strong>Copias: no verificadas desde esta interfaz.</strong> El diagnóstico no comprueba archivos externos, su antigüedad ni la capacidad de restauración.</p><p>Realice las copias y la recuperación desde la consola autorizada del servidor siguiendo las guías de la distribución. No introduzca códigos privados en esta interfaz.</p>{maintenance&&maintenance.open_convocations>0&&<p role="status">Hay pruebas abiertas. Evite operaciones de mantenimiento que interrumpan el servicio.</p>}</article><article><h3>Conservación de datos</h3><p>Inventario agregado de solo lectura. No se muestran identificadores individuales ni contenido de respuestas. Política de conservación pendiente de aprobación; eliminación automática desactivada.</p><button type="button" disabled={retentionBusy} onClick={()=>void refreshRetention()}>{retentionBusy?"Consultando…":"Consultar inventario de conservación"}</button><p role="status">{retentionBusy?"Consultando inventario":retentionError||(retention?"Inventario disponible":"Inventario todavía no consultado")}</p>{retention&&<><div className="admin-metrics">{Object.entries(retentionLabels).map(([key,label])=><div key={key}><small>{label}</small><p><strong>{retention.counts[key].toLocaleString("es-ES")}</strong></p></div>)}</div><h4>Datos por curso académico</h4>{retention.years.length===0?<p>Sin cursos registrados.</p>:<div style={{overflowX:"auto"}}><table><thead><tr><th>Curso</th><th>Estado</th><th>Abiertas</th><th>Cerradas</th><th>Borradores</th><th>Canceladas</th><th>Participantes</th></tr></thead><tbody>{retention.years.map(y=><tr key={y.start_year}><th scope="row">{y.start_year}-{y.start_year+1}</th><td>{y.active?"Activo":"Histórico"}</td><td>{y.open_convocations}</td><td>{y.closed_convocations}</td><td>{y.draft_convocations}</td><td>{y.cancelled_convocations}</td><td>{y.participants}</td></tr>)}</tbody></table></div>}</>}</article></>}
  </div></div>
  </>}</div>
-}
-
-type AiState={configured:boolean;enabled:boolean;correction:boolean;canCorrect:boolean;allowed:string[];models:string[];catalog?:{name:string;available:boolean}[]}
-function OllamaSettings(){
- const [state,set]=useState<AiState|null>(null),[busy,lock]=useState(false),[notice,show]=useState("")
- async function run(action:"load"|"check"|"save"){
-  lock(true);show("")
-  try{
-   if(action==="save"&&state)await api("/institution/ollama","PUT",{enabled:state.enabled,correction:state.correction,models:state.models})
-   const data=await api("/institution/ollama"+(action==="check"?"?check=true":""))
-   if(action==="check"&&state)set({...state,catalog:data.catalog})
-   else set(data)
-   show(action==="save"?"Preferencias guardadas":action==="check"?"Conexión comprobada. Revisa los modelos disponibles.":"")
-  }catch(e){show(e instanceof Error?e.message:"Servicio no disponible")}finally{lock(false)}
- }
- useEffect(()=>{void run("load")},[])
- return <article><h2>IA local · Ollama</h2>
- <p>La IA genera borradores. El profesorado revisa cada propuesta antes de confirmar la puntuación.</p>
- {state?.configured?<fieldset disabled={busy}><legend>Permisos del centro</legend>
- <label><input type="checkbox" checked={state.enabled} onChange={e=>set({...state,enabled:e.target.checked,correction:e.target.checked&&state.correction})}/> Activar IA local</label>
- <label><input type="checkbox" disabled={!state.enabled||!state.canCorrect} checked={state.correction} onChange={e=>set({...state,correction:e.target.checked})}/> Permitir sugerencias de corrección</label>
- {!state.canCorrect&&<p>El servidor tiene desactivada la asistencia de corrección.</p>}
- <h3>Modelos autorizados</h3>
- {state.allowed.map(m=><label key={m}><input type="checkbox" checked={state.models.includes(m)} onChange={e=>set({...state,models:e.target.checked?[...state.models,m]:state.models.filter(x=>x!==m)})}/> {m}{state.catalog&&(state.catalog.some(c=>c.name===m&&c.available)?" · Disponible":" · No instalado")}</label>)}
- <button onClick={()=>void run("check")}>Comprobar conexión</button>{" "}
- <button disabled={state.enabled&&!state.models.length} onClick={()=>void run("save")}>Guardar preferencias</button></fieldset>:state&&<p>Ollama está deshabilitado en el servidor. Configura el servicio y los modelos permitidos en el despliegue del centro.</p>}
- <p role="status">{notice}</p></article>
 }

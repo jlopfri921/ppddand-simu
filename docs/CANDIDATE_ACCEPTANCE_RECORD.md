@@ -1,5 +1,8 @@
 # Acta de aceptación técnica — candidata interna 01
 
+**Histórico.** Las actas siguientes documentan revisiones anteriores. Para 1.0.0 con esquema 0064 consulta el [protocolo vigente](LOCAL_ACCEPTANCE.md).
+
+
 Estado: abierta, no aprobada para publicación. SHA evaluado: cb4d05446f29d74d1403ebc5e144f92dc5467866. Versión 0.1.0-dev; esquema 0054. PR #1 permanece en borrador. Esta acta posterior no modifica el SHA evaluado.
 
 | Control | Ejecución | Resultado observado |

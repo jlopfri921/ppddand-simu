@@ -1,4 +1,4 @@
-# Ensayo local de aceptación · 1.0.0-rc.1
+# Ensayo local de aceptación · 1.0.0
 
 La referencia 12eb4759eb00915464946f6dc10eb1561834cc44 con esquema 0061 es histórica. Para ensayar el esquema 0064, fije la revisión de desarrollo que se va a probar y anote su SHA antes de empezar. Una revisión de trabajo no equivale a una candidata aprobada. Use solo datos ficticios en un entorno aislado.
 
@@ -49,7 +49,7 @@ No reutilizar credenciales entre perfiles. Crear otra cohorte pequeña para comp
 - E4. Guardar la visita al museo con las dos actividades. Tras una pérdida de confirmación, repetir el guardado sin editar y comprobar que solo existe un borrador con sus dos preguntas. Comprobar la papelera y la restauración independiente.
 - E5. Comprobar que los modelos A, B y C conservan preguntas y recursos. Programar dos grupos y verificar que ambos siguen cerrados. Probar las dos plantillas con sus cuentas ficticias.
 - E6 y E7. Escalonar las entregas y comprobar que la supervisión distingue los puestos activos de los entregados en cada aula.
-- E10. La prueba con Ollama real se aplaza por decisión del titular. Mantenerla pendiente y documentar por separado la corrección manual con la integración desactivada.
+- E10 se reserva para una actualización posterior. En 1.0.0 comprueba la corrección manual y automática sin proveedor.
 
 ## Revisión visual y accesibilidad
 
@@ -64,9 +64,9 @@ No reutilizar credenciales entre perfiles. Crear otra cohorte pequeña para comp
 
 Registrar navegador y lector utilizados. No declarar conformidad WCAG integral a partir de este ensayo. Guardar capturas sintéticas sin contraseñas ni códigos.
 
-## IA opcional — ensayo separado
+## Prueba sin servicios externos
 
-En equipo autorizado con Ollama instalado: comprobar ollama list, elegir modelo instalado y seguir AI_SETUP.md, usando los cuatro archivos Compose (base, HTTPS, alumnado, IA). Activar ambos indicadores solo para comprobar corrección. Usar respuesta, pregunta y rúbrica sintéticas. Registrar modelo y versión, si se obtiene propuesta válida, latencia, revisión humana, rechazo y aceptación/modificación. Verificar que la nota no cambia hasta confirmación. Desactivar ambos indicadores y recrear backend; comprobar corrección manual. Si Ollama no responde o devuelve estructura inválida, registrar fallo, no sustituir por mock ni habilitar en uso real.
+Comprueba que Administración y el banco de preguntas no ofrecen generación por IA. Corrige una pregunta cerrada de forma automática y una abierta con rúbrica. Reinicia y comprueba la nota y el informe. Para una serie mixta verifica que una plaza de Francés queda fuera de Inglés, mantiene sus dos partes de Francés y comparte Lengua y Matemáticas con el resto del grupo.
 
 ## Registro de resultado
 
@@ -89,7 +89,7 @@ Los bloques siguientes complementan los ensayos L/V/IA anteriores; no sustituyen
 | E7 | L07–L09; asistencia, supervisión, tiempos individuales, escucha e incidencias | Pendiente |
 | E8 | L09; corrección automática/manual/agrupada, tareas, validación y reapertura | Pendiente |
 | E9 | L10–L11; indicadores, supresión, comparabilidad, informes PDF/DOCX y mejora | Pendiente |
-| E10 | Ensayo IA separado; modelo real, propuestas, revisión humana y continuidad sin IA | Pendiente |
+| E10 | Proveedor real de IA | Fuera del alcance de 1.0.0 |
 | E11 | L12; respaldo, restauración aislada, actualización y persistencia | Pendiente |
 | E12 | V01–V06 y revisión de seguridad, privacidad y calidad | 42/42 declaradas correctas; entorno y SHA no verificados independientemente |
 

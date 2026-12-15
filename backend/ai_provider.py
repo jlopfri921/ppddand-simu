@@ -18,7 +18,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,req,fp,code,msg,headers,newurl):
         return None
 
+# 1.0.0 deliberately ignores legacy environment values and saved provider settings.
+OLLAMA_AVAILABLE = False
+
 def deployment():
+    if not OLLAMA_AVAILABLE:
+        return None
     if os.getenv("SIMU_AI_ENABLED","").lower() not in ("1","true"):
         return None
     provider=os.getenv("SIMU_AI_PROVIDER","ollama")
