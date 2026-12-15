@@ -1,0 +1,86 @@
+PPDDAND-SIMU 1.0.0 para Linux · esquema 0064
+Instalación local de prueba · Solo datos ficticios · Simulador independiente
+
+Elige un único instalador. Ambos incluyen la misma aplicación de la revisión
+@COMMIT@ y un lanzador Linux adicional.
+Necesitas Python 3.9 o posterior, Docker Engine con Compose 2.24.4 o posterior,
+acceso de tu usuario al motor local e Internet para construir las imágenes.
+El instalador no instala Docker, no arranca servicios al instalar y no cambia
+la confianza de certificados del equipo. No ejecutes el lanzador con sudo.
+
+DEBIAN, UBUNTU O LINUX MINT
+Abre una terminal en la carpeta de descarga y ejecuta
+  sudo apt install ./ppddand-simu_1.0.0-2_all.deb
+  ppddand comprobar
+  ppddand probar
+
+OTRAS DISTRIBUCIONES O INSTALACIÓN PERSONAL SIN SUDO
+Necesitas también Bash, tar, gzip y las utilidades GNU básicas.
+  bash ppddand-simu-1.0.0-linux.run
+  ~/.local/bin/ppddand comprobar
+  ~/.local/bin/ppddand probar
+Si ~/.local/bin no está en PATH, usa esa ruta en lugar de ppddand.
+El instalador personal no sobrescribe una instalación anterior.
+Los dos formatos incluyen accesos de menú para probar y detener la muestra.
+
+PRIMER INICIO
+La primera construcción puede tardar varios minutos. Conserva la terminal
+abierta hasta que termine. Escoge una contraseña exclusiva de 12 a 256
+caracteres para docente. La contraseña no se muestra mientras la escribes.
+La muestra contiene dos grupos, cinco borradores y cien actividades.
+  Gestión   https://localhost:8443   → Acceso docente → docente
+  Alumnado  https://localhost:8444   → credenciales de cada convocatoria
+La muestra no crea un administrador. Para administrar el centro usa iniciar.
+
+HTTPS Y DATOS
+Los dos sitios usan certificados locales independientes. El lanzador comprueba
+ambas conexiones y muestra las huellas SHA-256 de los archivos públicos.
+  cd ~/.local/share/ppddand-simu/prueba
+  sha256sum gateway.crt student_gateway.crt
+Contrasta las huellas con las mostradas por el lanzador antes de importar
+las dos autoridades en el perfil de navegador de pruebas. No ignores avisos
+de seguridad. Retira la confianza cuando dejes de usar este entorno.
+Los puertos solo se publican en 127.0.0.1. No es un despliegue para la red
+del centro. No compartas la carpeta privada ni el PDF de recuperación.
+
+GESTIÓN
+  ppddand estado                Estado de la muestra
+  ppddand detener               Detener la muestra y conservar datos
+  ppddand probar                Volver a abrir la muestra
+  ppddand iniciar               Instalación completa con asistente de administrador
+  ppddand estado --completa     Estado de la instalación completa
+  ppddand detener --completa    Detener la instalación completa
+  ppddand guia                  Volver a esta guía
+Detén el entorno en uso antes de abrir el otro. Ambos usan los mismos puertos.
+En la instalación completa usa admin y admin solo en el primer paso de
+consola. Sustituye la clave, configura la recuperación y custodia el PDF
+fuera del equipo. Los certificados y el PDF están en la carpeta completa.
+La contraseña de la muestra es independiente de la administración.
+
+Los datos se guardan en volúmenes de Docker. Conserva la carpeta privada
+~/.local/share/ppddand-simu/ junto con las copias de seguridad. No modifiques
+sus archivos .env, que identifican los proyectos. Antes de actualizar, realiza
+una copia de la base de datos. Para consultar las instrucciones del proyecto
+abre docs/INSTALLATION.md y docs/BACKUP_RESTORE.md dentro de ppddand-simu
+en /usr/lib/ppddand-simu/ o ~/.local/opt/ppddand-simu-1.0.0/.
+
+OLLAMA · BETA EN PRUEBAS
+Es opcional. Para el entorno completo, después de detenerlo, configura las
+variables descritas en docs/AI_SETUP.md en un archivo privado independiente
+~/.local/share/ppddand-simu/completa/ollama.env con permisos 600. En Linux
+el servicio de Ollama debe ser accesible desde el contenedor. Al reiniciar
+con ppddand iniciar se incluye el complemento. Comprueba los modelos y
+autoriza el uso en Administración → Sistema → Ollama · Beta. La corrección
+requiere autorización adicional y revisión docente. Sin ensayo con modelo real.
+
+DESINSTALACIÓN
+Detén primero los entornos iniciados. En Debian usa sudo apt remove ppddand-simu.
+Para la versión personal elimina solo el enlace ~/.local/bin/ppddand, la carpeta
+~/.local/opt/ppddand-simu-1.0.0 y los accesos ppddand-simu-*.desktop de
+~/.local/share/applications. Los volúmenes y la configuración privada permanecen.
+
+VERIFICACIÓN
+Comprueba los archivos con sha256sum -c SHA256SUMS-Linux.txt en la carpeta
+que contiene ambos instaladores y esta guía. Consulta las pruebas de la
+revisión en GitHub Actions, flujo Linux installers. Verifica los certificados
+y la conexión desde el navegador del equipo de destino antes del piloto.

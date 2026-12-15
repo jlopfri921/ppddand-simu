@@ -1,0 +1,49 @@
+#!/bin/bash
+set -euo pipefail
+if [ "$EUID" = 0 ];then echo "Ejecuta este instalador con tu cuenta normal, sin sudo.";exit 1;fi
+for tool in tar gzip sha256sum awk python3; do command -v "$tool" >/dev/null || { echo "Falta $tool";exit 1; };done
+python3 -c 'import sys; sys.exit(sys.version_info<(3,9))' || { echo "Se requiere Python 3.9 o posterior";exit 1; }
+home=$HOME/.local
+dest=$home/opt/ppddand-simu-1.0.0
+bin=$home/bin/ppddand
+apps=$home/share/applications
+for f in "$dest" "$bin" "$apps/ppddand-simu-probar.desktop" "$apps/ppddand-simu-detener.desktop";do
+  if [[ -e "$f" || -L "$f" ]];then echo "Ya existe $f. No se sobrescribió."; exit 1;fi
+done
+mkdir -p "$home/opt" "$home/bin" "$apps"
+temp=$(mktemp -d "$home/opt/.ppdd.XXXXXXXX")
+trap 'rm -rf "$temp"' EXIT
+offset=$(awk '/^__ARCHIVE__$/ {print NR+1; exit}' "$0")
+tail -n +"$offset" "$0" > "$temp/kit.tar.gz"
+echo "@HASH@  $temp/kit.tar.gz" | sha256sum -c -
+mkdir "$temp/app"
+tar -xzf "$temp/kit.tar.gz" --no-same-owner -C "$temp/app"
+"$temp/app/ppddand" --version
+mv -T "$temp/app" "$dest"
+ln -s "$dest/ppddand" "$bin"
+escaped=$(python3 - "$dest/menu" <<'PYTHON'
+import sys
+s=sys.argv[1]
+if "\n" in s or "\r" in s:raise SystemExit("Ruta no válida")
+s=s.replace("%","%%")
+s="".join(("\\" if ch in '\\"$`' else "")+ch for ch in s)
+print(s.replace("\\","\\\\"))
+PYTHON
+)
+for mode in probar detener;do
+ label='PPDDAND-SIMU · Probar'
+ if [ "$mode" = detener ];then label='PPDDAND-SIMU · Detener prueba';fi
+ cat >"$apps/ppddand-simu-$mode.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=$label
+Exec="$escaped" $mode
+Terminal=true
+Icon=applications-education
+Categories=Education;
+EOF
+done
+echo 'Instalación terminada. Para iniciar la prueba ejecuta ~/.local/bin/ppddand probar'
+echo 'Para consultar la guía ejecuta ~/.local/bin/ppddand guia'
+exit 0
+__ARCHIVE__

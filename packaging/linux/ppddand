@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Lanzador local PPDDAND-SIMU 1.0.0 para Linux."""
+import argparse, fcntl, hashlib, json, os, re, secrets, shutil, ssl, subprocess, sys, time
+from pathlib import Path
+from urllib.request import build_opener, HTTPSHandler, ProxyHandler
+
+ROOT=Path(__file__).resolve().parent
+APP=ROOT/"ppddand-simu"
+HOME=Path.home()/".local/share/ppddand-simu"
+def fail(msg):
+    raise SystemExit(msg)
+def run(*cmd,read=False):
+    return subprocess.run(cmd,check=True,stdout=subprocess.PIPE if read else None,text=True).stdout
+def docker_check():
+    if not shutil.which("docker"):fail("Falta Docker. Instala Docker Engine y el complemento Compose 2.24.4 o posterior.")
+    if subprocess.run(["docker","info"],stdout=subprocess.DEVNULL).returncode:
+        fail("No hay acceso al motor Docker. Comprueba el servicio y los permisos de tu cuenta.")
+    v=run("docker","compose","version","--short",read=True).strip()
+    match=re.search(r"(\d+)\.(\d+)\.(\d+)",v)
+    if not match or tuple(map(int,match.groups()))<(2,24,4):
+        fail("Se requiere Docker Compose 2.24.4 o posterior.")
+    print("Docker disponible · Compose",v)
+def check_config(data):
+    s=data["services"]
+    db=s["db"]["environment"]["POSTGRES_PASSWORD"]
+    if len(db)<32 or db=="replace-with-long-random-secret" or db!=s["backend"]["environment"]["PGPASSWORD"]:
+        fail("Revisa la configuración privada de PostgreSQL.")
+    for name in ("db","frontend","student_frontend","backend"):
+        if s[name].get("ports"):fail("Se detectó un puerto interno publicado.")
+    for name,var,port in (("gateway","PPDD_SITE",8443),("student_gateway","PPDD_STUDENT_SITE",8444)):
+        entry=s[name]
+        ports=entry["ports"]
+        if (len(ports)!=1 or ports[0].get("host_ip")!="127.0.0.1" or int(ports[0]["published"])!=port
+            or int(ports[0]["target"])!=443 or entry["environment"][var]!="localhost"):
+            fail("La configuración no es local. Se cancela el inicio.")
+def wait_https(dc,state):
+    for service,port in (("gateway",8443),("student_gateway",8444)):
+        crt=state/(service+".crt")
+        for _ in range(45):
+            try:
+                if not crt.exists():
+                    dc("cp",service+":/data/caddy/pki/authorities/local/root.crt",str(crt))
+                ctx=ssl.create_default_context(cafile=str(crt))
+                client=build_opener(ProxyHandler({}),HTTPSHandler(context=ctx))
+                with client.open("https://localhost:%d/api/health"%port,timeout=3) as response:
+                    if json.load(response)["status"]=="ok":break
+            except (OSError,ValueError,KeyError,subprocess.CalledProcessError):
+                time.sleep(2)
+        else:fail("No se pudo validar HTTPS en el puerto %d. Revisa Docker y el certificado local en %s."%(port,crt))
+        print("Certificado local",crt,"· SHA-256 del archivo",hashlib.sha256(crt.read_bytes()).hexdigest())
+def admin(dc,state):
+    backup=state/"recuperacion.pdf"
+    remote="/tmp/ppdd-recovery.pdf"
+    mode=dc("exec","-T","backend","python","-c","import psycopg; c=psycopg.connect(); r=c.execute('SELECT configured FROM admin_credentials WHERE id=1').fetchone(); print('new' if not r else 'ready' if r[0] else 'pending')",read=True).strip()
+    if mode not in ("new","pending","ready"):fail("No se pudo comprobar el estado del administrador.")
+    if mode=="ready":
+        if dc("exec","-T","backend","python","-c","import os; print(int(os.path.isfile('/tmp/ppdd-recovery.pdf')))",read=True).strip()!="1":
+            print("Administrador ya configurado.");return
+    else:
+        if backup.exists():fail("Guarda el PDF de recuperación anterior fuera de la carpeta de la aplicación.")
+        if mode=="new":
+            print("Alta inicial en consola. Escribe admin como usuario y admin como clave inicial. Elige después una contraseña privada.",flush=True)
+            dc("exec","backend","python","bootstrap.py")
+        print("Configura la recuperación para habilitar la administración web.",flush=True)
+        dc("exec","backend","python","recovery.py","enroll","--pdf",remote)
+    tmp=state/("recovery-"+secrets.token_hex(5)+".tmp")
+    dc("cp","backend:"+remote,str(tmp))
+    tmp.chmod(0o600)
+    if not tmp.read_bytes().startswith(b"%PDF-"):fail("No se ha podido verificar el PDF.")
+    if backup.exists() and backup.read_bytes()!=tmp.read_bytes():
+        fail("Existe otro PDF. Conserva también la nueva copia en "+str(tmp))
+    tmp.replace(backup)
+    dc("exec","-T","backend","rm",remote)
+    print("Guarda este documento privado fuera del equipo y retira después la copia local:",backup)
+def main():
+    parser=argparse.ArgumentParser(description="PPDDAND-SIMU · Instalación local para datos ficticios")
+    parser.add_argument("accion",nargs="?",default="probar",choices=["probar","iniciar","detener","estado","comprobar","guia"])
+    parser.add_argument("--completa",action="store_true",help="Selecciona la instalación completa al consultar o detener.")
+    parser.add_argument("--version",action="version",version="PPDDAND-SIMU 1.0.0 · Linux · esquema 0064")
+    args=parser.parse_args()
+    if args.accion=="guia":print((ROOT/"LEEME-Linux.txt").read_text());return
+    if args.accion=="probar" and args.completa:fail("Usa iniciar para la instalación completa.")
+    full=args.completa or args.accion=="iniciar"
+    os.umask(0o077)
+    os.chdir(APP)
+    for var in ("POSTGRES_PASSWORD","BIND_HOST","HTTP_PORT","PPDD_SITE","HTTPS_PORT","PPDD_STUDENT_SITE","STUDENT_BIND_HOST","STUDENT_HTTPS_PORT","COMPOSE_FILE","COMPOSE_PROJECT_NAME","COMPOSE_ENV_FILES","COMPOSE_PROFILES"):
+        os.environ.pop(var,None)
+    docker_check()
+    if args.accion=="comprobar":return
+    state=HOME/("completa" if full else "prueba")
+    state.mkdir(parents=True,exist_ok=True,mode=0o700)
+    state.chmod(0o700)
+    lock=(state/".lock").open("a")
+    try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except BlockingIOError:fail("Ya hay otra operación en marcha.")
+    env=state/".env"
+    if not env.exists():
+        if args.accion in ("detener","estado"):fail("Este entorno aún no se ha iniciado.")
+        text=(APP/".env.example").read_text()
+        if text.count("replace-with-long-random-secret")!=1:fail("Plantilla de instalación no válida.")
+        with env.open("x") as f:f.write(text.replace("replace-with-long-random-secret",secrets.token_hex(32)))
+    env.chmod(0o600)
+    project=("ppdd-linux-" if full else "ppdd-prueba-")+hashlib.sha256(env.read_bytes()).hexdigest()[:12]
+    base=["docker","compose","--project-name",project,"--env-file",str(env),"-f","compose.yml","-f","compose.https.yml","-f","compose.student.yml"]
+    # Optional AI overlay is used only in the complete installation.
+    if full and (state/"ollama.env").is_file():
+        base[6:6]=["--env-file",str(state/"ollama.env")]
+        base+=["-f","compose.ai.yml"]
+    def dc(*cmd,read=False):return run(*base,*cmd,read=read)
+    print("Proyecto",project,"·",state,flush=True)
+    if args.accion=="estado":dc("ps","-a");return
+    if args.accion=="detener":dc("stop");print("Servicios detenidos. Se conservan los datos.");return
+    if not sys.stdin.isatty():fail("Ejecuta el comando desde una terminal interactiva.")
+    check_config(json.loads(dc("config","--format","json",read=True)))
+    print("Iniciando. La primera descarga puede tardar varios minutos.",flush=True)
+    dc("up","--build","-d")
+    wait_https(dc,state)
+    if full:admin(dc,state)
+    else:
+        dc("cp","scripts/preview.py","backend:/tmp/preview.py")
+        print("Usuario de la muestra: docente. La primera vez elige una clave de al menos 12 caracteres.",flush=True)
+        dc("exec","-e","PPDD_SAMPLE_MODE=isolated-local-preview","backend","python","-c","exec(open('/tmp/preview.py').read())")
+    print("Gestión  https://localhost:8443\nAlumnado https://localhost:8444\nSolo datos ficticios. Consulta ppddand guia para verificar los certificados.")
+if __name__=="__main__":
+    try:main()
+    except KeyboardInterrupt:fail("Operación cancelada. Comprueba el estado antes de reiniciar.")
+    except subprocess.CalledProcessError:fail("Falló una operación de Docker. Revisa el mensaje anterior, los puertos 8443 y 8444 y el acceso al motor.")
+    except (OSError,ValueError,KeyError,IndexError,TypeError) as exc:fail("No se pudo completar la operación. Revisa permisos y configuración local. "+type(exc).__name__)

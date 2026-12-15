@@ -69,3 +69,7 @@ El código propio cuyos derechos permitan concederla se licencia bajo [Apache Li
 - [Revisión de distribución](docs/F3_01E_DISTRIBUTION_REVIEW.md) y [lista de comprobación](docs/DISTRIBUTION_CHECKLIST.md).
 
 Los materiales oficiales no forman parte del paquete público previsto. Su aprovisionamiento local requiere comprobar los derechos aplicables y utilizar el montaje privado opcional descrito en la documentación. No publicar imágenes precompiladas ni paquetes de recursos hasta completar las correspondientes comprobaciones de distribución. Los modelos de IA externos conservan sus propias licencias.
+
+## Instaladores Linux
+
+La guía [LEEME-Linux.txt](packaging/linux/LEEME-Linux.txt) describe el paquete Debian y el instalador personal. Para construir ambos desde una copia Git en Linux con Python 3, Bash, GNU tar, unzip y dpkg-deb, ejecuta `bash packaging/linux/build.sh` desde la raíz. Usa una carpeta de salida nueva con `bash packaging/linux/build.sh otra-carpeta` si ya existe out-linux. La construcción empaqueta el commit actual sin incorporar archivos locales privados. El flujo Linux installers verifica la instalación con Docker en Ubuntu.
