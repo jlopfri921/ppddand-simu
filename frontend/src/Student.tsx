@@ -1,3 +1,4 @@
+import StudentPreflight from "./StudentPreflight";
 import {useEffect,useRef,useState} from "react";
 import {VisualView,type VisualStimulus} from "./VisualView";
 import FillTable,{type PublicCell} from "./FillTable";
@@ -17,21 +18,6 @@ async function api(path:string,method="GET",body?:unknown){
  const r=await fetch("/api/student/"+path,{method,headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
  if(!r.ok){const d=await r.json().catch(()=>({}));throw new StudentApiError(typeof d?.detail==="string"?d.detail:"Operación no disponible",r.status);}
  return r.json();
-}
-function StudentPreflight(){
- const [connection,setConnection]=useState("Sin comprobar"),[keyboard,setKeyboard]=useState(""),[visible,setVisible]=useState(false),[heard,setHeard]=useState(false),[audio,setAudio]=useState("Sin comprobar"),[busy,setBusy]=useState(false);
- const [viewport,setViewport]=useState(()=>({width:window.innerWidth,height:window.innerHeight}));
- useEffect(()=>{const resize=()=>setViewport({width:window.innerWidth,height:window.innerHeight});window.addEventListener("resize",resize);return()=>window.removeEventListener("resize",resize)},[]);
- async function checkConnection(){
-  setBusy(true);setConnection("Comprobando…");
-  try{const response=await fetch("/api/health",{cache:"no-store",signal:AbortSignal.timeout(5000)});const data=await response.json();if(!response.ok||data.database!=="postgresql")throw Error();setConnection("Servidor accesible")}catch{setConnection("No se pudo comprobar el servidor. Avisa al profesorado.")}finally{setBusy(false)}
- }
- async function testAudio(){
-  setHeard(false);let ctx:AudioContext|undefined;
-  try{ctx=new AudioContext();await ctx.resume();const osc=ctx.createOscillator(),gain=ctx.createGain();osc.frequency.value=440;gain.gain.value=.05;osc.connect(gain);gain.connect(ctx.destination);const context=ctx;osc.onended=()=>{void context.close().catch(()=>{})};osc.start();osc.stop(ctx.currentTime+.6);setAudio("Confirma si has escuchado el tono.")}
-  catch{if(ctx)void ctx.close().catch(()=>{});setAudio("No se pudo reproducir el tono. Avisa al profesorado.")}
- }
- return <details className="student-preflight"><summary>Comprobación técnica previa (opcional)</summary><p>Realiza estas comprobaciones antes de acceder con tu tarjeta. No inician una convocatoria ni certifican el equipo. Si ya tienes una prueba iniciada, su reloj no se detiene.</p><div><h4>Conexión</h4><button type="button" disabled={busy} onClick={()=>void checkConnection()}>Comprobar conexión</button><p role="status">{connection}</p></div><div><h4>Teclado y visualización</h4><label>Escribe PRUEBA<input value={keyboard} maxLength={20} autoComplete="off" spellCheck={false} onChange={e=>setKeyboard(e.target.value)}/></label><p>{keyboard.trim().toUpperCase()==="PRUEBA"?"Teclado comprobado":"Introduce el texto de muestra."}</p><p>Pantalla del navegador: {viewport.width} × {viewport.height} píxeles.</p><label className="role-option"><input type="checkbox" checked={visible} onChange={e=>setVisible(e.target.checked)}/>Puedo leer el texto y utilizar los controles.</label></div><div><h4>Sonido</h4><button type="button" onClick={()=>void testAudio()}>Reproducir tono de prueba</button><p role="status">{audio}</p><label className="role-option"><input type="checkbox" checked={heard} onChange={e=>setHeard(e.target.checked)}/>He escuchado el tono.</label><p>El tono es local y no consume escuchas del examen. En una prueba de escucha colectiva, el profesorado debe comprobar también los altavoces del aula.</p></div><p>Si alguna comprobación falla, consulta al aplicador. No introduzcas datos personales.</p></details>;
 }
 export default function Student({centerName=null,onLeaveRisk}:{centerName?:string|null;onLeaveRisk?:(risk:boolean)=>void}){
  const [accessInterrupted,setAccessInterrupted]=useState(false);

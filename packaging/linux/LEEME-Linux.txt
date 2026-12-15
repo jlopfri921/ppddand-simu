@@ -10,7 +10,7 @@ la confianza de certificados del equipo. No ejecutes el lanzador con sudo.
 
 DEBIAN, UBUNTU O LINUX MINT
 Abre una terminal en la carpeta de descarga y ejecuta
-  sudo apt install ./ppddand-simu_1.0.0-3_all.deb
+  sudo apt install ./ppddand-simu_1.0.0-4_all.deb
   ppddand comprobar
   ppddand probar
 
@@ -73,6 +73,17 @@ Para la instalación completa inicia con ppddand iniciar y añade --completa
 al final de los comandos aula y local. Usa entonces el certificado de la
 carpeta completa. Los inicios normales probar e iniciar vuelven al modo
 local. Comprueba el estado antes de dejar el servidor sin supervisión.
+
+COMPROBAR LOS PUESTOS ANTES DE REPARTIR LAS CLAVES
+Usa la dirección de comprobación que imprime el lanzador. Para el ejemplo
+anterior sería https://192.168.10.5:8444/?comprobar=1. Funciona también
+en modo local con https://localhost:8444/?comprobar=1.
+Comprueba la conexión, escribe PRUEBA, confirma la lectura y escucha los
+dos tonos con el volumen bajo. Si aparece «Necesito ayuda», el profesor
+debe acercarse al puesto. El aviso es visual y no se envía al servidor.
+«Puesto listo» indica que se han confirmado las cuatro comprobaciones.
+La página no consulta el examen ni detiene un intento ya iniciado.
+Para escucha colectiva, prueba también los altavoces del aula.
 
 GESTIÓN
   ppddand estado                Estado de la muestra

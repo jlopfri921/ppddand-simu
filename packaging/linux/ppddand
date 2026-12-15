@@ -116,6 +116,7 @@ def change_ingress(dc,state,spec):
         dc("stop","student_gateway")
         raise
     print("Gestión local  https://localhost:8443")
+    print("Comprobar puesto  https://"+(host or "localhost")+":8444/?comprobar=1")
     print("Alumnado  https://"+(host or "localhost")+":8444")
     if host:
         print("Subred permitida",network,"· Usa solo datos ficticios. Distribuye únicamente student_gateway.crt.")
@@ -174,6 +175,7 @@ def main():
         dc("cp","scripts/preview.py","backend:/tmp/preview.py")
         print("Usuario de la muestra: docente. La primera vez elige una clave de al menos 12 caracteres.",flush=True)
         dc("exec","-e","PPDD_SAMPLE_MODE=isolated-local-preview","backend","python","-c","exec(open('/tmp/preview.py').read())")
+    print("Comprobar puesto  https://localhost:8444/?comprobar=1")
     print("Gestión  https://localhost:8443\nAlumnado https://localhost:8444\nSolo datos ficticios. Consulta ppddand guia para verificar los certificados.")
 if __name__=="__main__":
     try:main()

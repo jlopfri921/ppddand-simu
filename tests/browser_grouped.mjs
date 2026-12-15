@@ -553,6 +553,42 @@ try {
   return timer;
  }
  const toSeconds=s=>{const [m,n]=s.split(":").map(Number);return m*60+n;};
+ if(template==="modern"){
+  const privateRequests=[];
+  const track=r=>{if(new URL(r.url()).pathname.startsWith("/api/student/"))privateRequests.push(r.method())};
+  student.on("request",track);
+  await student.goto(new URL("/?comprobar=1",base).href);
+  const check=student.locator(".station-check");
+  await check.getByText("Servidor accesible",{exact:true}).waitFor();
+  assert.equal(await student.locator("form").count(),0);
+  await check.getByLabel("Escribe PRUEBA").fill("prueba");
+  await check.getByLabel("Puedo leer el texto",{exact:false}).check();
+  const heard=check.getByLabel("He escuchado los dos tonos.");
+  assert.equal(await heard.isEnabled(),false);
+  await check.getByRole("button",{name:"Reproducir tono de prueba"}).click();
+  await check.getByText(/Si falta algún tono/).waitFor();
+  await heard.check();
+  const banner=check.locator(".check-result");
+  await banner.getByText("Puesto listo").waitFor();
+  await check.getByRole("button",{name:"Necesito ayuda"}).click();
+  await banner.getByText("Necesito ayuda").waitFor();
+  await check.getByRole("button",{name:"Ya tengo ayuda"}).click();
+  await student.evaluate(()=>window.dispatchEvent(new Event("offline")));
+  await banner.getByText("Necesito ayuda").waitFor();
+  await check.getByRole("button",{name:"Comprobar conexión"}).click();
+  await banner.getByText("Puesto listo").waitFor();
+  for(const width of [390,1366]){
+   await student.setViewportSize({width,height:768});
+   assert.ok(await student.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  assert.deepEqual(privateRequests,[]);
+  assert.equal(examReads,0);
+  assert.equal(studentWrites,0);
+  student.off("request",track);
+  await check.getByRole("link",{name:/Ir al acceso/}).click();
+  await student.locator(".student-access").waitFor();
+  console.log("Station audio, help, connectivity, keyboard, viewport and no exam access passed");
+ }
  await student.goto(base);
  assert.equal(await student.getByRole("button",{name:"Abrir administración"}).count(),0);
  const preflight=student.locator(".student-preflight");

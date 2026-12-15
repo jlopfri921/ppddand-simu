@@ -77,3 +77,5 @@ La guía [LEEME-Linux.txt](packaging/linux/LEEME-Linux.txt) describe el paquete 
 ### Piloto de aula en Linux
 
 Los instaladores arrancan en modo local. Para abrir solo el portal del alumnado, inicia primero la muestra y consulta la interfaz autorizada con `ip -br -4 addr`. Ejecuta `ppddand aula IP/PREFIJO` con la dirección privada del servidor. Distribuye únicamente la autoridad pública del portal estudiantil tras verificar su huella. Vuelve al modo local con `ppddand local`. En la instalación completa añade `--completa` a los dos comandos. Consulta el apartado del piloto en la guía Linux antes de cambiar de modo.
+
+Antes de repartir las tarjetas, abre en cada puesto la URL estudiantil con `/?comprobar=1`. Permite comprobar conexión, teclado, legibilidad y sonido. El indicador de ayuda es local. No consulta sesiones, respuestas ni audios del examen.

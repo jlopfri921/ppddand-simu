@@ -96,6 +96,7 @@ def classroom(program,full=False):
             "--connect-timeout","4","--max-time","8","--cacert",str(cert),"-o","/dev/null",
             "-w","%{http_code}",f"https://{address}:{port}"+path],stdout=subprocess.PIPE,text=True)
     assert probe("desk","/").stdout=="200"
+    assert probe("desk","/?comprobar=1").stdout=="200"
     assert probe("desk","/api/health").stdout=="200"
     for path in ("/api/admin/status","/api/teacher/me"):
         assert probe("desk",path).stdout=="404"
