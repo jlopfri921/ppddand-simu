@@ -152,3 +152,22 @@ main:has(>.staff,.admin-shell) {max-width:1760px;padding:16px 3vw}
  .editor-jumps button {font-size:.81rem;padding:10px 6px}
  .work-page [id^=exam-] {scroll-margin-top:105px}
 }
+.admin .guided form {max-width:none;padding:18px}
+.guide-options,.part-buttons {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(14rem,100%),1fr));gap:10px}
+.guide-options button,.part-buttons button {display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:4px;padding:12px}
+.part-buttons button[aria-current],.guide-options button:hover,.part-buttons button:hover {background:var(--tint);color:var(--accent);border-color:var(--accent)}
+.guide-start h3 {margin:16px 0 6px}
+.guide-start p,.part-plan p,.guide-support p {color:var(--muted);font-size:.92rem;margin:6px 0}
+.guide-start>button {background:#086b61;color:white;margin:4px 8px 4px 0}
+.guide-stimulus {background:var(--tint);padding:14px;border-radius:8px;white-space:pre-wrap}
+.guide-support summary {color:var(--accent)}
+@media(min-width:950px){.part-buttons {grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.guided>p {font-size:.9rem;margin:6px 0}
+.guided>details {display:inline-block;margin:0 20px 0 0;font-size:.88rem}
+.guided>details[open] {display:block}
+.guided>details>summary {padding:6px 0}
+.admin .guided>form {margin-top:8px}
+.guide-start .guide-grid label {margin:4px 0}
+.guide-start h3 {font-size:1.04rem}
+@media(min-width:1000px){.guide-options {grid-template-columns:repeat(4,minmax(0,1fr))}}

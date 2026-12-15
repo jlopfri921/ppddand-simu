@@ -937,6 +937,44 @@ def finish_guide(revision:int,body:PortableExam,user=Depends(manager)):
     if revision<1:raise HTTPException(422,"Primero guarda la guía")
     return persist_package(body,user,guide_revision=revision)
 
+class GuidedParts(BaseModel):
+    model_config={"extra":"forbid"}
+    parts:list[PortableExam]=Field(min_length=2,max_length=6)
+
+    @model_validator(mode="after")
+    def check_parts(self):
+        codes=[part.package.subject_code for part in self.parts]
+        if len(codes) not in (2,6) or codes[::2]!=codes[1::2]:
+            raise ValueError("Se requieren dos partes por materia")
+        if not set(codes)<={"LEN","MAT","ENG","FRA"} or (len(codes)==6 and set(codes) not in ({"LEN","MAT","ENG"},{"LEN","MAT","FRA"})):
+            raise ValueError("Materias incompatibles")
+        if len({part.code for part in self.parts})!=len(codes):
+            raise ValueError("Códigos repetidos")
+        if any(part.duration_minutes!=30 or part.mode!="faithful" or part.grade_code!="eso_2" for part in self.parts):
+            raise ValueError("Cada parte debe ser de 30 minutos para 2.º ESO")
+        return self
+
+@router.post("/workspace/guide/{revision}/finish-parts",status_code=201)
+def finish_parts(revision:int,body:GuidedParts,user=Depends(manager)):
+    import hashlib,json
+    from psycopg.types.json import Jsonb
+    digest=hashlib.sha256(json.dumps(body.model_dump(mode="json"),sort_keys=True).encode()).hexdigest()
+    with psycopg.connect() as conn:
+        recheck_teacher_write(conn,user)
+        state=conn.execute("""SELECT revision,content FROM teacher_workspace
+            WHERE owner_id=%s AND area='guide' FOR UPDATE""",(user["id"],)).fetchone()
+        if state and state[0]==revision+1 and state[1].get("digest")==digest:
+            ids=state[1].get("draftIds",[])
+            if len(ids)==len(body.parts) and conn.execute("SELECT count(*) FROM exam_drafts WHERE owner_id=%s AND id=ANY(%s)",(user["id"],ids)).fetchone()[0]==len(ids):
+                return {"ids":ids,"recovered":True}
+        if not state or state[0]!=revision or not state[1].get("items"):
+            raise HTTPException(409,"Otra pestaña ha cambiado la guía. Revisa tus borradores.")
+        ids=[persist_package(part,user,transaction=conn)["id"] for part in body.parts]
+        conn.execute("""UPDATE teacher_workspace SET revision=revision+1,content=%s
+            WHERE owner_id=%s AND area='guide'""",
+            (Jsonb({"lastDraftId":ids[-1],"draftIds":ids,"digest":digest}),user["id"]))
+    return {"ids":ids}
+
 def persist_package(body:PortableExam,user,*,starter=False,guide_revision=None,transaction=None):
     from contextlib import nullcontext
     from pydantic import ValidationError

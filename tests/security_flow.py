@@ -1411,7 +1411,15 @@ assert after30[1]["effective_deadline"]==stats30[1]["effective_deadline"]
 call(next30,"/api/student/login","POST",short_login(1,1))
 assert call(next30,"/api/student/exam")["answers"]=={}
 assert call(applicator,short_fixtures[1][1]+"/supervision")["participants"][0]["assigned_seconds"]==1800
+part2path=short_fixtures[1][1]
+before_extra=call(applicator,part2path+"/supervision")["participants"][0]
+extra_adjustment={"positions":[1],"extra_minutes":10,"reason":"authorized_adjustment"}
+call(applicator,part2path+"/timing/extend","POST",extra_adjustment)
+after_extra=call(applicator,part2path+"/supervision")["participants"][0]
+assert after_extra["assigned_seconds"]==2400
+assert (iso_time(after_extra["effective_deadline"])-iso_time(before_extra["effective_deadline"])).total_seconds()==600
 call(next30,"/api/student/submit","POST",{})
+call(applicator,part2path+"/timing/extend","POST",extra_adjustment,409)
 # A disconnected adapted participant keeps the deadline until an authorized pause.
 question30=call(adapted30,"/api/student/exam")["questions"][0]["id"]
 call(adapted30,"/api/student/answers/"+question30,"PUT",{"text":"Respuesta conservada tras incidencia temporal CI"})

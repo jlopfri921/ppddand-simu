@@ -1,4 +1,7 @@
 """Only run on an empty, disposable database migrated to the current head."""
+import json
+from pathlib import Path
+import teachers
 import os
 import runpy
 import secrets
@@ -67,3 +70,30 @@ for table, total in [("teachers",1),("training_groups",2),("exam_drafts",5),("ba
                      ("teacher_sessions",0),("admin_credentials",0),("convocations",0)]:
     assert first[table] == total, table
 print("Preview retry and repeated startup passed")
+
+# Two parts must commit together and a lost response must be safe to repeat.
+with psycopg.connect(autocommit=True) as c:
+ uid=c.execute("SELECT id FROM teachers").fetchone()[0]
+ token=secrets.token_hex(32)
+ c.execute("INSERT INTO teacher_sessions VALUES (%s,%s,now()+interval '5 minutes')",(token,uid))
+ user=teachers.TeacherPrincipal(dict(id=uid,roles=['manager']),token)
+ a=json.loads(Path(exams.__file__).with_name('starter_mat.json').read_text(encoding='utf-8'))
+ a.update(duration_minutes=30,mode='faithful',grade_code='eso_2')
+ batch=exams.GuidedParts.model_validate({'parts':[dict(a,code='G-P1'),dict(a,code='G-P2')]})
+ revision=exams.save_workspace("guide",exams.WorkspaceSave(revision=0,content={"items":[{}]}),user)["revision"]
+ def batch_counts():return c.execute("select (select count(*) from bank_questions),(select count(*) from exam_drafts),(select revision from teacher_workspace where area='guide')").fetchone()
+ before=batch_counts()
+ real=exams.persist_package
+ def broken(*args,**kwargs):
+  if args[0].code=="G-P2":raise RuntimeError('interrupted')
+  return real(*args,**kwargs)
+ try:
+  with patch.object(exams,'persist_package',broken):exams.finish_parts(revision,batch,user)
+ except RuntimeError as err:assert str(err)=='interrupted'
+ else:raise AssertionError()
+ assert batch_counts()==before
+ saved=exams.finish_parts(revision,batch,user)
+ replay=exams.finish_parts(revision,batch,user)
+ assert replay["ids"]==saved["ids"] and replay["recovered"] and batch_counts()==(140,7,2)
+ print("batch rollback/retry/replay passed",flush=True)
+ c.execute("DELETE FROM teacher_sessions WHERE token_hash=%s",(token,))
