@@ -19,17 +19,18 @@ with patch.dict(os.environ,{"SIMU_AI_ENABLED":"false"},clear=False):
     assert ai.configuration() is None
     rejects(503,lambda:ai.generate_json("test","system","prompt",{}))
 
-# Production gate must take precedence even over an old enabled installation.
-assert ai.OLLAMA_AVAILABLE is False
-with patch.dict(os.environ,{"SIMU_AI_ENABLED":"true","SIMU_AI_CORRECTION_ENABLED":"true",
-                            "SIMU_AI_MODELS":"legacy","SIMU_OLLAMA_URL":"http://localhost:11434"}):
+# Server configuration alone never grants inference permission.
+with patch.dict(os.environ,{"SIMU_AI_ENABLED":"true","SIMU_AI_CORRECTION_ENABLED":"true","SIMU_AI_MODELS":"test"}):
     with patch.object(ai,"call_ollama") as network:
-        assert ai.deployment() is None and ai.settings()==(None,False)
-        assert not ai.correction_enabled()
-        rejects(503,lambda:ai.generate_json("legacy","system","prompt",{}))
+        for policy in [None,(False,False,["test"]),(True,True,["other"])]:
+            with patch.object(ai,"center_policy",return_value=policy):
+                assert ai.settings()==(None,False)
+                rejects(503,lambda:ai.generate_json("test","system","prompt",{}))
+        with patch.object(ai,"center_policy",return_value=(True,False,["test"])):
+            assert ai.configuration()["models"]==["test"] and not ai.correction_enabled()
         network.assert_not_called()
 
-with patch.object(ai,"OLLAMA_AVAILABLE",True),patch.dict(os.environ,{"SIMU_AI_ENABLED":"true","SIMU_AI_PROVIDER":"ollama","SIMU_AI_MODELS":"test,test,other","SIMU_OLLAMA_URL":"http://localhost:11434"},clear=False):
+with patch.object(ai,"center_policy",return_value=(True,False,["test","other"])),patch.dict(os.environ,{"SIMU_AI_ENABLED":"true","SIMU_AI_PROVIDER":"ollama","SIMU_AI_MODELS":"test,test,other","SIMU_OLLAMA_URL":"http://localhost:11434"},clear=False):
     assert ai.configuration()["models"]==["test","other"]
     rejects(422,lambda:ai.generate_json("unauthorized","system","prompt",{}))
     rejects(422,lambda:ai.generate_json("test","system","x"*25000,{}))
@@ -68,7 +69,7 @@ with patch.dict(os.environ,{"SIMU_AI_CORRECTION_ENABLED":"false"}):
     with patch.object(ai,"generate_json") as provider:
         rejects(503,lambda:ai.propose_correction("test","Justifica","Texto ficticio",rubric,5))
         provider.assert_not_called()
-with patch.object(ai,"OLLAMA_AVAILABLE",True),patch.dict(os.environ,{"SIMU_AI_CORRECTION_ENABLED":"true","SIMU_AI_ENABLED":"true","SIMU_AI_MODELS":"test"}):
+with patch.object(ai,"center_policy",return_value=(True,True,["test"])),patch.dict(os.environ,{"SIMU_AI_CORRECTION_ENABLED":"true","SIMU_AI_ENABLED":"true","SIMU_AI_MODELS":"test"}):
     with patch.object(ai,"generate_json",return_value={"levels":[1],"justification":"Argumento pertinente"}) as provider:
         draft=ai.propose_correction("test","Justifica","Texto ficticio",rubric,5)
         assert draft["suggested_score"]==5 and draft["draft_only"] is True

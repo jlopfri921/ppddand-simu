@@ -1,7 +1,6 @@
-# IA local opcional — Ollama
+# Ollama · Beta en pruebas
 
-**Archivo de desarrollo para una actualización futura.** Las instrucciones siguientes no son aplicables a 1.0.0. La conexión con Ollama está bloqueada en el servidor.
-
+La versión 1.0.0 incluye esta función opcional sin validación con un modelo real. Usa solo ejemplos ficticios. El sistema funciona sin ella.
 La aplicación no necesita IA para aplicar o corregir pruebas. La configuración se controla en el servidor, no en el navegador. No enviar datos de alumnado, credenciales ni documentos personales al modelo.
 
 ## Configuración
@@ -19,7 +18,9 @@ docker compose -f compose.yml -f compose.ai.yml up -d --build
 ```
 Si se utiliza HTTPS, incluir también compose.https.yml conforme a la guía de despliegue existente. En Windows con Docker Desktop, host.docker.internal identifica el anfitrión; en Linux el overlay añade host-gateway. Ollama debe escuchar en una interfaz accesible desde el contenedor. No exponer el puerto 11434 a Internet; limitar el acceso con firewall a la red autorizada de contenedores. No abrir el puerto indiscriminadamente. La accesibilidad depende del sistema operativo y su configuración.
 
-En el banco de preguntas, abrir Conexión con inteligencia artificial local y comprobar modelos. No se descargan modelos automáticamente. Desactivar mediante SIMU_AI_ENABLED=false y recrear backend con los mismos archivos Compose. El catálogo y las pruebas funcionan sin IA. Pendiente generación efectiva de preguntas y prueba real de conexión.
+En Administración → Sistema → Ollama · Beta, comprueba la conexión, activa la IA local, marca los modelos permitidos y guarda las preferencias. Configurar el servidor por sí solo no activa la generación. Si la instalación ya disponía de permisos guardados, revísalos al actualizar.
+
+En el banco de preguntas abre Revisiones, IA en beta e intercambio de preguntas → Generar preguntas con Ollama. Revisa el borrador antes de publicarlo. Para detener la generación desmarca Activar IA local y guarda las preferencias. No se descargan modelos automáticamente.
 
 
 ## Corrección asistida de respuestas individuales con rúbrica (opcional)

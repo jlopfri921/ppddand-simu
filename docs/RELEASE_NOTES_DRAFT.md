@@ -7,7 +7,7 @@ Paquete fuente para aceptación interna. Simulador educativo independiente de la
 - Perfiles de gestión, aplicación, corrección, análisis e informes. La administración técnica dispone de un acceso independiente.
 - Modelos de ejemplo, banco de actividades, rúbricas, recursos y dos diseños para el alumnado.
 - Simulacro completo de 2.º ESO con Lengua, Matemáticas e Inglés o Francés. Las clases mixtas comparten las materias comunes. Cada alumno realiza seis partes de 30 minutos con posibilidad de adaptación individual.
-- Corrección automática y docente, seguimiento e informes. Ollama queda fuera de 1.0.0 y sus ajustes anteriores se ignoran.
+- Corrección automática y docente, seguimiento e informes. [Ollama](AI_SETUP.md) está en beta, apagado de forma predeterminada. Se conservan las preferencias del centro. La prueba con un modelo real queda pendiente.
 
 ## Instalación y actualización
 

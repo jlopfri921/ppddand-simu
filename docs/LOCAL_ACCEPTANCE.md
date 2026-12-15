@@ -49,7 +49,7 @@ No reutilizar credenciales entre perfiles. Crear otra cohorte pequeña para comp
 - E4. Guardar la visita al museo con las dos actividades. Tras una pérdida de confirmación, repetir el guardado sin editar y comprobar que solo existe un borrador con sus dos preguntas. Comprobar la papelera y la restauración independiente.
 - E5. Comprobar que los modelos A, B y C conservan preguntas y recursos. Programar dos grupos y verificar que ambos siguen cerrados. Probar las dos plantillas con sus cuentas ficticias.
 - E6 y E7. Escalonar las entregas y comprobar que la supervisión distingue los puestos activos de los entregados en cada aula.
-- E10 se reserva para una actualización posterior. En 1.0.0 comprueba la corrección manual y automática sin proveedor.
+- E10 se reserva para la validación posterior de la beta. En 1.0.0 comprueba la corrección manual y automática sin proveedor.
 
 ## Revisión visual y accesibilidad
 
@@ -66,7 +66,7 @@ Registrar navegador y lector utilizados. No declarar conformidad WCAG integral a
 
 ## Prueba sin servicios externos
 
-Comprueba que Administración y el banco de preguntas no ofrecen generación por IA. Corrige una pregunta cerrada de forma automática y una abierta con rúbrica. Reinicia y comprueba la nota y el informe. Para una serie mixta verifica que una plaza de Francés queda fuera de Inglés, mantiene sus dos partes de Francés y comparte Lengua y Matemáticas con el resto del grupo.
+Comprueba que Administración y el banco identifican Ollama como beta y que no se permite generar contenido sin activación. Corrige una pregunta cerrada de forma automática y una abierta con rúbrica. Reinicia y comprueba la nota y el informe. Para una serie mixta verifica que una plaza de Francés queda fuera de Inglés, mantiene sus dos partes de Francés y comparte Lengua y Matemáticas con el resto del grupo.
 
 ## Registro de resultado
 
@@ -89,7 +89,7 @@ Los bloques siguientes complementan los ensayos L/V/IA anteriores; no sustituyen
 | E7 | L07–L09; asistencia, supervisión, tiempos individuales, escucha e incidencias | Pendiente |
 | E8 | L09; corrección automática/manual/agrupada, tareas, validación y reapertura | Pendiente |
 | E9 | L10–L11; indicadores, supresión, comparabilidad, informes PDF/DOCX y mejora | Pendiente |
-| E10 | Proveedor real de IA | Fuera del alcance de 1.0.0 |
+| E10 | Ollama beta con modelo real | Pendiente de ensayo independiente |
 | E11 | L12; respaldo, restauración aislada, actualización y persistencia | Pendiente |
 | E12 | V01–V06 y revisión de seguridad, privacidad y calidad | 42/42 declaradas correctas; entorno y SHA no verificados independientemente |
 

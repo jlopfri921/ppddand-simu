@@ -1,6 +1,6 @@
 # Procedimiento de publicación y recuperación de versiones
 
-Preparación interna 1.0.0 con esquema 0064. La versión del código está actualizada. Este documento no acredita la aceptación manual ni la publicación. Ollama se reserva para una actualización. Identifica el commit de cada ZIP en su manifiesto externo y registra por separado los resultados de la revisión publicada.
+Preparación interna 1.0.0 con esquema 0064. La versión del código está actualizada. Este documento no acredita la aceptación manual ni la publicación. Ollama se ofrece en beta opcional, pendiente de validación con modelo real. Identifica el commit de cada ZIP en su manifiesto externo y registra por separado los resultados de la revisión publicada.
 
 ## Puertas de publicación
 

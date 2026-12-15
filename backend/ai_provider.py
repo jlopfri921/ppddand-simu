@@ -18,12 +18,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,req,fp,code,msg,headers,newurl):
         return None
 
-# 1.0.0 deliberately ignores legacy environment values and saved provider settings.
-OLLAMA_AVAILABLE = False
-
 def deployment():
-    if not OLLAMA_AVAILABLE:
-        return None
     if os.getenv("SIMU_AI_ENABLED","").lower() not in ("1","true"):
         return None
     provider=os.getenv("SIMU_AI_PROVIDER","ollama")
@@ -38,19 +33,22 @@ def deployment():
     if not models or len(models)>20 or any(len(m)>160 for m in models):raise HTTPException(503,"Configure los modelos autorizados")
     return {"provider":provider,"url":url,"models":models}
 
+def center_policy():
+    with psycopg.connect() as conn:
+        return conn.execute("SELECT enabled,correction,models FROM ollama_policy WHERE id=1").fetchone()
+
 def settings():
     base=deployment()
     if not base:
         return None,False
     allowed=os.getenv("SIMU_AI_CORRECTION_ENABLED","").lower() in ("1","true")
-    with psycopg.connect() as conn:
-        row=conn.execute("SELECT enabled,correction,models FROM ollama_policy WHERE id=1").fetchone()
-    if row:
-        base["models"]=[m for m in base["models"] if m in row[2]]
-        if not row[0] or not base["models"]:
-            return None,False
-        allowed=allowed and row[1]
-    return base,allowed
+    row=center_policy()
+    if not row or not row[0]:
+        return None,False
+    base["models"]=[m for m in base["models"] if m in row[2]]
+    if not base["models"]:
+        return None,False
+    return base,allowed and row[1]
 
 def configuration():
     return settings()[0]

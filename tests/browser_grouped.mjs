@@ -496,6 +496,7 @@ try {
  await aiPage.getByRole("button",{name:"Abrir corrección",exact:true}).click();
  await aiPage.getByRole("button",{name:"Ver ítems"}).click();
  await aiPage.getByRole("button",{name:"Corregir con rúbrica"}).click();
+ await aiPage.getByText("Beta · En pruebas",{exact:true}).waitFor();
  const generate=aiPage.getByRole("button",{name:"Generar propuesta de IA"});
  await generate.waitFor();
  assert.equal(await generate.isDisabled(),true);
@@ -810,6 +811,10 @@ try {
  await staffAdmin.goto(process.env.BROWSER_BASE_URL||"http://127.0.0.1:8080");
  await staffAdmin.getByRole("button",{name:"Abrir administración"}).click();
  const adminNav=staffAdmin.getByRole("navigation",{name:"Menú de administración"});
+ await adminNav.getByRole("button",{name:"Ollama · Beta",exact:true}).click();
+ await staffAdmin.getByRole("heading",{name:/Ollama.*Beta · En pruebas/}).waitFor();
+ await staffAdmin.getByText(/Ollama está deshabilitado/).waitFor();
+ console.log("Ollama beta label and inactive server passed (mock API)");
  await adminNav.getByRole("button",{name:"Cursos académicos",exact:true}).click();
  await staffAdmin.getByLabel("Curso académico",{exact:true}).selectOption("2026");
  await staffAdmin.getByRole("button",{name:"Añadir curso 2026-2027"}).click();

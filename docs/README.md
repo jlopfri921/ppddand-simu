@@ -10,7 +10,7 @@ Documentación de la candidata interna 1.0.0. No equivale a aprobación de 1.0.0
 - [Aplicación](APPLICATOR_GUIDE.md)
 - [Corrección](CORRECTION_GUIDE.md)
 - [Análisis e informes](REPORTS_GUIDE.md)
-- [Archivo para una futura actualización de IA](AI_SETUP.md)
+- [Ollama · Beta en pruebas](AI_SETUP.md)
 - [Copias y restauración](BACKUP_RESTORE.md)
 - [Incidencias](TROUBLESHOOTING.md)
 

@@ -69,3 +69,7 @@ Para el procedimiento completo de centro, incluido el alta del administrador y l
 5. Si los audios son colectivos, organiza espacios de escucha separados para los idiomas simultáneos. La aplicación no asigna aulas automáticamente.
 
 Para actualizar desde 0063, guarda antes una copia de la base de datos. El inicio con Compose aplica el esquema 0064. Si necesitas volver a la versión anterior tras crear repartos, restaura también la copia de la base de datos.
+
+## Ollama · Beta en pruebas
+
+La muestra funciona sin Ollama. La integración está incluida y desactivada por defecto. En el despliegue completo puedes configurarla siguiendo [AI_SETUP.md](docs/AI_SETUP.md) y activar los modelos en Administración → Sistema → Ollama · Beta. La generación de preguntas y las propuestas de corrección requieren revisión docente. El funcionamiento con un modelo real queda pendiente de prueba.

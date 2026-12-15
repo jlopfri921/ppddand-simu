@@ -4,7 +4,7 @@
 
 Aplicación para preparar, realizar y analizar simulacros digitales de evaluación de diagnóstico en centros educativos. Identifica el centro configurado y permite seleccionar una plantilla clásica o moderna antes de abrir cada convocatoria.
 
-> **1.0.0 · esquema 0064**. Paquete para aceptación interna con datos ficticios. La distribución pública y el uso institucional requieren decisiones independientes. Ollama queda fuera de esta versión.
+> **1.0.0 · esquema 0064**. Paquete para aceptación interna con datos ficticios. La distribución pública y el uso institucional requieren decisiones independientes. Ollama está en **beta**, desactivado por defecto.
 
 
 ## Funcionalidades
@@ -23,7 +23,7 @@ La administración técnica es independiente de las cuentas docentes. Los permis
 
 ## Arquitectura
 
-React + TypeScript + Vite, FastAPI + Python, PostgreSQL + Alembic, Nginx y Docker Compose. HTTPS local mediante Caddy. No se necesita un proveedor de IA. Los recursos privados autorizados pueden montarse en solo lectura.
+React + TypeScript + Vite, FastAPI + Python, PostgreSQL + Alembic, Nginx y Docker Compose. HTTPS local mediante Caddy. La [integración con Ollama](docs/AI_SETUP.md) es opcional y está en pruebas. Los recursos privados autorizados pueden montarse en solo lectura.
 
 ## Probar en Windows con datos ficticios
 

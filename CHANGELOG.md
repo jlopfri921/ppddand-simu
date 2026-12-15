@@ -4,7 +4,7 @@
 
 - Acceso docente por perfil con tareas, filtros y convocatorias compactas.
 - Simulacro de 2.º ESO con Lengua, Matemáticas e idiomas simultáneos. Reparto por clase, seis partes por alumno y credenciales por plaza.
-- Corrección automática, manual y agrupada. Ollama queda aplazado y bloqueado incluso en instalaciones previamente configuradas.
+- Corrección automática, manual y agrupada. Ollama se incluye en beta. Requiere configuración del servidor y permiso del centro. La validación con modelo real queda pendiente.
 - Esquema 0064. La actualización desde 1.0.0-rc.1 con esquema 0064 no cambia el esquema. Las revisiones siguientes son históricas.
 
 

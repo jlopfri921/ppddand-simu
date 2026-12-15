@@ -48,6 +48,11 @@
     "windows_launcher": "scripts/Start-Local.cmd"
   },
   "deferred": [
-    "Ollama integration and live provider acceptance in a future update"
-  ]
+    "Live Ollama model validation"
+  ],
+  "ollama": {
+    "status": "beta",
+    "default_enabled": false,
+    "requires_center_approval": true
+  }
 }

@@ -249,3 +249,6 @@ main:has(>.staff,.admin-shell) {max-width:1760px;padding:16px 3vw}
 .admin.staff .day-models {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px}
 .admin.staff .day-models section {min-width:0}
 .admin.staff .day-models select {width:100%;min-width:0}
+
+.admin .beta-flag {display:inline-block;vertical-align:middle;font-size:.81rem;font-weight:650;line-height:1.45;border-radius:6px;padding:2px 8px;background:#fff0c7;color:#714000}
+:root[data-theme=dark] .admin .beta-flag {background:#543808;color:#ffdf92}
