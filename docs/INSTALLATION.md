@@ -66,6 +66,8 @@ La última solicitud debe devolver 404. Verificar cada CA por separado; nunca de
 
 ### Requisitos para una futura red institucional autorizada
 
+Para compartir el puerto 443 entre dos nombres con la instalación completa local, consulta [Acceso por dominio](../dominio/LEEME.txt). Ese complemento usa los dos servicios locales sin modificar .env. Las instrucciones siguientes son para configurar los gateways por separado, sin el complemento.
+
 Asignar dos nombres DNS distintos, por ejemplo gestion.simulador.example y prueba.simulador.example (nombres ilustrativos, no operativos). Configurar PPDD_SITE y PPDD_STUDENT_SITE respectivamente, con resolución DNS y certificados válidos para cada nombre. No compartir el atributo Domain de cookies. Configurar BIND_HOST y STUDENT_BIND_HOST únicamente sobre interfaces autorizadas, conforme al plan de red aprobado. No publicar directamente en Internet.
 
 Aplicar reglas de firewall/ACL con denegación por defecto: segmento de alumnado únicamente al ingreso estudiantil; segmento docente autorizado al ingreso de gestión; acceso técnico a consola solo desde red administrativa. No permitir acceso directo a PostgreSQL, backend, Docker o frontend interno. Comprobar desde un equipo estudiantil que el destino de gestión no es alcanzable, incluso conociendo su nombre, IP y puerto. Comprobar también IPv6 y rutas alternativas si existen. Conservar evidencia sin credenciales. Si no puede garantizarse el aislamiento exigido, no abrir el servicio a equipos del alumnado.

@@ -1,0 +1,79 @@
+PPDDAND-SIMU · Instalación local y acceso por dos subdominios
+Jorge López Frías · Autor de la aplicación y del manual
+Complemento de la RC3 para pruebas internas con datos ficticios
+
+1   Elige la instalación
+
+Solo en tu ordenador
+Conserva el funcionamiento habitual. En Windows usa Probar.bat para la muestra o Iniciar-Simulador.bat para la instalación completa. En Linux usa ppddand probar o ppddand iniciar. No necesitas instalar este complemento.
+Gestión       https://localhost:8443
+Alumnado      https://localhost:8444
+
+Con dominio
+Ejecuta el complemento en el servidor donde funciona la instalación COMPLETA. Sus dos portales deben estar en 127.0.0.1, en los puertos anteriores, con sus certificados locales originales. Configura primero el administrador y su recuperación. La muestra está aislada y no se publica. No se transfieren datos entre la muestra y la instalación completa.
+
+Ejemplo de direcciones para los navegadores
+https://gestion.centro.es    →   gestión y profesorado
+https://prueba.centro.es     →   alumnado
+
+Las dos direcciones pueden compartir servidor e IP. Caddy recibe HTTPS en 443, verifica el certificado del portal local correspondiente y reenvía la solicitud. Se mantienen los dos accesos locales, el esquema 0064 y la base de datos de la instalación completa. No se necesita modificar .env ni abrir 8443, 8444, 8000, 8080 o PostgreSQL a la red.
+
+2   Prepara los nombres y los permisos
+
+Usa dos nombres reales bajo el mismo dominio, sin protocolo, puerto ni barra. Crea dos registros A en el DNS que usen tus equipos y apúntalos al servidor. Añade AAAA solo si has comprobado IPv6 y sus reglas. En una red privada puedes usar el DNS interno. En un dominio público con servidor tras un router, comprueba el reenvío de los puertos y la resolución desde dentro de la red.
+
+Reserva TCP 80 y 443 para Caddy. No inicies este complemento sobre otro servidor que ya los ocupa. Esta configuración presupone conexión directa a Caddy, sin CDN ni proxy intermedio. Si ya hay un proxy, revisa su integración antes de activar otro. El filtrado se basa en la IP de conexión. No autorices la IP compartida de un intermediario.
+
+Introduce las IP o redes tal como las ve el servidor. Se admiten varias separadas por comas. Ejemplo para una red privada con segmentos diferentes
+Gestión        192.168.10.24,192.168.11.0/24
+Alumnado       192.168.20.0/24
+
+Si profesores y alumnos salen con la misma IP pública, utiliza una VPN de gestión o redes separadas antes del piloto. Las redes autorizadas pueden alcanzar todas las rutas de su portal. Verifica los permisos desde cada segmento. Mantén las reglas de cortafuegos del centro y limita la administración del servidor a equipos técnicos. No concedas acceso general a Internet.
+
+3   Elige cómo emitir los certificados
+
+interno
+Para DNS interno o un ensayo privado. En los clientes autorizados comprueba la huella y confía únicamente en el certificado público autoridad-dominio.crt de la instalación. Retira esa confianza al terminar. No distribuyas claves privadas ni la carpeta de configuración.
+
+automatico
+Para dos nombres DNS públicos controlados por el centro. Caddy solicita y renueva los certificados. Deben ser accesibles los desafíos de validación desde Internet. Elige este modo solo cuando estén configurados ambos nombres y la red autorizada. Mantén restringido el acceso a la aplicación. La emisión real depende de DNS, conectividad y la autoridad certificadora. Consulta https://caddyserver.com/docs/automatic-https
+
+4   Windows
+
+Necesitas Docker Desktop con contenedores Linux, Python 3.9 o posterior y Caddy para Windows 2.11.4 o posterior en PATH. Descargas oficiales en https://www.python.org/downloads/windows/ y https://caddyserver.com/download
+Comprueba python --version o py -3 --version y caddy version en CMD. Utiliza siempre la misma cuenta de Windows.
+1. Inicia el entorno completo con Iniciar-Simulador.bat. Espera al arranque y verifica los dos portales locales.
+2. Extrae la carpeta Dominio en una ubicación propia. Abre Dominio-Windows.bat y elige 1 para introducir los cinco datos.
+3. Vuelve a abrirlo y elige 2. Mantén esa ventana abierta. Si Windows pide acceso de red, utiliza únicamente el perfil y las reglas autorizadas.
+4. Si elegiste interno, abre otra ventana del menú y elige 4. La autoridad pública queda en %USERPROFILE%\.ppdd-dominio.
+5. Para detener solo el dominio pulsa Ctrl+C en la ventana de Caddy. Tras reiniciar el equipo vuelve a iniciar la instalación completa y la opción 2. El menú no instala un servicio de Windows.
+
+5   Servidor Linux con Docker Engine local
+
+Utiliza la cuenta habitual con acceso a Docker. Necesitas Python 3.9 o posterior. El complemento usa la imagen de Caddy ya construida por la aplicación y la red del anfitrión Linux. No requiere instalar Caddy en el sistema. No uses un motor Docker remoto.
+
+Con la instalación completa activa, abre la terminal dentro de Dominio y ejecuta
+  python3 dominio.py configurar
+  python3 dominio.py iniciar
+  python3 dominio.py estado
+
+En modo interno ejecuta también
+  python3 dominio.py certificado
+
+Configuración y certificado público en ~/.ppdd-dominio. El contenedor ppdd-dominio-https se inicia automáticamente cuando vuelve Docker. Si hay un problema comprueba docker logs ppdd-dominio-https. Los volúmenes ppdd_dominio_tls y ppdd_dominio_config deben conservarse y protegerse. No contienen la base de datos de las pruebas.
+
+6   Comprueba antes de repartir tarjetas
+
+En una red docente autorizada abre la gestión y comprueba la cuenta. Desde la red del alumnado abre el segundo nombre y después /?comprobar=1. En esa red la gestión debe estar bloqueada. Repite con las rutas IPv6 si existen. Si puedes abrir gestión desde la red de estudiantes, detén el complemento y revisa las redes.
+
+Comprobación adicional desde cada puesto con Python y los dos archivos .py del complemento. Sustituye los nombres de ejemplo. En Windows cambia python3 por py -3. En modo interno añade al final de cada orden --ca seguido de la ruta del certificado público verificado.
+Desde gestión
+  python3 comprobar.py gestion gestion.centro.es
+Desde alumnado
+  python3 comprobar.py alumnado prueba.centro.es
+  python3 comprobar.py bloqueado gestion.centro.es
+La última orden espera HTTP 403. Si el cortafuegos impide incluso conectar, verifica esa regla por separado.
+
+7   Volver al modo local
+
+Detén el acceso por dominio antes de cambiar de entorno o hacer mantenimiento. En Linux usa python3 dominio.py detener. En Windows pulsa Ctrl+C. Comprueba que los portales locales siguen funcionando. Para cambiar nombres o redes detén el complemento, vuelve a configurar e inicia otra vez. El comando estado muestra los nombres configurados, no certifica el estado del DNS ni el acceso desde otros equipos.

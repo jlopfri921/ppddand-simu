@@ -19,6 +19,10 @@ Aplicación para preparar, realizar y analizar simulacros digitales de evaluaci�
 
 Consulta el [protocolo de aula](docs/ENSAYO_AULA.md) antes de utilizar varios equipos. La instalación completa tiene su propio [procedimiento de alta](docs/INSTALLATION.md).
 
+## Instalación con dos subdominios
+
+La instalación completa puede servir gestión y alumnado en dos nombres HTTPS del mismo dominio sin cambiar los accesos locales. Sigue la [guía del complemento](dominio/LEEME.txt). En Windows ejecuta [Dominio-Windows.bat](dominio/Dominio-Windows.bat). En Linux abre la carpeta dominio y ejecuta `python3 dominio.py configurar` y `python3 dominio.py iniciar`. Utiliza redes autorizadas distintas y comprueba la separación antes de repartir tarjetas. La muestra docente queda excluida.
+
 ## Funcionalidades
 
 | Espacio | Funciones |

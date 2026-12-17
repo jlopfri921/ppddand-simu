@@ -48,3 +48,17 @@ jobs:
           docker run --rm --network none -v "$HOME/.ppdd-dominio:/cfg:ro" -w /cfg ppddand-simu-gateway:local caddy validate --config Caddyfile
       - if: failure()
         run: docker logs ppdd-dominio-https || true
+  windows-menu:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate menu and address rules on Windows
+        shell: cmd
+        run: |
+          python dominio\test_config.py || exit /b 1
+          >choice.txt echo 5
+          call dominio\Dominio-Windows.bat <choice.txt >menu.txt
+          findstr /C:"Acceso por dominio" menu.txt || exit /b 1
