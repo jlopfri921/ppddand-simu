@@ -78,7 +78,7 @@ export default function SessionPlan({go}:{go:(page:ManagerPage,draft?:number)=>v
    {!saved&&count>0?<button className="primary-plan" disabled={busy} onClick={()=>void run(true)}>Crear {count} borradores pendientes</button>:<>
     <p role="status">Las partes están en Mis borradores. Revisa las actividades, valida el material y publica cada modelo antes de programar la serie.</p>
     <button onClick={()=>go("builder",0)}>Ver mis borradores</button>
-    <button onClick={()=>go("campaign")}>Campañas de centro</button>
+    <button onClick={()=>go("plan")}>Programar simulacro</button>
    </>}
    <p>Las adaptaciones de tiempo se asignan por plaza y parte al preparar cada convocatoria. Esta operación no abre sesiones ni genera tarjetas.</p>
   </>}

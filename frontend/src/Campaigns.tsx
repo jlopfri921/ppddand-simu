@@ -1,3 +1,4 @@
+import {Plan} from "./Workbench"
 import {LanguageGrid,validRows,type Allocation} from "./LanguageGrid";
 import {useEffect,useState} from "react";
 type Group={id:number;name:string;capacity:number;grade_code?:string;start_year:number};
@@ -24,6 +25,24 @@ function SeriesRoster({seriesId,groups}:{seriesId:number;groups:{id:number;name:
  async function act(create=false){setBusy(true);setMessage("");try{if(create){const r=await fetch("/api/teacher/"+path,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({count}),cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Revise el censo");setMessage(d.created?"Censo creado":"Censo ya establecido")}setMatrix(await api(path))}catch(e){setMessage(e instanceof Error?e.message:"Error")}finally{setBusy(false)}}
  return <section><h4>Censo maestro y asistencia</h4><p>Mantenga la misma correspondencia entre posiciones y alumnos en todas las partes. No introduzca nombres reales.</p><label>Grupo<select disabled={busy} value={groupId} onChange={e=>{setGroupId(Number(e.target.value));setMatrix(null);setMessage("")}}><option value={0}>Seleccione grupo</option>{groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label><button disabled={busy||!groupId} onClick={()=>void act()}>Consultar censo</button><label>Número de participantes<input type="number" min={1} max={1000} step={1} disabled={busy} value={count} onChange={e=>setCount(Number(e.target.value))}/></label><button disabled={busy||!groupId||!Number.isInteger(count)||count<1||count>1000||positions.length>0} onClick={()=>{if(window.confirm("¿Establecer el censo? Las posiciones se conservarán durante toda la serie."))void act(true)}}>Establecer censo</button><p role="status">{message}</p>{matrix&&<><p>{positions.length} participantes censados</p><div style={{overflowX:"auto"}}><table><thead><tr><th>Plaza</th>{matrix.parts.map(p=><th key={p.id}>{p.subject_code} P{p.part_number} · J{p.day_number}</th>)}</tr></thead><tbody>{positions.map(pos=><tr key={pos}><th>{String(pos).padStart(3,"0")}</th>{matrix.parts.map(p=>{const state=matrix.attendance.find(r=>r.position===pos&&r.convocation_id===p.id)?.attendance??"not_prepared";return <td key={p.id}>{attendanceLabels[state]??state}</td>})}</tr>)}</tbody></table></div><p>Las ausencias acreditadas se registran desde Supervisión. Un intento cerrado sin acceso no equivale automáticamente a una ausencia acreditada.</p></>}</section>
 }
+async function prepareExample(source:Source,subject:Subject,visual:string,models:Model[],refreshModels:()=>Promise<Model[]>){
+  const body={visual,sources:[{id:source.id,revision:source.revision}]}
+  const preview=await api("session-plans/preview",body)
+  if(!window.confirm(preview.parts.map((p:{title:string})=>p.title).join("\n")+"\nCrear o reutilizar dos borradores y sus versiones técnicas para el ensayo. Se sustituirá la selección de esta materia. No se publicarán para uso educativo."))return
+  const created=await api("session-plans/create",body)
+  try{
+   const drafts=await Promise.all(created.parts.map((p:{id:number})=>api("exam-drafts/"+p.id)))
+   if(drafts.length!==2||drafts.some(d=>d.revision!==1||d.subject_id!==subject.id))throw Error("Hay borradores modificados. Revisa y guarda sus versiones desde el constructor.")
+   const ids:number[]=[]
+   for(const draft of drafts){
+    const previous=models.find(m=>m.subject_id===subject.id&&m.code===draft.payload.code&&m.version===1)
+    ids.push(previous?.version_id??(await api("exam-drafts/"+draft.id+"/publish?expected_revision=1",{})).version_id)
+   }
+   const latest=await refreshModels()
+   if(!ids.every(id=>latest.some(m=>m.version_id===id&&m.evaluation_mode==="faithful"&&m.duration_minutes===30)))throw Error("Revisa las versiones en el constructor.")
+   return ids
+  }catch(e){await refreshModels();throw e}
+ }
 function DiagnosticPlanner({groups,subjects,models,refreshModels,onCreated,view}:{view:string;refreshModels:()=>Promise<Model[]>;groups:Group[];subjects:Subject[];models:Model[];onCreated:()=>Promise<void>}){
  const [title,setTitle]=useState(""),[selected,setSelected]=useState<number[]>([]),[rest,setRest]=useState(15),[slots,setSlots]=useState<Slot[]>(()=>Array.from({length:6},()=>({version:0,date:""}))),[overrides,setOverrides]=useState<Record<string,string>>({}),[items,setItems]=useState<SeriesSummary[]>([]),[detail,setDetail]=useState<SeriesDetail|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[review,setReview]=useState(false);
  const [purpose,setPurpose]=useState<Purpose>("simulation");
@@ -75,24 +94,11 @@ function DiagnosticPlanner({groups,subjects,models,refreshModels,onCreated,view}
  async function save(){if(!valid)throw Error("Complete los modelos y horarios");const result=await api("campaigns/diagnostic-series",{day_count:dayCount,purpose,title:title.trim(),minimum_break_minutes:rest,distribution:split?rows.map(r=>({...r,counts:Object.fromEntries(used.map(l=>[l.id,r.counts[l.id]??0]))})):[],
  parts:parts.map(({i,version})=>({day_number:Math.floor(i/2)+1,part_number:i%2+1,exam_version_id:version,groups:groupsForPlan.map(g=>({group_id:g,scheduled_at:new Date(dateFor(i,g)).toISOString()}))}))});setReview(false);setTitle("");setDetail(await api("campaigns/diagnostic-series/"+result.id));await load();await onCreated();setMessage("Serie creada con "+dayCount*2+" partes por alumno. Consulta el detalle en «Series creadas». No se han generado credenciales.")}
  async function starter(source:Source,subject:Subject,day:number){
-  const body={visual,sources:[{id:source.id,revision:source.revision}]}
-  const preview=await api("session-plans/preview",body)
-  if(!window.confirm(preview.parts.map((p:{title:string})=>p.title).join("\n")+"\nCrear o reutilizar dos borradores y sus versiones técnicas para el ensayo. Se sustituirá la selección de esta materia. No se publicarán para uso educativo."))return
-  const created=await api("session-plans/create",body)
-  try{
-   const drafts=await Promise.all(created.parts.map((p:{id:number})=>api("exam-drafts/"+p.id)))
-   if(drafts.length!==2||drafts.some(d=>d.revision!==1||d.subject_id!==subject.id))throw Error("Hay borradores modificados. Revisa y guarda sus versiones desde el constructor.")
-   const ids:number[]=[]
-   for(const draft of drafts){
-    const previous=models.find(m=>m.subject_id===subject.id&&m.code===draft.payload.code&&m.version===1)
-    ids.push(previous?.version_id??(await api("exam-drafts/"+draft.id+"/publish?expected_revision=1",{})).version_id)
-   }
-   const latest=await refreshModels()
-   if(!ids.every(id=>latest.some(m=>m.version_id===id&&m.evaluation_mode==="faithful"&&m.duration_minutes===30)))throw Error("Revisa las versiones en el constructor.")
+  const ids=await prepareExample(source,subject,visual,models,refreshModels)
+  if(!ids)return
    if(day===splitDay)setPairs(old=>({...old,[subject.id+"-"+day*2]:ids[0],[subject.id+"-"+(day*2+1)]:ids[1]}))
    else setSlots(old=>old.map((s,i)=>Math.floor(i/2)===day?{...s,version:ids[i%2]}:s))
    setMessage(subject.name+" · Dos versiones técnicas seleccionadas. Comprueba los horarios.")
-  }catch(e){await refreshModels();throw e}
  }
  function assistance(sub:Subject,day:number){
   const count=compatible.filter(m=>m.subject_id===sub.id).length
@@ -152,39 +158,66 @@ function DiagnosticPlanner({groups,subjects,models,refreshModels,onCreated,view}
  {[day*2,day*2+1].map(i=><section key={i}><h4>Parte {i%2+1}</h4>
  {day===splitDay?used.map(l=>modelSelect(l,i,true)):modelSelect(subjectAt(day),i)}
  <label>Horario común<input type="datetime-local" value={slots[i].date} onChange={e=>updateSlot(i,{date:e.target.value})}/></label><details><summary>Horarios específicos por grupo</summary>{groups.filter(g=>groupsForPlan.includes(g.id)).map(g=><label key={g.id}>{g.name}<input type="datetime-local" value={overrides[i+":"+g.id]??""} onChange={e=>setOverrides(old=>{const next={...old};if(e.target.value)next[i+":"+g.id]=e.target.value;else delete next[i+":"+g.id];return next})}/></label>)}</details></section>)}</fieldset>)}
+ <p role="status">{!title.trim()?"Escribe el título de la serie.":!groupsForPlan.length?"Selecciona al menos un grupo.":dayCodes.includes("")?"Elige la materia de cada jornada.":split&&!validRows(rows,groups,langs)?"Comprueba el total de plazas por idioma.":parts.some(p=>!p.model)?"Faltan modelos en alguna parte.":!valid?"Revisa los horarios y el descanso.":"Todo preparado para revisar."}</p>
  <button disabled={!valid||busy}>Revisar las {dayCount*2} partes</button></fieldset>
  {review&&<article><h4>Confirmar planificación</h4><p>{purposeLabel(purpose)}</p><p>{sessions} convocatorias en borrador. Descanso orientativo: {rest} minutos.</p>{split&&<p>Al crear la serie se fija el censo y el orden de plazas. Revisa el reparto antes de continuar.</p>}
  {parts.map(({i,subject,model})=><div key={model?.version_id}><strong>Jornada {Math.floor(i/2)+1} · Parte {i%2+1} · {(subject??subjectAt(Math.floor(i/2)))?.name} {model?.title}</strong>{groups.filter(g=>groupsForPlan.includes(g.id)&&(!subject||rows.some(r=>r.group_id===g.id&&r.counts[subject.id]>0))).map(g=><p key={g.id}>{g.name} {split&&"· "+(subject?rows.find(r=>r.group_id===g.id)?.counts[subject.id]:rows.find(r=>r.group_id===g.id)?.total)+" plazas"} · {new Date(dateFor(i,g.id)).toLocaleString("es-ES",{timeZone:"Europe/Madrid"})}</p>)}</div>)}<button type="button" disabled={busy} onClick={()=>void act(save)}>Crear serie</button> <button type="button" disabled={busy} onClick={()=>setReview(false)}>Modificar</button></article>}</form>
  </div><div hidden={view!=="series"}><h3>Series creadas</h3><p>Consulta las jornadas de cada serie, el censo y las entregas por grupo.</p>{!items.length&&<p>No hay series en el listado. Para crear una, elige «Planificar jornadas».</p>}<button disabled={busy} onClick={()=>void act(load)}>Actualizar listado</button>{items.map(item=><article key={item.id}><strong>{item.title}</strong><p>{item.part_count} modelos · {item.convocation_count} convocatorias</p><button disabled={busy} onClick={()=>void act(async()=>setDetail(await api("campaigns/diagnostic-series/"+item.id)))}>Ver planificación</button></article>)}
  {detail&&<section><h4>{detail.series.title}</h4><p>Descanso orientativo: {detail.series.minimum_break_minutes} minutos</p><button disabled={busy} onClick={()=>void act(async()=>setDetail(await api("campaigns/diagnostic-series/"+detail.series.id)))}>Actualizar seguimiento</button>{detail.parts.map(part=><article key={part.campaign_id}><h5>Jornada {part.day_number} · Parte {part.part_number} · {part.subject_name}</h5><p>{part.model_title} · {part.duration_minutes} minutos</p><table><thead><tr><th>Grupo</th><th>Convocatoria</th><th>Horario peninsular</th><th>Estado</th><th>Censo</th><th>Credenciales</th><th>Entregas</th></tr></thead><tbody>{part.convocations.map(c=><tr key={c.id}><td>{c.group_name}</td><td>SIM-{c.id}</td><td>{new Date(c.scheduled_at).toLocaleString("es-ES",{timeZone:"Europe/Madrid"})}</td><td>{status[c.status]??c.status}<p>{purposeLabel(c.purpose)}</p></td><td>{c.roster_count}</td><td>{c.participant_count}</td><td>{c.submitted_count}</td></tr>)}</tbody></table></article>)}<SeriesRoster key={detail.series.id} seriesId={detail.series.id} groups={(detail.parts.find(p=>p.convocations.length===Math.max(...detail.parts.map(x=>x.convocations.length)))?.convocations??[]).map(c=>({id:c.group_id,name:c.group_name}))}/><p>Prepare credenciales y asigne profesorado desde Convocatorias.</p><button onClick={()=>setDetail(null)}>Cerrar detalle</button></section>}</div></section>
 }
-export default function Campaigns(){
+export default function Campaigns({next}:{next:()=>void}){
+ const [staffMode,setStaffMode]=useState(false)
+ const [examples,setExamples]=useState<Source[]>([])
+ const [ready,setReady]=useState(false)
+ const [failed,setFailed]=useState(false)
+ useEffect(()=>{api("session-plans/sources").then(d=>setExamples(d.sources)).catch(()=>setFailed(true))},[])
+ async function refreshModels(){
+  const list=(await api("exam-models")).models.filter((m:Model)=>m.evaluation_mode&&m.duration_minutes)
+  setModels(list)
+  return list
+ }
+ async function sample(source:Source){
+  const sub=subjects.find(s=>s.id===subject)
+  if(!sub||purpose!=="technical")return
+  const ids=await prepareExample(source,sub,"modern",models,refreshModels)
+  if(ids){setVersion(ids[0]);setMessage("Ejemplo preparado. Elige la parte en Modelo y versión.")}
+ }
  const [view,setView]=useState("plan")
  const views=[["plan","Planificar jornadas"],["single","Convocar un modelo"],["series","Series creadas"],["sessions","Convocatorias por modelo"]]
  const [groups,setGroups]=useState<Group[]>([]),[subjects,setSubjects]=useState<Subject[]>([]),[models,setModels]=useState<Model[]>([]),[campaigns,setCampaigns]=useState<Campaign[]>([]),[detail,setDetail]=useState<Detail|null>(null),[title,setTitle]=useState(""),[subject,setSubject]=useState(0),[version,setVersion]=useState(0),[dates,setDates]=useState<Record<number,string>>({}),[commonDate,setCommonDate]=useState(localDate),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[offset,setOffset]=useState(0),[confirm,setConfirm]=useState(false);
  const [purpose,setPurpose]=useState<Purpose>("simulation");
  const eligible=models.filter(m=>purpose==="technical"||m.publication_status==="published");
+ const choices=eligible.filter(m=>m.subject_id===subject)
+ const samples=examples.filter(x=>x.subject===subjects.find(s=>s.id===subject)?.code)
  const chosen=eligible.find(m=>m.version_id===version),selected=groups.filter(g=>Object.prototype.hasOwnProperty.call(dates,g.id));
  async function load(start=0){const d=await api("campaigns?limit=25&offset="+start);setCampaigns(d.campaigns);setOffset(start)}
- useEffect(()=>{Promise.all([api("convocations/catalog"),api("exam-models"),api("campaigns?limit=25")]).then(([c,m,l])=>{setGroups(c.groups);setSubjects(c.subjects);setModels(m.models.filter((x:Model)=>x.evaluation_mode&&x.duration_minutes));setCampaigns(l.campaigns)}).catch(e=>setMessage(e.message))},[]);
+ useEffect(()=>{Promise.all([api("convocations/catalog"),api("exam-models"),api("campaigns?limit=25")]).then(([c,m,l])=>{setGroups(c.groups);setSubjects(c.subjects);setModels(m.models.filter((x:Model)=>x.evaluation_mode&&x.duration_minutes));setCampaigns(l.campaigns);setReady(true)}).catch(e=>setMessage(e.message))},[]);
  async function act(fn:()=>Promise<void>){setBusy(true);setMessage("");try{await fn()}catch(e){setMessage(e instanceof Error?e.message:"Error")}finally{setBusy(false)}}
  function toggle(id:number,checked:boolean){setDates(d=>{const n={...d};if(checked)n[id]=commonDate;else delete n[id];return n})}
  async function save(){if(!chosen||!title.trim()||!selected.length||selected.some(g=>!dates[g.id]))throw Error("Complete título, modelo, grupos y horarios");const result=await api("campaigns",{purpose,title:title.trim(),exam_version_id:version,groups:selected.map(g=>({group_id:g.id,scheduled_at:new Date(dates[g.id]).toISOString()}))});setConfirm(false);setTitle("");setDates({});await load();setDetail(await api("campaigns/"+result.id));setMessage("Campaña creada. Convocatorias generadas: "+result.convocation_ids.length+". Consulta «Convocatorias por modelo».")}
- return <div><h2>Campañas de evaluación del centro</h2>
+ if(!ready)return <div><h2>Programar simulacro</h2><p role="status">{message||"Consultando modelos y grupos…"}</p></div>
+ return <div><h2>Programar simulacro</h2>
  <div role="group" aria-label="Gestión de campañas" style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:16}}>
  {views.map(([key,label])=><button type="button" key={key} aria-pressed={view===key} style={view===key?{background:"var(--accent)",color:"var(--panel)"}:{background:"var(--panel)",color:"var(--accent)",border:"1px solid var(--line)"}} onClick={()=>setView(key)}>{label}</button>)}
  </div>
- <DiagnosticPlanner view={view} refreshModels={async()=>{const list=(await api("exam-models")).models.filter((m:Model)=>m.evaluation_mode&&m.duration_minutes);setModels(list);return list}} groups={groups} subjects={subjects} models={models} onCreated={()=>load()}/>{message&&<p role="status">{message}</p>}
+ <DiagnosticPlanner view={view} refreshModels={refreshModels} groups={groups} subjects={subjects} models={models} onCreated={()=>load()}/>{message&&(view==="single"||view==="sessions")&&<p role="status">{message}</p>}
  <div hidden={view!=="single"}><h3>Convocar un modelo</h3><p>Programa una única prueba para uno o varios grupos. Por ejemplo, solo la primera parte de Matemáticas. Todos los grupos usan el mismo modelo, duración, modo y política de escucha. Puedes elegir un horario por grupo.</p>
- <form onSubmit={e=>{e.preventDefault();setConfirm(true)}}><fieldset disabled={busy||confirm}><legend>Prueba individual por grupos</legend><label>Finalidad<select value={purpose} onChange={e=>{setPurpose(e.target.value as Purpose);setVersion(0)}}><option value="simulation">Simulacro educativo</option><option value="technical">Ensayo técnico</option></select></label><p>{purposeLabel(purpose)}. {purpose==="simulation"?"Solo modelos publicados.":"No utilizar con alumnado."}</p><label>Título<input required maxLength={160} value={title} onChange={e=>setTitle(e.target.value)}/></label>
- <label>Materia<select required value={subject} onChange={e=>{setSubject(Number(e.target.value));setVersion(0)}}><option value={0} disabled>Seleccione</option>{subjects.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
- <label>Modelo y versión<select required value={version} onChange={e=>setVersion(Number(e.target.value))}><option value={0} disabled>Seleccione modelo</option>{eligible.filter(m=>m.subject_id===subject).map(m=><option key={m.version_id} value={m.version_id}>{m.code} · {m.title} · v{m.version}</option>)}</select></label>
+ {models.some(m=>m.publication_status==="published")&&<label className="role-option"><input type="checkbox" disabled={busy||confirm} checked={staffMode} onChange={e=>setStaffMode(e.target.checked)}/>Asignar responsables ahora · modelo publicado y horario común</label>}
+ {staffMode?<Plan next={next}/>:<form onSubmit={e=>{e.preventDefault();setConfirm(true)}}><fieldset disabled={busy||confirm}><legend>Prueba individual por grupos</legend><label>Finalidad<select value={purpose} onChange={e=>{setPurpose(e.target.value as Purpose);setVersion(0);setMessage("")}}><option value="simulation">Simulacro educativo</option><option value="technical">Ensayo técnico</option></select></label><p>{purposeLabel(purpose)}. {purpose==="simulation"?"Solo modelos publicados.":"No utilizar con alumnado."}</p><label>Título<input required maxLength={160} value={title} onChange={e=>setTitle(e.target.value)}/></label>
+ <label>Materia<select required value={subject} onChange={e=>{setSubject(Number(e.target.value));setVersion(0);setMessage("")}}><option value={0} disabled>Seleccione</option>{subjects.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+ {purpose==="simulation"&&(!eligible.length||subject>0&&!choices.length)&&<aside>
+ <p>{eligible.length?"Esta materia aún no tiene versiones publicadas.":"Todavía no hay versiones publicadas."} Para usar un examen con alumnado, revisa y publica su versión en el constructor. Para practicar con los ejemplos, usa datos ficticios.</p>
+ <button type="button" onClick={()=>{setPurpose("technical");setVersion(0);setMessage("")}}>Usar ensayo técnico con datos ficticios</button></aside>}
+ {purpose==="technical"&&subject>0&&!choices.length&&<aside>
+ <p>{failed?"No se pudieron cargar los ejemplos. Vuelve a entrar para reintentar.":samples.length?"Prepara las dos partes de ejemplo de 2.º ESO y elige una para esta prueba.":"Guarda una versión en el constructor para esta materia."}</p>
+ {samples.map(x=><button type="button" key={x.id} onClick={()=>void act(()=>sample(x))}>Preparar ejemplo · {x.title}</button>)}</aside>}
+ <label>Modelo y versión<select disabled={!choices.length} required value={version} onChange={e=>setVersion(Number(e.target.value))}><option value={0} disabled>{!subject?"Elige primero una materia":choices.length?"Selecciona un modelo":"Sin versiones disponibles"}</option>{choices.map(m=><option key={m.version_id} value={m.version_id}>{m.code} · {m.title} · v{m.version}</option>)}</select></label>
  {chosen&&<article><h3>Condiciones comunes</h3><p>{modeLabel(chosen.evaluation_mode??"")} · {chosen.duration_minutes} minutos · {chosen.question_count} preguntas</p><p>Audio: {chosen.listening_mode==="collective"?"Colectivo":chosen.listening_mode==="individual"?"Individual":"No configurado"}</p></article>}
  <label>Horario inicial común (hora local del dispositivo)<input required type="datetime-local" value={commonDate} onChange={e=>setCommonDate(e.target.value)}/></label>
  <button type="button" disabled={!commonDate||!groups.length} onClick={()=>setDates(Object.fromEntries(groups.map(g=>[g.id,commonDate])))}>Seleccionar todos los grupos</button> <button type="button" onClick={()=>setDates({})}>Deseleccionar todos</button> <button type="button" disabled={!selected.length||!commonDate} onClick={()=>setDates(Object.fromEntries(selected.map(g=>[g.id,commonDate])))}>Aplicar horario común</button>
  <fieldset><legend>Grupos del curso activo</legend>{groups.map(g=><div key={g.id}><label className="role-option"><input type="checkbox" checked={Object.prototype.hasOwnProperty.call(dates,g.id)} onChange={e=>toggle(g.id,e.target.checked)}/>{g.name} · {g.capacity} plazas</label>{Object.prototype.hasOwnProperty.call(dates,g.id)&&<label>Horario de {g.name}<input required type="datetime-local" value={dates[g.id]} onChange={e=>setDates(d=>({...d,[g.id]:e.target.value}))}/></label>}</div>)}</fieldset>
  <p>{selected.length} grupos · {selected.reduce((sum,g)=>sum+g.capacity,0)} plazas máximas. Compruebe el nivel educativo de los grupos seleccionados.</p><button disabled={busy||!chosen||!selected.length}>Revisar campaña</button></fieldset>
- {confirm&&<article><h3>Confirmar creación</h3><p>{purposeLabel(purpose)}</p><p>{title} · {chosen?.title} · {chosen?.duration_minutes} minutos</p><p>Se generarán {selected.length} convocatorias en borrador, sin abrir pruebas ni crear credenciales.</p>{selected.map(g=><p key={g.id}>{g.name} · {new Date(dates[g.id]).toLocaleString("es-ES",{timeZone:"Europe/Madrid"})} (hora peninsular)</p>)}<button type="button" disabled={busy} onClick={()=>void act(save)}>Crear campaña</button> <button type="button" disabled={busy} onClick={()=>setConfirm(false)}>Volver</button></article>}</form>
+ {confirm&&<article><h3>Confirmar creación</h3><p>{purposeLabel(purpose)}</p><p>{title} · {chosen?.title} · {chosen?.duration_minutes} minutos</p><p>Se generarán {selected.length} convocatorias en borrador, sin abrir pruebas ni crear credenciales.</p>{selected.map(g=><p key={g.id}>{g.name} · {new Date(dates[g.id]).toLocaleString("es-ES",{timeZone:"Europe/Madrid"})} (hora peninsular)</p>)}<button type="button" disabled={busy} onClick={()=>void act(save)}>Crear campaña</button> <button type="button" disabled={busy} onClick={()=>setConfirm(false)}>Volver</button></article>}</form>}
  </div><div hidden={view!=="sessions"}><h3>Convocatorias por modelo</h3><p>Aquí aparecen las pruebas sueltas y cada parte de las series. Abre un modelo para consultar los horarios y el estado de cada grupo.</p>{!campaigns.length&&<p>No hay convocatorias en esta página.</p>}{campaigns.map(c=><article key={c.id}><h4>{c.title}</h4><p>{c.subject_name} · {modeLabel(c.mode)} · {c.duration_minutes} minutos</p><p>{c.model_title} · {c.group_count} grupos</p><button disabled={busy} onClick={()=>void act(async()=>setDetail(await api("campaigns/"+c.id)))}>Ver convocatorias</button></article>)}<button disabled={busy||offset===0} onClick={()=>void act(()=>load(Math.max(0,offset-25)))}>Anterior</button> <button disabled={busy||campaigns.length<25} onClick={()=>void act(()=>load(offset+25))}>Siguiente</button>
  {detail&&<section><h3>{detail.campaign.title}</h3><p>{modeLabel(detail.campaign.mode)} · {detail.campaign.duration_minutes} minutos</p><table><thead><tr><th>Grupo</th><th>Convocatoria</th><th>Horario peninsular</th><th>Estado</th></tr></thead><tbody>{detail.convocations.map(c=><tr key={c.id}><td>{c.group_name}</td><td>SIM-{c.id}</td><td>{new Date(c.scheduled_at).toLocaleString("es-ES",{timeZone:"Europe/Madrid"})}</td><td>{status[c.status]??c.status}<p>{purposeLabel(c.purpose)}</p></td></tr>)}</tbody></table><p>Prepare las tarjetas y asigne aplicadores y correctores desde Convocatorias.</p><button onClick={()=>setDetail(null)}>Cerrar detalle</button></section>}</div></div>
 }

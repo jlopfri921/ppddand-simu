@@ -25,7 +25,7 @@ const groups=[
   ["bank","Banco de preguntas"],["rubrics","Biblioteca de rúbricas"],["stimuli","Biblioteca de estímulos"],
   ["media","Biblioteca multimedia"],["released","Recursos liberados"],["inventory","Inventario de contenidos"]
  ]],
- ["Aplicación","calendar",[["plan","Programar simulacro"],["convocations","Convocatorias"],["campaign","Campañas de centro"]]]
+ ["Aplicación","calendar",[["plan","Programar simulacro"],["convocations","Convocatorias"]]]
 ] as const
 export type ManagerPage="home"|"profiles"|typeof groups[number][2][number][0]
 

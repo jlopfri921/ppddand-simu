@@ -10,6 +10,17 @@ Versión interna 1.0.0 · esquema 0064 · Solo para datos ficticios. El simulado
 4. El lanzador extrae las dos autoridades públicas locales de Caddy y muestra sus huellas SHA-256. Comprueba su procedencia y contrasta las huellas con certutil -hashfile prueba-gateway.crt SHA256 y certutil -hashfile prueba-student_gateway.crt SHA256 antes de confiar en ellas. En un perfil de pruebas autorizado, usa el almacén de certificados del usuario de pruebas. Los archivos son prueba-gateway.crt y prueba-student_gateway.crt. No ignores advertencias HTTPS. Al terminar el ensayo retira la confianza en ambas autoridades del perfil de pruebas.
 5. Entra en https://localhost:8443 y pulsa Acceso docente. El usuario es docente. Usa la clave del paso 3. Selecciona Gestor.
 
+## Programar el primer ensayo
+
+En **Gestor → Aplicación → Programar simulacro** elige la tarea que necesitas.
+
+- **Planificar jornadas** permite entre una y tres jornadas con dos partes por alumno y día. Para Lengua y Matemáticas basta con dos jornadas. Para combinar Inglés y Francés el mismo día, selecciona **Idiomas simultáneos** y comprueba el total de cada grupo. Si todos realizan ambos idiomas, usa dos jornadas distintas.
+- **Convocar un modelo** permite programar una parte para varios grupos. Elige la finalidad y la materia. Para practicar con los ejemplos de 2.º ESO, selecciona **Ensayo técnico** y, si falta el modelo, **Preparar ejemplo**. Elige la parte, los grupos y el horario. Con versiones publicadas y horario común puedes asignar responsables en el mismo paso.
+- **Series creadas** muestra el censo, la planificación y el seguimiento por jornada.
+- **Convocatorias por modelo** permite comprobar las convocatorias de las campañas por grupo. En **Aplicación → Convocatorias** encontrarás también las pruebas independientes y las acciones para preparar tarjetas y abrir la sesión.
+
+El ensayo técnico utiliza exclusivamente datos ficticios. Preparar ejemplos no los publica para uso educativo. Antes de abrir cualquier parte revisa la plantilla, los responsables y los tiempos individuales.
+
 ## Escritorio del profesorado
 
 En **Mis perfiles**, elige una tarea o abre el perfil completo. Los botones dependen de los permisos de la cuenta. Las cifras se consultan al entrar o volver al escritorio. El guion indica que el recuento aún no está disponible.
@@ -35,13 +46,13 @@ Los accesos de convocatorias y aplicación de **Mis tareas** abarcan todos los c
 2. Elige Inglés o Francés, la plantilla y los modelos. Se usan los cinco originales de 20 preguntas de tus borradores. Si falta uno, revisa Modelos de ejemplo. Un modelo instalado por otro gestor no se copia automáticamente a tu cuenta.
 3. Pulsa Revisar para ver el reparto. Cada parte tiene 10 preguntas y 30 minutos. En Matemáticas se comparte el estímulo de la unidad central, con preguntas distintas. La primera parte de Lengua y la del idioma incluyen escucha colectiva. Usa el constructor para comprobar que se oyen los audios en el dispositivo del aula.
 4. Abre Referencias curriculares y comprueba la adecuación de cada actividad. Tener códigos vinculados no acredita la validación docente. Los tiempos requieren un ensayo con tu grupo.
-5. Pulsa Crear borradores pendientes. La misma revisión y plantilla recupera las partes que conservan sus códigos, sin descartar los cambios. Cambiar la plantilla o la revisión de origen crea otro conjunto. Revisa las versiones antes de publicar y organizar las jornadas en Campañas de centro. Por sí sola esta acción no crea tarjetas ni abre la prueba.
+5. Pulsa Crear borradores pendientes. La misma revisión y plantilla recupera las partes que conservan sus códigos, sin descartar los cambios. Cambiar la plantilla o la revisión de origen crea otro conjunto. Revisa las versiones antes de publicar y organizar las jornadas en Programar simulacro → Planificar jornadas. Por sí sola esta acción no crea tarjetas ni abre la prueba.
 
 ## Recorrido recomendado
 
 - En Inicio pulsa el título de un borrador para editarlo o Ver todos para consultar la lista completa. Hay cinco exámenes de 20 preguntas para 2.º de ESO. En el constructor abre La Campiña en cifras. Revisa las unidades y la vista previa.
 - En Creación guiada puedes abrir un ejemplo por materia, preparar 2 × 30 minutos de una sola materia o 6 × 30 de Lengua, Matemáticas e Inglés o Francés. Las partes tienen ejemplos breves editables o pueden empezar en blanco. La selección curricular es orientativa. Revisa los criterios y añade actividades y audios según la prueba.
-- Abre las partes para editar sus datos. Desde Crear actividades pasa a Revisar examen, confirma los derechos de uso y guarda el conjunto. Se crean borradores independientes. Revisa y publica cada uno antes de programar las tres jornadas en Campañas de centro.
+- Abre las partes para editar sus datos. Desde Crear actividades pasa a Revisar examen, confirma los derechos de uso y guarda el conjunto. Se crean borradores independientes. Revisa y publica cada uno antes de programar las tres jornadas en Programar simulacro → Planificar jornadas.
 - En la preparación de cada convocatoria, selecciona las plazas antes del reparto, asigna la duración autorizada y confirma. Para una ampliación durante una parte activa, usa Supervisión → Ampliar tiempo individual. La duración total no puede superar 240 minutos. El ajuste no se copia automáticamente a otras partes. El alumnado puede cambiar el tamaño de letra, el contraste y la disposición de lectura.
 - Desde Bibliotecas abre el banco de preguntas, las rúbricas, los estímulos, los recursos multimedia, los recursos liberados o el inventario. En Generar desde el banco desmarca Solo validadas para ver el material de prueba. La colección de muestra se deja como borrador para revisión docente.
 - Vuelve al escritorio y explora los perfiles. Aplicación y corrección no tendrán encargos hasta preparar una convocatoria. Los grupos 2 ESO A y B están disponibles en 2026-2027.
@@ -64,7 +75,7 @@ Para el procedimiento completo de centro, incluido el alta del administrador y l
 
 1. En **Simulacro completo**, selecciona **Inglés y Francés a la vez**. Marca las clases, escribe el total real y reparte las plazas. Por ejemplo, en 2 ESO A puedes indicar 28 en total, 20 de Inglés y 8 de Francés. Las plazas 1 a 20 harán Inglés y las 21 a 28, Francés. Mantén ese orden también en las materias comunes. Usa solo datos ficticios.
 2. Pulsa **Guardar reparto**. Se conserva la última distribución de tu cuenta para recuperarla al programar. La preparación de modelos es independiente del censo. Revisa los ocho borradores y genera las versiones. Cada alumno hará seis partes de 30 minutos.
-3. En **Aplicación → Campañas de centro**, marca **Repartir la clase por idiomas** y pulsa **Recuperar reparto guardado**. También puedes introducir allí el reparto directamente. Elige dos modelos por materia y los horarios. El ensayo técnico acepta versiones sin publicar. El simulacro educativo requiere publicación.
+3. En **Aplicación → Programar simulacro → Planificar jornadas**, marca **Repartir la clase por idiomas** y pulsa **Recuperar reparto guardado**. También puedes introducir allí el reparto directamente. Elige dos modelos por materia y los horarios. El ensayo técnico acepta versiones sin publicar. El simulacro educativo requiere publicación.
 4. Revisa antes de crear la serie. La creación fija las plazas de cada clase. Un idioma a cero no genera convocatoria para esa clase. En **Convocatorias**, prepara las tarjetas de cada parte y los tiempos individuales. El número de tarjetas corresponde a las plazas asignadas.
 5. Si los audios son colectivos, organiza espacios de escucha separados para los idiomas simultáneos. La aplicación no asigna aulas automáticamente.
 

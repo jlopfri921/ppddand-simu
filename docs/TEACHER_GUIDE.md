@@ -45,7 +45,14 @@ En Convocatorias, elegir finalidad, grupo del curso activo, materia, título, pa
 
 Asignar aplicadores y correctores habilitados. Generar el número de tarjetas dentro de la capacidad autorizada del grupo. Custodiar el PDF privado, no asociar códigos a nombres reales ni publicarlo. Revisar tiempos individuales autorizados antes del reparto; utilizar el listado privado del aplicador y registrar reparto según los controles disponibles. No regenerar credenciales distribuidas sin seguir las restricciones del sistema.
 
-En Campañas de centro se pueden preparar convocatorias por grupos con una versión común y condiciones coherentes. Revisar horarios y asignaciones individualmente. No sustituir modelos de convocatorias vinculadas a una campaña por vías alternativas.
+En **Gestor → Aplicación → Programar simulacro** elige la tarea que necesitas.
+
+- **Planificar jornadas** permite entre una y tres jornadas con dos partes por alumno y día. Para Lengua y Matemáticas basta con dos jornadas. Para combinar Inglés y Francés el mismo día, selecciona **Idiomas simultáneos** y comprueba el total de cada grupo. Si todos realizan ambos idiomas, usa dos jornadas distintas.
+- **Convocar un modelo** permite programar una parte para varios grupos. Elige la finalidad y la materia. Para practicar con los ejemplos de 2.º ESO, selecciona **Ensayo técnico** y, si falta el modelo, **Preparar ejemplo**. Elige la parte, los grupos y el horario. Con versiones publicadas y horario común puedes asignar responsables en el mismo paso.
+- **Series creadas** muestra el censo, la planificación y el seguimiento por jornada.
+- **Convocatorias por modelo** permite comprobar las convocatorias de las campañas por grupo. En **Aplicación → Convocatorias** encontrarás también las pruebas independientes y las acciones para preparar tarjetas y abrir la sesión.
+
+El ensayo técnico utiliza exclusivamente datos ficticios. Preparar ejemplos no los publica para uso educativo. Antes de abrir cualquier parte revisa la plantilla, los responsables y los tiempos individuales.
 
 ## 7. Lista de comprobación antes de abrir
 

@@ -176,12 +176,12 @@ export function Plan({next}:{next:()=>void}){
   try{const r=await request("convocations/plan",{group_ids:ids,version_id:version,title,part,scheduled_at:new Date(date).toISOString(),applicator:app,corrector:corr||null,visual_template:visual});finish(r.ids);notify("Convocatorias en borrador · "+r.ids.join(", "))}
   catch(e){notify((e as Error).message)}finally{lock(false)}
  }
- return <div><h2>Programar simulacro</h2><p role="status">{message}</p>
+ return <div><h3>Asignar responsables al programar</h3><p role="status">{message}</p>
  {created.length?<><p>En cada grupo, genera y reparte las tarjetas desde Preparación. Comprueba los tiempos antes de abrir el acceso.</p><button onClick={next}>Ver convocatorias</button></>:<>
  <p>Se creará una convocatoria por grupo. El acceso seguirá cerrado hasta que se abra expresamente.</p>
  {!busy&&!models.length&&<p>No hay modelos publicados. Revisa las preguntas y los recursos en el constructor y completa la publicación del modelo.</p>}
  <fieldset className="flow-panel" disabled={busy||review}><legend>1 · Modelo y horario</legend>
- <label>Versión publicada<select value={version} onChange={e=>{const v=Number(e.target.value),m=models.find(x=>x.version_id===v);choose(v);pick([]);design(m?.visual_template??"modern");name(m?.title??"")}}><option value={0}>Selecciona un modelo</option>{models.map(m=><option key={m.version_id} value={m.version_id}>{m.title} · v{m.version} · {m.duration_minutes} min</option>)}</select></label>
+ <label>Versión publicada<select disabled={!models.length} value={version} onChange={e=>{const v=Number(e.target.value),m=models.find(x=>x.version_id===v);choose(v);pick([]);design(m?.visual_template??"modern");name(m?.title??"")}}><option value={0}>Selecciona un modelo</option>{models.map(m=><option key={m.version_id} value={m.version_id}>{m.title} · v{m.version} · {m.duration_minutes} min</option>)}</select></label>
  <div className="guide-grid">
  <label>Título<input maxLength={160} value={title} onChange={e=>name(e.target.value)}/></label>
  <label>Parte<input maxLength={80} value={part} onChange={e=>section(e.target.value)}/></label>

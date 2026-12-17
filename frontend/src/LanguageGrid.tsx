@@ -25,7 +25,7 @@ export function LanguageGrid({groups,langs,rows,change}:{groups:ClassGroup[];lan
   setBusy(true)
   try{
    const d=await request("workspace/languages",{revision,content:{rows}},"PUT")
-   store(rows);setRevision(d.revision);notify("Reparto guardado. Puedes recuperarlo en Campañas de centro.")
+   store(rows);setRevision(d.revision);notify("Reparto guardado. Puedes recuperarlo en Programar simulacro.")
   }catch(e){notify((e as Error).message)}finally{setBusy(false)}
  }
  return <fieldset className="lang-grid" disabled={busy}>
