@@ -4,8 +4,20 @@
 
 Aplicación para preparar, realizar y analizar simulacros digitales de evaluación de diagnóstico en centros educativos. Identifica el centro configurado y permite seleccionar una plantilla clásica o moderna antes de abrir cada convocatoria.
 
-> **1.0.0 · esquema 0064**. Paquete para aceptación interna con datos ficticios. La distribución pública y el uso institucional requieren decisiones independientes. Ollama está en **beta**, desactivado por defecto.
+> **1.0.0 RC3 · esquema 0064**. Paquete para aceptación interna con datos ficticios. La distribución pública y el uso institucional requieren decisiones independientes. Ollama está en **beta**, desactivado por defecto.
 
+
+**Autor de la aplicación y del manual docente** · Jorge López Frías
+
+## Primer simulacro
+
+1. **Windows**. Con Docker Desktop en modo Linux abre [Probar.bat](Probar.bat). Sigue la [guía de prueba](LEEME-PRUEBA.md) para comprobar las dos autoridades públicas locales. En **Linux** sigue la [guía del instalador](packaging/linux/LEEME-Linux.txt) y ejecuta `ppddand probar`.
+2. En el servidor local entra en [Gestión](https://localhost:8443) con **Acceso docente**, usuario `docente` y la clave que has elegido para la muestra. Abre **Gestor → Aplicación → Programar simulacro**.
+3. Elige **Planificar jornadas** para combinar materias o **Convocar un modelo** para una prueba suelta. Prepara una jornada técnica y abre **Convocatorias**. Asigna aplicadores y prepara las tarjetas del grupo por materia e idioma.
+4. Genera el PDF de las dos partes, comprueba los tiempos individuales y abre la primera. En otra ventana del mismo equipo comprueba el [puesto](https://localhost:8444/?comprobar=1) y entra en el [portal del alumnado](https://localhost:8444) con los tres datos de una misma tarjeta.
+5. Tras entregar, utiliza la tarjeta de la segunda parte con la misma plaza. Para practicar una sola parte de un borrador técnico, crea un ensayo independiente y utiliza el código de la copia.
+
+Consulta el [protocolo de aula](docs/ENSAYO_AULA.md) antes de utilizar varios equipos. La instalación completa tiene su propio [procedimiento de alta](docs/INSTALLATION.md).
 
 ## Funcionalidades
 

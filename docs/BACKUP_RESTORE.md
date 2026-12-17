@@ -1,6 +1,6 @@
 # Mantenimiento, copia y restauración
 
-Guía de candidata interna 0.1.0-dev. Comprobar la revisión Alembic efectiva; 0054 corresponde a evidencias históricas. Solo datos sintéticos. Ejecutar desde la raíz de la instalación autorizada. Mantener el mismo proyecto Compose y los mismos archivos opcionales utilizados en el despliegue. Los ejemplos usan un shell POSIX (Linux/WSL); no redirigir un volcado binario con Windows PowerShell antiguo, que puede alterar los bytes. En Windows usar WSL o copiar un archivo binario mediante docker compose cp.
+Guía para 1.0.0. Comprueba que la revisión de Alembic sea 0064 antes de aplicar este procedimiento. La muestra aislada de Probar.bat utiliza su propio proyecto Compose. Los comandos de esta guía corresponden a la instalación completa. Solo datos sintéticos. Ejecutar desde la raíz de la instalación autorizada. Mantener el mismo proyecto Compose y los mismos archivos opcionales utilizados en el despliegue. Los ejemplos usan un shell POSIX (Linux/WSL); no redirigir un volcado binario con Windows PowerShell antiguo, que puede alterar los bytes. En Windows usar WSL o copiar un archivo binario mediante docker compose cp.
 
 ## Qué proteger
 

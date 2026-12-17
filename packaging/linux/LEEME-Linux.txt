@@ -10,7 +10,7 @@ la confianza de certificados del equipo. No ejecutes el lanzador con sudo.
 
 DEBIAN, UBUNTU O LINUX MINT
 Abre una terminal en la carpeta de descarga y ejecuta
-  sudo apt install ./ppddand-simu_1.0.0-7_all.deb
+  sudo apt install ./ppddand-simu_1.0.0-8_all.deb
   ppddand comprobar
   ppddand probar
 
