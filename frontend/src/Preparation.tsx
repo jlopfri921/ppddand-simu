@@ -9,7 +9,8 @@ async function request(path:string,method="GET",body?:unknown){
  if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(typeof d.detail==="string"?d.detail:"Operación no disponible ("+r.status+")")}
  return r;
 }
-export function Preparation({cid,capacity,owner,fixedCount}:{fixedCount?:number;cid:number;capacity?:number;owner:boolean}){
+export function Preparation({cid,capacity,owner,fixedCount,pairPending,practice,onCards}:{pairPending?:number;practice?:boolean;onCards?:(id?:number)=>Promise<void>;fixedCount?:number;cid:number;capacity?:number;owner:boolean}){
+ const [practiceCount,setPracticeCount]=useState(1)
  const [rows,setRows]=useState<Participant[]>([]),[teachers,setTeachers]=useState<Applicator[]>([]),[assigned,setAssigned]=useState<number[]>([]),[count,setCount]=useState(capacity??0),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[loaded,setLoaded]=useState(false),[confirm,setConfirm]=useState(false);
  const [selectedPositions,setSelectedPositions]=useState<number[]>([]),[customMinutes,setCustomMinutes]=useState("45"),[adaptedOnly,setAdaptedOnly]=useState(false);
  const [baseMinutes,setBaseMinutes]=useState<number|null>(null);
@@ -19,7 +20,15 @@ export function Preparation({cid,capacity,owner,fixedCount}:{fixedCount?:number;
  async function load(){const p=await (await request("/"+cid+"/participants")).json();setRows(p.participants);setBaseMinutes(p.base_duration_minutes??null);setCustomMinutes(String(p.base_duration_minutes??45));setSelectedPositions([]);setTimeConfirm(null);setAssigned(p.applicator_ids);if(owner){const t=await (await request("/applicators")).json();setTeachers(t.teachers)}setLoaded(true)}
  useEffect(()=>{let active=true;load().catch(e=>{if(active)setMessage(e.message)});return()=>{active=false}},[cid,owner]);
  async function act(fn:()=>Promise<void>){setBusy(true);setMessage("");try{await fn();setMessage("Operación completada")}catch(e){setMessage(e instanceof Error?e.message:"Error")}finally{setBusy(false);setConfirm(false)}}
- async function generate(){const r=await request("/"+cid+"/credentials","POST",{count});if(!r.headers.get("content-type")?.includes("application/pdf"))throw Error("Respuesta PDF no válida");const blob=await r.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="SIM-"+cid+"-tarjetas.pdf";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);await load()}
+ useEffect(()=>{if(fixedCount)setCount(fixedCount)},[fixedCount])
+ async function generate(mode:"single"|"pair"|"standalone"="single"){
+  const r=await request("/"+cid+"/credentials","POST",{count:mode==="standalone"?practiceCount:count,mode});
+  const codes=r.headers.get("X-Card-Ids")||String(cid)
+  if(!r.headers.get("content-type")?.includes("application/pdf"))throw Error("Respuesta PDF no válida");const blob=await r.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="SIM-"+codes.replaceAll(",","-")+"-tarjetas.pdf";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)
+  await load()
+  await onCards?.(mode==="standalone"?Number(codes):undefined)
+  if(mode==="pair")window.alert("PDF generado para "+codes.split(",").map(x=>"SIM-"+x).join(" y ")+". Las tarjetas anteriores siguen siendo válidas.")
+ }
  async function downloadDistribution(){const r=await request("/"+cid+"/distribution-sheet");if(!r.headers.get("content-type")?.includes("application/pdf"))throw Error("Respuesta PDF no válida");const url=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=url;a.download="SIM-"+cid+"-reparto.pdf";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
  const delivered=rows.filter(p=>p.distributed).length;
  const adapted=rows.filter(p=>p.custom_duration_minutes!==null);
@@ -32,8 +41,15 @@ export function Preparation({cid,capacity,owner,fixedCount}:{fixedCount?:number;
  return <div><h4>Preparación · SIM-{cid}</h4><p role="status">{message}</p>{!loaded?<p>Consultando convocatoria…</p>:<>
  <div className="flow-counts"><span>Aplicadores seleccionados · {assigned.length}</span><span>Tarjetas · {rows.length}</span><span>Sin repartir · {rows.filter(p=>!p.distributed).length}</span></div>
  {owner&&<><fieldset disabled={busy}><legend>Profesorado aplicador asignado</legend>{teachers.length===0&&<p>No hay aplicadores activos.</p>}{teachers.map(t=><label key={t.id} className="role-option"><input type="checkbox" checked={assigned.includes(t.id)} onChange={e=>setAssigned(e.target.checked?[...assigned,t.id]:assigned.filter(x=>x!==t.id))}/>{t.idea_id}</label>)}<button type="button" disabled={busy} onClick={()=>void act(async()=>{await request("/"+cid+"/applicators","PUT",{teacher_ids:assigned});await load()})}>Guardar asignaciones</button></fieldset>
- <label>Número de tarjetas<input type="number" min={1} max={capacity} readOnly={!!fixedCount} value={count} onChange={e=>setCount(Number(e.target.value))}/></label>
- <p>Genere las plazas, configure los tiempos y regenere el PDF definitivo antes del reparto, conservando el número de participantes. Destruya las tarjetas anteriores: las claves se invalidan al regenerar.</p><button disabled={busy||delivered>0||(adapted.length>0&&count!==rows.length)||count<1||count>(capacity??0)||!Number.isInteger(count)} onClick={()=>setConfirm(true)}>{rows.length?"Regenerar y descargar PDF":"Generar y descargar PDF"}</button>
+ <label id={"cards-"+cid}>Número de tarjetas<input type="number" min={1} max={capacity} readOnly={!!fixedCount} value={count} onChange={e=>setCount(Number(e.target.value))}/></label>
+ {!!pairPending&&<section><h4>Tarjetas de la jornada</h4>
+ <p>{pairPending===2?"Un PDF con las dos partes, en páginas separadas. Cada parte tiene su propia clave.":"Se descargará solo la parte pendiente. Conserva el PDF anterior."}</p>
+ <button type="button" disabled={busy||confirm||!Number.isInteger(count)||count<1||count>(capacity??0)} onClick={()=>{if(window.confirm("¿Generar "+count+" tarjetas por cada parte pendiente de esta materia y grupo?"))void act(()=>generate("pair"))}}>{pairPending===2?"Generar PDF de ambas partes":"Generar PDF de la parte pendiente"}</button></section>}
+ {practice&&<details><summary>Ensayar solo esta parte</summary>
+ <p>Se creará un borrador independiente con el mismo modelo, grupo y aplicadores activos. Tendrá código y tarjetas propios. Revisa tiempos y adaptaciones en la copia. La serie se conserva.</p>
+ <label>Plazas del ensayo independiente<input type="number" min={1} max={capacity} value={practiceCount} onChange={e=>setPracticeCount(Number(e.target.value))}/></label>
+ <button type="button" disabled={busy||confirm||!Number.isInteger(practiceCount)||practiceCount<1||practiceCount>(capacity??0)} onClick={()=>{if(window.confirm("¿Crear un ensayo independiente para "+practiceCount+" plaza(s)?"))void act(()=>generate("standalone"))}}>Crear ensayo independiente y descargar PDF</button></details>}
+ <h4>Solo esta convocatoria · SIM-{cid}</h4><p>Si necesitas cambiar los tiempos, hazlo antes del reparto. Regenerar el PDF de esta parte invalida sus claves anteriores.</p><button disabled={busy||delivered>0||(adapted.length>0&&count!==rows.length)||count<1||count>(capacity??0)||!Number.isInteger(count)} onClick={()=>setConfirm(true)}>{rows.length?"Regenerar y descargar PDF":"Generar y descargar PDF"}</button>
  {confirm&&<><p>Confirme la generación de {count} tarjetas. Las anteriores dejarán de ser válidas.</p><button disabled={busy} onClick={()=>void act(generate)}>Confirmar</button> <button disabled={busy} onClick={()=>setConfirm(false)}>Cancelar</button></>}</>}
  <div className="admin-metrics" aria-label="Resumen de participantes">{[["Participantes",rows.length],["Tarjetas repartidas",delivered],["Pendientes de reparto",rows.length-delivered],["Tiempo personalizado",adapted.length]].map(([label,value])=><div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div><div className="admin-filters"><label>Buscar participante<input type="search" value={participantSearch} placeholder="Código SIM…" onChange={e=>{setParticipantSearch(e.target.value);setSelectedPositions([]);setBatchConfirm(null);setTimeConfirm(null)}}/></label><label>Estado del reparto<select value={distributionFilter} onChange={e=>{setDistributionFilter(e.target.value);setSelectedPositions([]);setBatchConfirm(null);setTimeConfirm(null)}}><option value="all">Todos</option><option value="pending">Pendientes</option><option value="distributed">Repartidas</option></select></label><p role="status">{matching.length} de {rows.length} participantes</p></div><h4>Adaptaciones temporales: {adapted.length}/{rows.length}</h4>
  {rows.length>0&&<fieldset disabled={busy}><legend>Adaptaciones y ampliaciones antes del reparto</legend><p>Selecciona las plazas, elige el tiempo total de esta parte y confirma. Los botones suman minutos a la duración ordinaria. Repite el ajuste en cada parte que lo requiera.</p><p>Duración ordinaria: {baseMinutes===null?"No disponible":baseMinutes+" minutos"}. Configure solo el ajuste autorizado, sin registrar diagnósticos ni datos personales.</p>
@@ -57,7 +73,7 @@ export function ApplicatorDashboard(context:{academicYear?:string;setAcademicYea
  const [items,setItems]=useState<Entry[]>([]),[selected,setSelected]=useState<number|null>(null),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[loaded,setLoaded]=useState(false),[filter,setFilter]=useState("active");
  async function load(){const d=await (await request("?assigned_only=true")).json();setItems(d.convocations);setSelected(old=>d.convocations.some((c:Entry)=>c.id===old)?old:null);setLoaded(true)}
  useEffect(()=>{void load().catch(e=>setMessage(e.message))},[]);
- async function act(fn:()=>Promise<void>){setBusy(true);setMessage("");try{await fn()}catch(e){setMessage(e instanceof Error?e.message:"Error")}finally{setBusy(false)}}
+ async function act(fn:()=>Promise<void>){setBusy(true);setMessage("");try{await fn()}catch(e){setMessage(e instanceof Error?e.message:"Error");requestAnimationFrame(()=>document.querySelector<HTMLElement>(".applicator-dashboard [role=status]")?.scrollIntoView({block:"center"}))}finally{setBusy(false)}}
  const [localYear,setLocalYear]=useState("all"),[localGrade,setLocalGrade]=useState("");
  const academicYear=context.academicYear??localYear,setAcademicYear=context.setAcademicYear??setLocalYear,grade=context.grade??localGrade,setGrade=context.setGrade??setLocalGrade;
  const years=Array.from(new Set(items.flatMap(c=>Number.isInteger(c.academic_start_year)?[c.academic_start_year as number]:[]))).sort((a,b)=>b-a);

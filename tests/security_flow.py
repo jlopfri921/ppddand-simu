@@ -1376,6 +1376,27 @@ for count in (1,2):
     call(teacher,series_path,"POST",{**partial,"parts":partial["parts"][:-1]},422)
 call(teacher,series_path,"POST",{**partial,"parts":short_parts[:3]+[short_parts[5]]},422)
 call(teacher,series_path,"POST",{**partial,"parts":short_parts[:2]+short_parts[4:]},422)
+# Two-part PDFs are additive. A technical copy must never unlock the source series.
+def session_cards(cid,mode,count=2):
+    req=urllib.request.Request(base+f"/api/teacher/convocations/{cid}/credentials",
+        data=json.dumps({"mode":mode,"count":count}).encode(),method="POST",
+        headers={"Content-Type":"application/json"})
+    with teacher.open(req,timeout=30) as resp:
+        assert resp.headers["Cache-Control"]=="no-store"
+        page_ids=[int(x) for x in resp.headers["X-Card-Ids"].split(",")]
+        pages=PdfReader(BytesIO(resp.read())).pages
+        assert len(pages)==len(page_ids)
+        for page,number in zip(pages,page_ids):
+            assert page.extract_text().count(f"Convocatoria: SIM-{number}")==count
+        return page_ids
+day_ids=[part["convocation_ids"][0] for part in created_partial["parts"]]
+assert session_cards(day_ids[1],"pair")==day_ids[:2]
+prefix="/api/teacher/convocations/"
+call(teacher,prefix+str(day_ids[0])+"/credentials","POST",{"mode":"pair","count":2},409)
+assert session_cards(day_ids[3],"single")==[day_ids[3]]
+call(teacher,prefix+str(day_ids[3])+"/open","POST",{},409)
+assert session_cards(day_ids[3],"pair")==[day_ids[2]]
+assert session_cards(day_ids[3],"standalone",1)[0] not in day_ids
 short_series=call(teacher,series_path,"POST",{**series_body,"title":"Serie temporal CI 30 minutos","parts":short_parts},201)
 short_detail=call(teacher,series_path+"/"+str(short_series["id"]))
 assert len(short_detail["parts"])==6

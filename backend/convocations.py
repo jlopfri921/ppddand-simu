@@ -52,7 +52,7 @@ def list_convocations(response:Response,assigned_only:bool=False,user=Depends(re
     response.headers["Cache-Control"]="no-store"
     with psycopg.connect(row_factory=dict_row) as conn:
         # Managers see their own drafts; applicators see assigned convocations.
-        return {"convocations":conn.execute("SELECT c.*,(SELECT count(*) FROM diagnostic_seats ds WHERE ds.convocation_id=c.id) AS seat_count,g.name AS group_name,s.name AS subject_name,y.start_year AS academic_start_year,g.grade_code FROM convocations c JOIN training_groups g ON g.id=c.group_id JOIN academic_years y ON y.id=g.year_id JOIN subjects s ON s.id=c.subject_id WHERE (%s AND c.created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s)) ORDER BY c.scheduled_at DESC,c.id DESC",("manager" in user["roles"] and not assigned_only,user["id"],"applicator" in user["roles"],user["id"])).fetchall()}
+        return {"convocations":conn.execute("SELECT c.*,e.series_id,e.day_number,e.part_number,(SELECT count(*) FROM participants pa WHERE pa.convocation_id=c.id) AS card_count,(SELECT count(*) FROM diagnostic_seats ds WHERE ds.convocation_id=c.id) AS seat_count,g.name AS group_name,s.name AS subject_name,y.start_year AS academic_start_year,g.grade_code FROM convocations c LEFT JOIN evaluation_campaigns e ON e.id=c.campaign_id JOIN training_groups g ON g.id=c.group_id JOIN academic_years y ON y.id=g.year_id JOIN subjects s ON s.id=c.subject_id WHERE (%s AND c.created_by=%s) OR (%s AND EXISTS (SELECT 1 FROM convocation_applicators a WHERE a.convocation_id=c.id AND a.teacher_id=%s)) ORDER BY c.scheduled_at DESC,c.id DESC",("manager" in user["roles"] and not assigned_only,user["id"],"applicator" in user["roles"],user["id"])).fetchall()}
 
 @router.post("",status_code=201)
 def create(body:ConvocationInput,user=Depends(manager)):
@@ -102,6 +102,7 @@ def set_visual_template(cid:int,body:VisualTemplateInput,user=Depends(manager)):
 class Assignment(BaseModel):
     teacher_ids:list[int]=Field(max_length=20)
 class Generate(BaseModel):
+    mode:Literal["single","pair","standalone"]="single"
     count:int=Field(ge=1,le=2147483647)
 class Distributed(BaseModel):
     distributed:bool
@@ -141,75 +142,141 @@ def participants(cid:int,response:Response,user=Depends(reader)):
         base=conn.execute("SELECT duration_minutes FROM convocations WHERE id=%s",(cid,)).fetchone()[0]
     return {"base_duration_minutes":base,"participants":[{"position":p,"username":f"SIM{cid}-{p:02d}","distributed":d,"custom_duration_minutes":custom,"assigned_minutes":assigned_minutes} for p,d,custom,assigned_minutes in rows],"applicator_ids":[x[0] for x in assigned]}
 
+def _day_pair(conn,cid):
+    return conn.execute("""SELECT other.id, oe.part_number, other.status, other.created_by, other.purpose
+        FROM convocations c JOIN evaluation_campaigns e ON e.id=c.campaign_id
+        JOIN evaluation_campaigns oe ON oe.series_id=e.series_id AND oe.day_number=e.day_number
+            AND oe.subject_id=e.subject_id
+        JOIN convocations other ON other.campaign_id=oe.id AND other.group_id=c.group_id
+        WHERE c.id=%s ORDER BY oe.part_number""",(cid,)).fetchall()
+
+def _check_second(conn,cid):
+    pair=_day_pair(conn,cid)
+    if not any(row[0]==cid and row[1]==2 for row in pair):return
+    if len(pair)!=2 or pair[0][1]!=1:
+        raise HTTPException(409,"Falta la primera parte de esta jornada. Consulta al gestor.")
+    first=pair[0][0]
+    state=conn.execute("SELECT status FROM convocations WHERE id=%s FOR SHARE",(first,)).fetchone()[0]
+    if state=="cancelled":
+        raise HTTPException(409,f"La parte 1 (SIM-{first}) está cancelada. Revisa la serie.")
+    if conn.execute("""SELECT 1 FROM participants p WHERE p.convocation_id=%s AND NOT EXISTS
+        (SELECT 1 FROM participants prior WHERE prior.convocation_id=%s
+         AND prior.roster_pseudonym=p.roster_pseudonym) LIMIT 1""",(cid,first)).fetchone():
+        raise HTTPException(409,f"Faltan tarjetas de la parte 1 (SIM-{first}). Prepara las plazas pendientes antes de abrir la parte 2.")
+    if state=="draft":
+        raise HTTPException(409,f"Abre primero la parte 1 (SIM-{first}). La parte 2 sigue en borrador.")
+
+def _write_cards(conn,cid,body,user,pdf):
+    capacity,ordinary,administrative,exceptional=conn.execute("""SELECT g.capacity,i.ordinary_capacity,i.administrative_capacity,g.exceptional_authorized
+        FROM convocations c JOIN training_groups g ON g.id=c.group_id CROSS JOIN institution i
+        WHERE c.id=%s AND i.id=1 FOR SHARE OF g,i""",(cid,)).fetchone()
+    from timing import authorize_capacity
+    try:authorize_capacity(body.count,capacity,exceptional_authorized=exceptional,ordinary=ordinary,administrative=administrative)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+    if body.count>1000:raise HTTPException(422,"Máximo técnico de 1000 tarjetas por generación")
+    series=conn.execute("""SELECT e.series_id,c.group_id FROM convocations c
+        JOIN evaluation_campaigns e ON e.id=c.campaign_id WHERE c.id=%s AND e.series_id IS NOT NULL""",(cid,)).fetchone()
+    roster={}
+    if series:
+        sid,gid=series
+        conn.execute("SELECT id FROM diagnostic_series WHERE id=%s FOR UPDATE",(sid,))
+        roster=dict(conn.execute("SELECT position,pseudonym FROM diagnostic_seats WHERE convocation_id=%s ORDER BY position",(cid,)).fetchall())
+        if roster and len(roster)!=body.count:
+            raise HTTPException(409,"El número de tarjetas debe coincidir con las plazas asignadas a esta convocatoria")
+        if not roster:
+            for pos in range(1,body.count+1):
+                pseudonym=secrets.token_hex(16)
+                conn.execute("INSERT INTO diagnostic_roster(series_id,group_id,position,pseudonym) VALUES (%s,%s,%s,%s)",(sid,gid,pos,pseudonym))
+                roster[pos]=pseudonym
+    existing=conn.execute("SELECT position,distributed,custom_duration_minutes FROM participants WHERE convocation_id=%s ORDER BY position",(cid,)).fetchall()
+    if any(p[1] for p in existing):
+        raise HTTPException(409,"No se pueden regenerar credenciales repartidas")
+    if existing and len(existing)!=body.count:
+        if any(p[2] is not None for p in existing) or conn.execute("SELECT 1 FROM participant_time_changes WHERE convocation_id=%s",(cid,)).fetchone():
+            raise HTTPException(409,"No cambie el número de participantes con adaptaciones o historial")
+        conn.execute("DELETE FROM participants WHERE convocation_id=%s",(cid,))
+        existing=[]
+    center,subject,group,part,base=conn.execute("""SELECT i.name,s.name,g.name,c.part,c.duration_minutes
+        FROM convocations c JOIN subjects s ON s.id=c.subject_id
+        JOIN training_groups g ON g.id=c.group_id CROSS JOIN institution i
+        WHERE c.id=%s AND i.id=1""",(cid,)).fetchone()
+    durations={p[0]:p[2] for p in existing}
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    def fitted(x,y,value,size=10,font="Helvetica"):
+        value=str(value).replace("\n"," ").replace("\r"," ")
+        while stringWidth(value,font,size)>230 and len(value)>1:
+            value=value[:-1]
+        pdf.setFont(font,size)
+        pdf.drawString(x,y,value)
+    for index,p in enumerate(roster or range(1,body.count+1)):
+        password=secrets.token_urlsafe(16)
+        conn.execute("""INSERT INTO participants(convocation_id,position,password_hash,roster_pseudonym) VALUES (%s,%s,%s,%s)
+            ON CONFLICT(convocation_id,position) DO UPDATE SET password_hash=excluded.password_hash,roster_pseudonym=excluded.roster_pseudonym""",(cid,p,digest(password),roster.get(p)))
+        k=index%8
+        x=35+(k%2)*265
+        y=640-(k//2)*180
+        pdf.rect(x,y,250,155)
+        fitted(x+10,y+137,center or "Centro pendiente de configurar",11,"Helvetica-Bold")
+        fitted(x+10,y+122,"PPDDAND-SIMU | Simulador no oficial",10,"Helvetica-Bold")
+        fitted(x+10,y+107,f"{subject} | {part}")
+        fitted(x+10,y+92,f"Grupo: {group} | Convocatoria: SIM-{cid}")
+        fitted(x+10,y+77,f"Usuario: SIM{cid}-{p:02d}",11)
+        fitted(x+10,y+61,f"Clave: {password}",11)
+        fitted(x+10,y+44,f"Duración asignada: {durations.get(p) or base} minutos",10,"Helvetica-Bold")
+        fitted(x+10,y+28,"Válida solo para esta convocatoria.",9)
+        fitted(x+10,y+14,"No usar credenciales reales de Séneca.",9)
+        if k==7: pdf.showPage()
+    if body.count%8:pdf.showPage()
+    conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"credentials_generated:{cid}:teacher:{user['id']}",))
+
+def _practice_copy(conn,cid,user):
+    owned_draft(conn,cid,user)
+    row=conn.execute("""INSERT INTO convocations(group_id,subject_id,created_by,title,part,scheduled_at,
+        duration_minutes,purpose,visual_template,exam_version_id,individual_start)
+        SELECT c.group_id,c.subject_id,c.created_by,left('Ensayo independiente · '||c.title,160),
+        c.part,c.scheduled_at,c.duration_minutes,'technical',c.visual_template,c.exam_version_id,c.individual_start
+        FROM convocations c JOIN evaluation_campaigns e ON e.id=c.campaign_id
+        JOIN training_groups g ON g.id=c.group_id JOIN academic_years y ON y.id=g.year_id
+        WHERE c.id=%s AND c.purpose='technical' AND e.series_id IS NOT NULL AND y.active
+        AND c.exam_version_id IS NOT NULL RETURNING id""",(cid,)).fetchone()
+    if not row:raise HTTPException(409,"Solo puedes copiar una parte de un ensayo técnico del curso activo.")
+    target=row[0]
+    conn.execute("""INSERT INTO convocation_applicators(convocation_id,teacher_id)
+        SELECT %s,a.teacher_id FROM convocation_applicators a JOIN teachers t ON t.id=a.teacher_id
+        WHERE a.convocation_id=%s AND t.enabled AND t.password_hash IS NOT NULL AND 'applicator'=ANY(t.roles)""",(target,cid))
+    conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"practice_copy:{cid}:{target}:teacher:{user['id']}",))
+    return target
+
 @router.post("/{cid}/credentials")
 def credentials(cid:int,body:Generate,user=Depends(manager)):
+    buffer=BytesIO()
+    pdf=canvas.Canvas(buffer,pagesize=A4)
     with psycopg.connect() as conn:
         recheck_teacher_write(conn,user)
-        owned_draft(conn,cid,user)
-        capacity,ordinary,administrative,exceptional=conn.execute("""SELECT g.capacity,i.ordinary_capacity,i.administrative_capacity,g.exceptional_authorized
-            FROM convocations c JOIN training_groups g ON g.id=c.group_id CROSS JOIN institution i
-            WHERE c.id=%s AND i.id=1 FOR SHARE OF g,i""",(cid,)).fetchone()
-        from timing import authorize_capacity
-        try:authorize_capacity(body.count,capacity,exceptional_authorized=exceptional,ordinary=ordinary,administrative=administrative)
-        except ValueError as exc:raise HTTPException(422,str(exc)) from exc
-        if body.count>1000:raise HTTPException(422,"Máximo técnico de 1000 tarjetas por generación")
-        series=conn.execute("""SELECT e.series_id,c.group_id FROM convocations c
-            JOIN evaluation_campaigns e ON e.id=c.campaign_id WHERE c.id=%s AND e.series_id IS NOT NULL""",(cid,)).fetchone()
-        roster={}
-        if series:
-            sid,gid=series
-            conn.execute("SELECT id FROM diagnostic_series WHERE id=%s FOR UPDATE",(sid,))
-            roster=dict(conn.execute("SELECT position,pseudonym FROM diagnostic_seats WHERE convocation_id=%s ORDER BY position",(cid,)).fetchall())
-            if roster and len(roster)!=body.count:
-                raise HTTPException(409,"El número de tarjetas debe coincidir con las plazas asignadas a esta convocatoria")
-            if not roster:
-                for pos in range(1,body.count+1):
-                    pseudonym=secrets.token_hex(16)
-                    conn.execute("INSERT INTO diagnostic_roster(series_id,group_id,position,pseudonym) VALUES (%s,%s,%s,%s)",(sid,gid,pos,pseudonym))
-                    roster[pos]=pseudonym
-        existing=conn.execute("SELECT position,distributed,custom_duration_minutes FROM participants WHERE convocation_id=%s ORDER BY position",(cid,)).fetchall()
-        if any(p[1] for p in existing):
-            raise HTTPException(409,"No se pueden regenerar credenciales repartidas")
-        if existing and len(existing)!=body.count:
-            if any(p[2] is not None for p in existing) or conn.execute("SELECT 1 FROM participant_time_changes WHERE convocation_id=%s",(cid,)).fetchone():
-                raise HTTPException(409,"No cambie el número de participantes con adaptaciones o historial")
-            conn.execute("DELETE FROM participants WHERE convocation_id=%s",(cid,))
-            existing=[]
-        center,subject,group,part,base=conn.execute("""SELECT i.name,s.name,g.name,c.part,c.duration_minutes
-            FROM convocations c JOIN subjects s ON s.id=c.subject_id
-            JOIN training_groups g ON g.id=c.group_id CROSS JOIN institution i
-            WHERE c.id=%s AND i.id=1""",(cid,)).fetchone()
-        durations={p[0]:p[2] for p in existing}
-        buffer=BytesIO()
-        pdf=canvas.Canvas(buffer,pagesize=A4)
-        from reportlab.pdfbase.pdfmetrics import stringWidth
-        def fitted(x,y,value,size=10,font="Helvetica"):
-            value=str(value).replace("\n"," ").replace("\r"," ")
-            while stringWidth(value,font,size)>230 and len(value)>1:
-                value=value[:-1]
-            pdf.setFont(font,size)
-            pdf.drawString(x,y,value)
-        for index,p in enumerate(roster or range(1,body.count+1)):
-            password=secrets.token_urlsafe(16)
-            conn.execute("""INSERT INTO participants(convocation_id,position,password_hash,roster_pseudonym) VALUES (%s,%s,%s,%s)
-                ON CONFLICT(convocation_id,position) DO UPDATE SET password_hash=excluded.password_hash,roster_pseudonym=excluded.roster_pseudonym""",(cid,p,digest(password),roster.get(p)))
-            k=index%8
-            x=35+(k%2)*265
-            y=640-(k//2)*180
-            pdf.rect(x,y,250,155)
-            fitted(x+10,y+137,center or "Centro pendiente de configurar",11,"Helvetica-Bold")
-            fitted(x+10,y+122,"PPDDAND-SIMU | Simulador no oficial",10,"Helvetica-Bold")
-            fitted(x+10,y+107,f"{subject} | {part}")
-            fitted(x+10,y+92,f"Grupo: {group} | Convocatoria: SIM-{cid}")
-            fitted(x+10,y+77,f"Usuario: SIM{cid}-{p:02d}",11)
-            fitted(x+10,y+61,f"Clave: {password}",11)
-            fitted(x+10,y+44,f"Duración asignada: {durations.get(p) or base} minutos",10,"Helvetica-Bold")
-            fitted(x+10,y+28,"Válida solo para esta convocatoria.",9)
-            fitted(x+10,y+14,"No usar credenciales reales de Séneca.",9)
-            if k==7: pdf.showPage()
+        if body.mode=="pair":
+            pair=_day_pair(conn,cid)
+            if [r[1] for r in pair]!=[1,2] or any(r[3]!=user["id"] for r in pair):
+                raise HTTPException(409,"No hay dos partes de la misma jornada, grupo y materia disponibles.")
+            targets=[]
+            for target,_,_,_,_ in pair:
+                state=conn.execute("SELECT status FROM convocations WHERE id=%s FOR UPDATE",(target,)).fetchone()[0]
+                if state=="cancelled":raise HTTPException(409,"Hay una parte cancelada. Revisa la serie.")
+                if conn.execute("SELECT 1 FROM participants WHERE convocation_id=%s LIMIT 1",(target,)).fetchone():continue
+                if state!="draft":raise HTTPException(409,"Solo se pueden preparar tarjetas en borrador.")
+                targets.append(target)
+            if not targets:raise HTTPException(409,"Ambas partes ya tienen tarjetas. Se conservan las claves anteriores.")
+        elif body.mode=="standalone":
+            targets=[_practice_copy(conn,cid,user)]
+        else:
+            targets=[cid]
+        for target in targets:
+            owned_draft(conn,target,user)
+            _write_cards(conn,target,body,user,pdf)
         pdf.save()
-        conn.execute("INSERT INTO security_audit(event) VALUES (%s)",(f"credentials_generated:{cid}:teacher:{user['id']}",))
-    return Response(buffer.getvalue(),media_type="application/pdf",headers={"Cache-Control":"no-store","Content-Disposition":f'attachment; filename="SIM-{cid}-tarjetas.pdf"'})
+    codes="-".join(str(n) for n in targets)
+    return Response(buffer.getvalue(),media_type="application/pdf",headers={"Cache-Control":"no-store",
+        "Content-Disposition":f'attachment; filename="SIM-{codes}-tarjetas.pdf"',
+        "X-Card-Ids":",".join(map(str,targets))})
 
 @router.get("/{cid}/distribution-sheet")
 def distribution_sheet(cid:int,user=Depends(reader)):
@@ -338,6 +405,7 @@ def open_convocation(cid:int,user=Depends(reader)):
                 raise HTTPException(409,{"message":"El modelo ya no cumple los requisitos de publicación","blockers":blockers})
         if not conn.execute("SELECT 1 FROM participants WHERE convocation_id=%s",(cid,)).fetchone():
             raise HTTPException(409,"Genere las credenciales")
+        _check_second(conn,cid)
         if not conn.execute("SELECT 1 FROM convocation_applicators a JOIN teachers t ON t.id=a.teacher_id WHERE a.convocation_id=%s AND t.enabled AND t.password_hash IS NOT NULL AND 'applicator'=ANY(t.roles)",(cid,)).fetchone():
             raise HTTPException(409,"Asigne un aplicador activo")
         conn.execute("UPDATE convocations SET status='open',opened_at=now() WHERE id=%s",(cid,))
