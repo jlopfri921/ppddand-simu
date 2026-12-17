@@ -4,7 +4,7 @@
 
 Aplicación para preparar, realizar y analizar simulacros digitales de evaluación de diagnóstico en centros educativos. Identifica el centro configurado y permite seleccionar una plantilla clásica o moderna antes de abrir cada convocatoria.
 
-> **1.0.0 RC3 · esquema 0064**. Paquete para aceptación interna con datos ficticios. La distribución pública y el uso institucional requieren decisiones independientes. Ollama está en **beta**, desactivado por defecto.
+> **1.0.0 RC4 · esquema 0064**. Paquete para aceptación interna con datos ficticios. La distribución pública y el uso institucional requieren decisiones independientes. Ollama está en **beta**, desactivado por defecto.
 
 
 **Autor de la aplicación y del manual docente** · Jorge López Frías
@@ -21,7 +21,7 @@ Consulta el [protocolo de aula](docs/ENSAYO_AULA.md) antes de utilizar varios eq
 
 ## Instalación con dos subdominios
 
-La instalación completa puede servir gestión y alumnado en dos nombres HTTPS del mismo dominio sin cambiar los accesos locales. Sigue la [guía del complemento](dominio/LEEME.txt). En Windows ejecuta [Dominio-Windows.bat](dominio/Dominio-Windows.bat). En Linux abre la carpeta dominio y ejecuta `python3 dominio.py configurar` y `python3 dominio.py iniciar`. Utiliza redes autorizadas distintas y comprueba la separación antes de repartir tarjetas. La muestra docente queda excluida.
+Abre **Administración → Sistema → Red y acceso**, **Red-y-acceso.bat** o **ppddand red**. El [asistente](frontend/public/red.html) prepara el perfil. Consulta la [guía de red](dominio/RED.md) para aplicarlo desde el servidor y recuperar el perfil anterior. Los dos portales locales siguen en 8443 y 8444.
 
 ## Funcionalidades
 

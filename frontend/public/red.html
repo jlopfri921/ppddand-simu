@@ -1,0 +1,108 @@
+<!doctype html><html lang="es"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Red y acceso · PPDDAND-SIMU</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f9;color:#183346;font:16px/1.5 system-ui,sans-serif}
+header{background:#113449;color:white;padding:18px 5%;display:flex;align-items:center;justify-content:space-between;font-size:14px;gap:15px}
+header b{letter-spacing:1px}main{max-width:1070px;margin:auto;padding:30px 24px}h1{font-size:clamp(27px,4vw,36px);letter-spacing:-1px;margin:8px 0}h2{font-size:21px;margin:0 0 10px}p{margin:6px 0 18px;color:#425d6c}
+small{display:block;color:#42616d;font-size:14px;line-height:1.45}
+nav{display:flex;gap:12px;flex-wrap:wrap;font-size:14px;margin-bottom:20px}nav span{padding:7px 0;color:#586b78;border-bottom:3px solid transparent}nav .current{color:#00695d;border-color:#087768;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:15px}
+button,input,select{font:inherit;border:1px solid #b8cbd3;border-radius:9px;padding:11px 15px;color:inherit;background:white;max-width:100%}button{font-weight:600;cursor:pointer}button:hover{border-color:#087768}button.primary{background:#076c60;color:white;border-color:#076c60}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #e6a233;outline-offset:3px}
+.card{text-align:left;display:flex;flex-direction:column;gap:9px;padding:19px;border:2px solid #dce5ea;min-height:165px;border-radius:14px}
+.card small{font-weight:400}.card[aria-pressed=true]{border-color:#087768;background:#effaf6}.card span{font-size:13px;color:#07695e;display:flex;justify-content:space-between;width:100%}.card[aria-pressed=true] span:after{content:"✓ Elegida"}
+.box{background:white;border:1px solid #dce5ea;border-radius:14px;padding:clamp(15px,3vw,26px);margin:16px 0}
+label{display:block;font-weight:600;font-size:15px}label input:not([type=checkbox]),select{display:block;width:100%;margin-top:5px;font-weight:400}input[type=checkbox]{width:19px;height:19px;vertical-align:middle;accent-color:#076c60}
+.row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin:19px 0}
+aside{background:#e2eef5;border-radius:10px;padding:14px 18px;white-space:pre-line;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.6 monospace}#error{color:#a12716;font-weight:bold}footer{font-size:13px;color:#496374;padding-top:20px;border-top:1px solid #dce5ea}
+[hidden]{display:none!important}@media(max-width:600px){main{padding:20px 14px}.card{min-height:0}header{font-size:12px}nav{gap:7px;font-size:13px}}@media print{header,nav,button,footer,#error{display:none}main{padding:0}}
+</style>
+<header><b>PPDDAND / SIMU</b><span>Administración · Sistema</span></header>
+<main><nav aria-label="Pasos"><span>1　Modalidad</span><span>2　Configuración</span><span>3　Aplicación</span></nav>
+<h1 tabindex="-1">Red y acceso</h1>
+<section id="first"><p>Elige una modalidad para este servidor. Puedes cambiarla más adelante conservando la instalación completa.</p>
+<div class="grid" id="cards"></div>
+<div class="row"><label><input id="advanced" type="checkbox"> Configuración avanzada</label><button class="primary" id="next">Continuar →</button></div>
+<aside>Para EducaAndOS, comprueba primero si el alumnado alcanza el servidor y si el DNS del centro admite nombres que apuntan a una IP privada. Una red interna con CoreDNS requiere que la red del centro le remita las consultas.</aside></section>
+<section id="second" hidden><form id="form"><div class="box"><h2 id="name"></h2><p id="guide"></p><div class="grid" id="fields"></div></div>
+<aside id="note"></aside><div class="row"><button type="button" class="back">← Modalidad</button><button class="primary">Revisar configuración →</button></div></form></section>
+<section id="third" hidden><div class="box"><h2 id="result"></h2><pre id="summary"></pre><p id="steps"></p><aside id="deploy"></aside></div>
+<div class="row"><button class="back">← Editar</button><button id="print">Imprimir guía</button><button id="save" class="primary">Descargar perfil</button></div>
+<small>Descargar el perfil no modifica la red. Aplícalo en el servidor con el lanzador de red. No contiene contraseñas ni claves privadas.</small></section>
+<p id="error" role="alert"></p>
+<footer>Simulador independiente · Jorge López Frías · Usa datos ficticios durante el ensayo.</footer></main>
+<script>
+const $=id=>document.getElementById(id)
+const modes=[
+['local','Local individual','En este ordenador','Usa los dos portales locales. No requiere dominio ni cambios en la red.','Para explorar la muestra usa Probar.bat o ppddand probar. El cambio de modalidad solo actúa en la instalación completa.'],
+['ip','Red local por IP','Aula','El alumnado accede por IP privada. La gestión permanece en el servidor.','Reserva una IP privada estable. El alumnado necesita confiar en el certificado interno.'],
+['interno','Dominio interno','Red administrada','Dos nombres privados con DNS del centro o CoreDNS opcional.','Configura la zona DNS y distribuye el certificado público de confianza a los equipos autorizados. CoreDNS solo responde para esta zona.'],
+['privado','Dominio público en red local','Servidor del centro','Dos nombres reales y una IP privada. Certificado por DNS-01 o aportado por el centro.','Crea dos registros A hacia la IP privada. Verifica desde EducaAndOS que el DNS no filtra estas respuestas. No abras puertos al exterior.'],
+['vps','Servidor con dominio público','Servidor alojado','Dos direcciones HTTPS con certificados automáticos y redes autorizadas.','Apunta ambos nombres al servidor. Reserva los puertos 80 y 443. Mantén separadas las redes de gestión y alumnado.'],
+['tunel','Túnel seguro','Conector externo','Conecta un túnel de Cloudflare ya autorizado a los dos portales locales.','Requiere cloudflared, túnel gestionado localmente, credenciales en el servidor y políticas de acceso en el proveedor. Restringe gestión antes de iniciar.']]
+let mode='local',step=0,profile
+const all={
+ip:['IPv4 privada del servidor','192.168.10.50'],domain:['Dominio base','centro.es'],staff:['Subdominio de gestión','ppdd'],pupil:['Subdominio del alumnado','pruebas'],
+rg:['IP o red de gestión','192.168.10.24'],ra:['IP o red del alumnado','192.168.20.0/24'],port:['Puerto HTTPS de acceso','9444'],
+dns:['Resolución interna',['centro','coredns']],provider:['Validación del certificado',['externo','cloudflare','ovh','route53','gandiv5','rfc2136','manual']],email:['Correo para certificados','tic@centro.es'],uuid:['Identificador UUID del túnel','xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx']}
+const labels={centro:'DNS del centro',coredns:'CoreDNS para esta zona',externo:'Certificado y clave ya disponibles',manual:'DNS-01 · TXT manual con lego',cloudflare:'DNS-01 · Cloudflare',ovh:'DNS-01 · OVH',route53:'DNS-01 · Amazon Route 53',gandiv5:'DNS-01 · Gandi',rfc2136:'DNS-01 · RFC 2136'}
+const values={staff:'ppdd',pupil:'pruebas'}
+function show(n){
+ step=n;$('error').textContent=''
+ ;['first','second','third'].forEach((id,i)=>$(id).hidden=i!==n)
+ document.querySelectorAll('nav span').forEach((e,i)=>e.classList.toggle('current',i===n))
+ document.querySelector('h1').focus();scrollTo(0,0)
+}
+for(const [id,title,tag,desc] of modes){
+ const b=document.createElement('button');b.className='card';b.innerHTML='<span>'+tag+'</span>'+title+'<small>'+desc+'</small>'
+ b.setAttribute('aria-pressed',String(id===mode));b.onclick=()=>{mode=id;for(const x of $('cards').children)x.setAttribute('aria-pressed',String(x===b))}
+ $('cards').append(b)
+}
+function change(){
+ const keys={local:[],ip:['ip','ra'],interno:['domain','staff','pupil','ip','rg','ra','dns'],privado:['domain','staff','pupil','ip','rg','ra','provider'],vps:['domain','staff','pupil','rg','ra'],tunel:['domain','staff','pupil','uuid']}[mode].slice()
+ if(mode==='privado'&&values.provider&&values.provider!=='externo')keys.push('email')
+ if($('advanced').checked&&['ip','interno','privado'].includes(mode))keys.push('port')
+ const m=modes.find(x=>x[0]===mode);$('name').textContent=m[1];$('guide').textContent=m[3];$('note').textContent=m[4]
+ if(mode==='privado')$('note').textContent+=' '+(!values.provider||values.provider==='externo'?'Prepara cadena.crt y privada.key en la carpeta privada del servidor.':'El proveedor necesita el cliente lego v4. Las credenciales se configuran solo en el servidor.')
+ $('fields').replaceChildren()
+ for(const k of keys){
+  const [label,h]=all[k], l=document.createElement('label'), e=document.createElement(Array.isArray(h)?'select':'input');l.textContent=label;e.name=k;e.required=true
+  if(Array.isArray(h))for(const opt of h)e.add(new Option(labels[opt],opt));else {e.placeholder=k==='domain'&&mode==='interno'?'centro.internal':h;e.maxLength=253}
+  if(k==='email')e.type='email'
+  if(k==='port'){e.type='number';e.min=1;e.max=65535}
+  const key=k==='domain'||k==='port'?mode+k:k
+  e.value=values[key]??(Array.isArray(h)?h[0]:k==='port'?(mode==='ip'?'9444':'443'):'')
+  e.oninput=()=>values[key]=e.value
+  if(k==='provider')e.onchange=()=>{values.provider=e.value;change();$('form').elements.provider.focus()}
+  l.append(e);$('fields').append(l)
+ }
+}
+$('next').onclick=()=>{change();show(1)}
+for(const b of document.querySelectorAll('.back'))b.onclick=()=>show(step-1)
+const ipv4=s=>/^\d{1,3}(\.\d{1,3}){3}$/.test(s)&&s.split('.').every(x=>Number(x)<=255&&String(Number(x))===x)
+$('form').onsubmit=event=>{
+ event.preventDefault();$('error').textContent=''
+ const p={mode};for(const [k,v] of new FormData(event.target))p[k]=k==="uuid"?v.trim().toLowerCase():v.trim()
+ const err=msg=>{$('error').textContent=msg}
+ if(p.ip&&(!ipv4(p.ip)||! /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(p.ip)))return err('Utiliza una IPv4 privada válida y estable.')
+ if(p.domain){
+  for(const k of ['domain','staff','pupil'])p[k]=p[k].toLowerCase()
+  if(!p.domain.includes('.')||p.staff===p.pupil||[p.staff,p.pupil,...p.domain.split('.')].some(x=>!(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(x)))||!(/\.[a-z]+$/.test(p.domain)))return err('Escribe un dominio base y dos nombres diferentes sin protocolo ni puntos en los subdominios.')
+  if(mode!=='interno'&&/\.(test|internal|local|invalid|example|localhost)$/.test(p.domain))return err('Utiliza un dominio público real.')
+ }
+ for(const k of ['rg','ra'])if(k in p&&p[k].split(',').some(v=>{const [ip,n,...rest]=v.trim().split('/');return rest.length||!ipv4(ip)||(n!==undefined&&(!/^([1-9]|[12]\d|3[0-2])$/.test(n)||ip.split('.').reduce((a,b)=>a*256+Number(b),0)%2**(32-Number(n))!==0))}))return err('Indica una IP o una red IPv4 con prefijo correcto. Separa varias con comas.')
+ if(p.rg&&p.rg===p.ra)return err('Separa las redes de gestión y alumnado.')
+ if(p.uuid&&!/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(p.uuid))return err('Revisa el UUID del túnel.')
+ if(p.port&&[53,80,8443,8444].includes(+p.port))return err('Ese puerto está reservado. Elige otro.')
+ const port=p.port||(mode==='ip'?'9444':'443'),suffix=port==='443'?'':':'+port
+ const g=p.domain?p.staff+'.'+p.domain+suffix:'localhost:8443',a=p.domain?p.pupil+'.'+p.domain+suffix:p.ip?p.ip+suffix:'localhost:8444'
+ profile=p;$('result').textContent=$('name').textContent
+ $('summary').textContent='Gestión   https://'+g+'\nAlumnado  https://'+a+'\nPuesto    https://'+a+'/?comprobar=1\n\n'+Object.keys(p).slice(1).map(k=>all[k][0]+' · '+(labels[p[k]]||p[k])).join('\n')
+ $('steps').textContent=$('note').textContent
+ $('deploy').textContent='1. Inicia la instalación completa con Iniciar-Simulador.bat o ppddand iniciar.\n2. Descarga el perfil y llévalo al servidor. En Windows abre Red-y-acceso.bat y elige Aplicar. En Linux ejecuta ppddand red /ruta/red-ppdd.json.\n3. Revisa el diagnóstico y confirma en la consola. Verifica los dos portales desde sus redes.'
+ show(2)
+}
+$('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(profile,null,2)],{type:'application/json'}));a.download='red-ppdd.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
+$('print').onclick=()=>print()
+show(0)
+</script></html>

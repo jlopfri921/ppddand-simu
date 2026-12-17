@@ -9,6 +9,10 @@ Paquete fuente para aceptación interna. Simulador educativo independiente de la
 - Simulacro completo de 2.º ESO con Lengua, Matemáticas e Inglés o Francés. Las clases mixtas comparten las materias comunes. Cada alumno realiza seis partes de 30 minutos con posibilidad de adaptación individual.
 - Corrección automática y docente, seguimiento e informes. [Ollama](AI_SETUP.md) está en beta, apagado de forma predeterminada. Se conservan las preferencias del centro. La prueba con un modelo real queda pendiente.
 
+## Revisión RC4
+
+El asistente de [red y acceso](../dominio/RED.md) prepara perfiles para las instalaciones de Windows y Linux. Conserva los portales locales y separa el cambio de red de los datos educativos. Los servicios externos y los permisos de red requieren validación en destino.
+
 ## Revisión RC3
 
 La actividad «Recogida de residuos» identifica expresamente las zonas A, B y C. La corrección se aplica a nuevas cargas del ejemplo. Las instalaciones existentes conservan sus borradores y versiones. Si ya existe el estímulo, crea una revisión con A = 12 kg, B = 18 kg y C = 30 kg y revisa las preguntas asociadas antes de publicar un nuevo modelo. Consulta el [ensayo de aula](ENSAYO_AULA.md).

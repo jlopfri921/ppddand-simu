@@ -1,6 +1,6 @@
 {
   "candidate": "1.0.0",
-  "revision": "RC3",
+  "revision": "RC4",
   "application_version": "1.0.0",
   "schema": "0064",
   "scope": "synthetic internal validation only",
@@ -16,7 +16,8 @@
     "Resource distribution review",
     "Dependency security audit",
     "Installer checks",
-    "Frontend dependency lock"
+    "Frontend dependency lock",
+    "Two HTTPS subdomains"
   ],
   "open_manual_checks": [
     "manual visual and accessibility review",

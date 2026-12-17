@@ -66,7 +66,7 @@ La última solicitud debe devolver 404. Verificar cada CA por separado; nunca de
 
 ### Requisitos para una futura red institucional autorizada
 
-Para compartir el puerto 443 entre dos nombres con la instalación completa local, consulta [Acceso por dominio](../dominio/LEEME.txt). Ese complemento usa los dos servicios locales sin modificar .env. Las instrucciones siguientes son para configurar los gateways por separado, sin el complemento.
+Para compartir el puerto 443 entre dos nombres con la instalación completa local, consulta [Red y acceso](../dominio/RED.md). Ese complemento usa los dos servicios locales sin modificar .env. Las instrucciones siguientes son para configurar los gateways por separado, sin el complemento.
 
 Asignar dos nombres DNS distintos, por ejemplo gestion.simulador.example y prueba.simulador.example (nombres ilustrativos, no operativos). Configurar PPDD_SITE y PPDD_STUDENT_SITE respectivamente, con resolución DNS y certificados válidos para cada nombre. No compartir el atributo Domain de cookies. Configurar BIND_HOST y STUDENT_BIND_HOST únicamente sobre interfaces autorizadas, conforme al plan de red aprobado. No publicar directamente en Internet.
 

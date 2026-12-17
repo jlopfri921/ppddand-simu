@@ -123,6 +123,10 @@ def change_ingress(dc,state,spec):
     else:print("Acceso limitado al equipo local.")
 
 def main():
+    if sys.argv[1:2]==["red"]:
+        args=sys.argv[2:] or ["asistente"]
+        if len(args)==1 and args[0].lower().endswith(".json"):args.insert(0,"aplicar")
+        os.execv(sys.executable,[sys.executable,str(APP/"dominio/red.py"),*args])
     parser=argparse.ArgumentParser(description="PPDDAND-SIMU · Instalación local para datos ficticios")
     parser.add_argument("accion",nargs="?",default="probar",choices=["probar","iniciar","detener","estado","comprobar","guia","aula","local"])
     parser.add_argument("red",nargs="?",help="IP/prefijo del servidor para aula, por ejemplo 192.168.10.5/24")

@@ -46,6 +46,29 @@ jobs:
           curl -fsS --cacert "$HOME/.ppdd-dominio/ca-8444.crt" https://localhost:8444/api/health
           python3 dominio.py configurar --gestion gestion.centro.es --alumnado prueba.centro.es --red-gestion 192.0.2.1 --red-alumnado 192.0.2.2 --tls automatico
           docker run --rm --network none -v "$HOME/.ppdd-dominio:/cfg:ro" -w /cfg ppddand-simu-gateway:local caddy validate --config Caddyfile
+      - name: Test profile wizard against local gateways
+        run: |
+          set -eu
+          cd dominio
+          python3 test_red.py
+          ip=$(hostname -I | cut -d' ' -f1)
+          printf '{"mode":"ip","ip":"%s","ra":"%s"}' "$ip" "$ip" > /tmp/lan.json
+          python3 red.py diagnostico /tmp/lan.json
+          printf 's\n' | python3 -u red.py aplicar /tmp/lan.json &
+          pid=$!
+          for i in {1..30}; do
+            test -f "$HOME/.ppdd-red/actual.json" && break
+            sleep 1
+          done
+          python3 red.py certificado
+          ca="$HOME/.ppdd-red/autoridad-red.crt"
+          curl --noproxy '*' -fsS --cacert "$ca" "https://$ip:9444/api/health"
+          test "$(curl --noproxy '*' -sS --cacert "$ca" -o /dev/null -w '%{http_code}' "https://$ip:9444/api/admin/status")" = 404
+          docker stop ppdd-red-run
+          wait "$pid" || true
+          printf 's\n' | python3 red.py anterior
+          grep -q local "$HOME/.ppdd-red/actual.json"
+          curl -fsS --cacert "$HOME/.ppdd-dominio/ca-8443.crt" https://localhost:8443/api/health
       - if: failure()
         run: docker logs ppdd-dominio-https || true
   windows-menu:
@@ -58,6 +81,7 @@ jobs:
       - name: Validate menu and address rules on Windows
         shell: cmd
         run: |
+          python dominio\test_red.py || exit /b 1
           python dominio\test_config.py || exit /b 1
           >choice.txt echo 5
           call dominio\Dominio-Windows.bat <choice.txt >menu.txt

@@ -1,0 +1,21 @@
+# Red y acceso · 1.0.0 RC4
+
+Elige una modalidad. El servidor de la instalación completa mantiene ambos portales en localhost y conserva PostgreSQL. La muestra es independiente. No actives simultáneamente el antiguo complemento de dominio, el modo aula y el asistente. Si usabas el complemento anterior, detén Caddy o ejecuta `python3 dominio.py detener` en Linux desde la carpeta dominio. Para volver del modo aula usa `ppddand local --completa`.
+
+1. Elige Red-y-acceso.bat → 1, `ppddand red` o Administración → Sistema → Red y acceso. En una instalación sin escritorio abre el HTML en otro ordenador y lleva el JSON al servidor. El archivo incluye direcciones de red. Custódialo sin credenciales.
+2. Inicia el entorno completo, configura administración y recuperación. Usa Docker local y Python 3.9 o posterior. En Windows instala Tkinter y Caddy 2.11.4 o posterior en PATH para IP y dominios. En Linux se reutiliza la imagen de Caddy del simulador.
+3. En Windows elige 2 y después 3. En Linux ejecuta `ppddand red diagnostico /ruta/red-ppdd.json` y `ppddand red /ruta/red-ppdd.json`. En el repositorio puedes sustituir `ppddand red` por `python3 dominio/red.py` y anteponer `aplicar` al nombre de archivo. Revisa las direcciones, redes y permisos antes de confirmar. El diagnóstico local no verifica el acceso desde otra red.
+4. Mantén abierta la consola de la pasarela. Ctrl+C la detiene. Reanuda con la opción 4 o `ppddand red reanudar`. Para recuperar el perfil anterior utiliza 5 o `ppddand red anterior`. La opción 8 o `ppddand red local` retira los contenedores del asistente que hayan quedado activos y selecciona local. Los perfiles actual y anterior se guardan en ~/.ppdd-red. No se restauran DNS, certificados o políticas externas.
+5. Comprueba los dos accesos desde sus redes y ensaya la vuelta a local. No uses datos reales durante esta validación.
+
+## Modalidades
+
+- Local. Para uso en el equipo servidor bastan los lanzadores habituales.
+- IP privada. Solo se añade el alumnado en el puerto 9444 por defecto. Gestión sigue en localhost. Reserva la IP del servidor.
+- Dominio interno. Usa dos registros A en el DNS del centro. Con CoreDNS opcional se publica la zona indicada en TCP y UDP 53 de la IP privada. Limita la red con el cortafuegos. Configura el reenvío condicional solo para esa zona. No sustituye al DNS general. Elige una zona exclusiva para el simulador.
+- En IP e interno, con la sesión abierta usa la opción 6 o `ppddand red certificado`. Contrasta la huella de autoridad-red.crt y distribuye únicamente esa autoridad pública a equipos autorizados. No ignores advertencias de certificados.
+- Dominio público con IP privada. Crea dos registros A hacia la IP privada y comprueba su resolución desde el aula. Usa cadena.crt y privada.key en ~/.ppdd-red/certificados, o instala lego v4 y configura en el servidor las variables de tu [proveedor](https://go-acme.github.io/lego/dns/). Usa la opción 7 o `ppddand red emitir /ruta/red-ppdd.json` antes de aplicar. El modo manual pide registros TXT. La emisión y las renovaciones requieren conexión. Programa la revisión de caducidad y vuelve a aplicar el perfil tras renovar. No abras puertos públicos para DNS-01.
+- Servidor externo. DNS público y puertos 80/443 para Caddy. Restringe por IP o VPN y verifica las políticas del centro antes de activar. No uses un proxy intermedio en este modo.
+- Túnel. Instala cloudflared en el servidor. Crea un túnel con gestión local, guarda ~/.cloudflared/UUID.json y configura ambos nombres y las políticas de Cloudflare Access antes de aplicar. Usa el UUID en minúsculas. El asistente genera y valida las rutas hacia los dos portales locales y lanza el conector. No crea el túnel remoto ni sus permisos. Consulta la [documentación](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/configuration-file/).
+
+Usa redes IPv4 sin solapamientos. Separa varias con comas. Si hay una IP de salida compartida, usa una red docente o VPN independiente. No introduzcas secretos en el asistente. Protege las claves y copias locales. Las solicitudes a la autoridad o al proveedor se realizan solo al usar esas opciones. Mantén sin publicar los puertos internos y la base de datos.

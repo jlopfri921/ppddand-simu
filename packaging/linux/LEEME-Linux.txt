@@ -10,7 +10,7 @@ la confianza de certificados del equipo. No ejecutes el lanzador con sudo.
 
 DEBIAN, UBUNTU O LINUX MINT
 Abre una terminal en la carpeta de descarga y ejecuta
-  sudo apt install ./ppddand-simu_1.0.0-8_all.deb
+  sudo apt install ./ppddand-simu_1.0.0-9_all.deb
   ppddand comprobar
   ppddand probar
 
@@ -126,3 +126,11 @@ Comprueba los archivos con sha256sum -c SHA256SUMS-Linux.txt en la carpeta
 que contiene ambos instaladores y esta guía. Consulta las pruebas de la
 revisión en GitHub Actions, flujo Linux installers. Verifica los certificados
 y la conexión desde el navegador del equipo de destino antes del piloto.
+
+RED Y ACCESO
+Usa ppddand red para abrir el asistente gráfico o Administración → Sistema
+→ Red y acceso. Para aplicar el perfil tras iniciar la instalación completa
+ejecuta ppddand red diagnostico /ruta/red-ppdd.json y después
+ppddand red /ruta/red-ppdd.json. Detén la sesión con Ctrl+C antes de
+cambiar de perfil. ppddand red anterior recupera el anterior.
+Consulta ppddand-simu/dominio/RED.md. No combines el asistente con aula.

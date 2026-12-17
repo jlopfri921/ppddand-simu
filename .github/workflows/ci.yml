@@ -119,6 +119,8 @@ jobs:
           done
           test "$(curl -sS --cacert /tmp/ppdd-student-ca.crt -o /dev/null -w '%{http_code}' https://localhost:8444/api/student/me)" = 401
           curl -fsS --cacert /tmp/ppdd-student-ca.crt https://localhost:8444/api/public/identity
+      - name: Verify the network wizard in Chromium
+        run: node tests/browser_network.mjs
       - name: Verify grouped rubric builder in Chromium
         timeout-minutes: 5
         env:
