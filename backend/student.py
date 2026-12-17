@@ -22,20 +22,27 @@ class Login(BaseModel):
 def login(body:Login,response:Response):
     cid=int(body.convocation[4:])
     pos=int(body.username.rsplit("-",1)[1])
-    if body.username!=f"SIM{cid}-{pos:02d}" or not 1<=pos<=2147483647:
-        raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
     token=secrets.token_urlsafe(32)
     with psycopg.connect() as conn:
-        c=conn.execute("SELECT individual_start,admission_closed_at,opened_at,duration_minutes FROM convocations WHERE id=%s AND status='open' FOR UPDATE",(cid,)).fetchone()
+        c=conn.execute("SELECT individual_start,admission_closed_at,opened_at,duration_minutes,status FROM convocations WHERE id=%s FOR UPDATE",(cid,)).fetchone()
         if not c:
-            reject_unknown(conn,"student",401,"Credenciales incorrectas o prueba no disponible")
+            reject_unknown(conn,"student",401,"La convocatoria no existe. Comprueba el código SIM de la tarjeta.")
+        if c[4]!="open":
+            reasons={
+                "draft":"La convocatoria aún no está abierta. Espera a que el profesorado abra la prueba.",
+                "closed":"La convocatoria está cerrada. Consulta al profesorado.",
+                "cancelled":"La convocatoria está cancelada. Solicita la tarjeta de la nueva convocatoria."
+            }
+            reject_unknown(conn,"student",401,reasons.get(c[4],"La convocatoria no admite accesos. Consulta al profesorado."))
+        if body.username.split("-")[0]!=f"SIM{cid}":
+            reject_unknown(conn,"student",401,"El usuario no corresponde a esta convocatoria. Usa los datos de una misma tarjeta.")
+        if body.username!=f"SIM{cid}-{pos:02d}" or not 1<=pos<=2147483647:
+            reject_unknown(conn,"student",401,"El usuario no existe en esta convocatoria. Revisa el número de plaza.")
         p=conn.execute("""SELECT password_hash,locked,effective_deadline,submitted_at,started_at,
             custom_duration_minutes,extra_time_seconds,paused_at,resume_remaining_seconds,absent,login_failures,login_blocked_until FROM participants
             WHERE convocation_id=%s AND position=%s FOR UPDATE""",(cid,pos)).fetchone()
         if not p:
-            reject_unknown(conn,"student",401,"Credenciales incorrectas o prueba no disponible")
-        if p[1] or p[3] is not None:
-            raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
+            reject_unknown(conn,"student",401,"El usuario no existe en esta convocatoria. Revisa el número de plaza.")
         guard_now=conn.execute("SELECT clock_timestamp()").fetchone()[0]
         if p[11] and p[11]>guard_now:
             raise HTTPException(429,"Demasiados intentos")
@@ -44,7 +51,11 @@ def login(body:Login,response:Response):
             conn.execute("UPDATE participants SET login_failures=%s,login_blocked_until=%s WHERE convocation_id=%s AND position=%s",
                          (count,guard_now+timedelta(minutes=1) if count>=10 else None,cid,pos))
             conn.commit()
-            raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
+            raise HTTPException(401,"La contraseña de la tarjeta es incorrecta. Revisa las mayúsculas y usa la última tarjeta entregada.")
+        if p[3] is not None:
+            raise HTTPException(401,"Ya has entregado esta prueba. No se puede iniciar de nuevo.")
+        if p[1]:
+            raise HTTPException(401,"Tu acceso está bloqueado. Avisa al profesorado.")
         if p[9]:
             raise HTTPException(409,"Ausencia registrada; consulte al aplicador")
         if p[7] is not None:
@@ -76,7 +87,7 @@ def login(body:Login,response:Response):
             permission=conn.execute("""SELECT id FROM late_admissions WHERE convocation_id=%s AND position=%s
                 AND consumed_at IS NULL AND revoked_at IS NULL FOR UPDATE""",(cid,pos)).fetchone()
             if not c[0] or not permission:
-                raise HTTPException(401,"Admisión cerrada")
+                raise HTTPException(401,"La admisión está cerrada. Solicita al profesorado que revise tu acceso.")
             conn.execute("UPDATE late_admissions SET consumed_at=%s WHERE id=%s",(now,permission[0]))
         from timing import effective_duration_seconds
         if p[8] is not None:
@@ -87,7 +98,7 @@ def login(body:Login,response:Response):
         else:
             due=p[2] or c[2]+timedelta(minutes=c[3])
         if due<=now:
-            raise HTTPException(401,"Credenciales incorrectas o prueba no disponible")
+            raise HTTPException(401,"Se ha agotado el tiempo de tu prueba. Consulta al profesorado.")
         conn.execute("UPDATE participants SET started_at=COALESCE(started_at,%s),last_seen=%s,effective_deadline=%s,resume_remaining_seconds=NULL,login_failures=0,login_blocked_until=NULL WHERE convocation_id=%s AND position=%s",(now,now,due,cid,pos))
         conn.execute("DELETE FROM student_sessions WHERE convocation_id=%s AND position=%s",(cid,pos))
         conn.execute("INSERT INTO student_sessions(token_hash,convocation_id,position,expires_at) VALUES (%s,%s,%s,%s)",(digest(token),cid,pos,due))
