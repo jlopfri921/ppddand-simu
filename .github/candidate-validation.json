@@ -1,6 +1,6 @@
 {
   "candidate": "1.0.0",
-  "revision": "RC1",
+  "revision": "RC2",
   "application_version": "1.0.0",
   "schema": "0064",
   "scope": "synthetic internal validation only",
@@ -52,6 +52,8 @@
       "parts_per_day": 2,
       "parallel_languages": true,
       "technical_examples": true,
+      "paired_cards": true,
+      "standalone_technical_copy": true,
       "educational_requires_publication": true
     },
     "windows_launcher": "scripts/Start-Local.cmd"

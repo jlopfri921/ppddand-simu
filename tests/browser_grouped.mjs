@@ -20,7 +20,7 @@ try {
  let profileImported=null;
 
  let multiSession=true;
- const templateFixture={id:501,created_by:1,title:"Convocatoria visual CI",group_name:"2 ESO A",subject_name:"Francés",part:"Parte 1",purpose:"technical",scheduled_at:"2026-01-01T10:00:00Z",duration_minutes:60,status:"draft",exam_version_id:null,campaign_id:null,visual_template:"modern"};
+ const templateFixture={id:501,card_count:1,created_by:1,title:"Convocatoria visual CI",group_name:"2 ESO A",subject_name:"Francés",part:"Parte 1",purpose:"technical",scheduled_at:"2026-01-01T10:00:00Z",duration_minutes:60,status:"draft",exam_version_id:null,campaign_id:null,visual_template:"modern"};
  let templateWrites=0;
 
  const oldRubric={id:9,version:1,content:{title:"Rúbrica histórica",criteria:[{levels:[{points:"0"},{points:"6"}]}]}};
@@ -36,6 +36,7 @@ try {
   else if(path==="/api/teacher/spaces/manager")data={message:"Gestor"};
   else if(path==="/api/teacher/convocations")data={convocations:multiSession?[templateFixture,{...templateFixture,id:502,status:"open",title:"Otra sesión"}]:[templateFixture]};
   else if(path==="/api/teacher/convocations/501/visual-template"&&method==="PUT"){templateFixture.visual_template=route.request().postDataJSON().visual_template;templateWrites++;data={ok:true,visual_template:templateFixture.visual_template};}
+  else if(path==="/api/teacher/convocations/501/participants"&&method==="GET")data={participants:[{position:1}]};
   else if(path==="/api/teacher/convocations/501/open"&&method==="POST"){templateFixture.status="open";data={ok:true};}
   else if(path==="/api/teacher/bank/questions/inventory")data={subjects:[{id:1,code:"LCL",name:"Lengua CI",active:true},{id:2,code:"MAT",name:"Matemáticas CI",active:true}],counts:{question_entities:5,revisions:8},groups:[{subject_id:1,subject_code:"LCL",subject_name:"Lengua CI",provenance:"teacher_original",review_status:"validated",question_type:"single_choice",question_count:2},{subject_id:1,subject_code:"LCL",subject_name:"Lengua CI",provenance:"released_resource_digitized",review_status:"validated",question_type:"single_choice",question_count:1},{subject_id:1,subject_code:"LCL",subject_name:"Lengua CI",provenance:"ai_assisted_draft",review_status:"draft",question_type:"open_text",question_count:2}]};
   else if(path==="/api/teacher/bank/media/inventory")data={counts:{media_count:3,unique_hashes:2,audio_count:3,unique_audio_hashes:2,reviewed_audio_hashes:1},duplicates:{duplicate_hash_groups:1,duplicate_records:1},groups:[{subject_id:1,subject_code:"LCL",subject_name:"Lengua CI",provenance:"unclassified",review_status:"validated",mime_type:"audio/wav",media_count:2,unique_hashes:1},{subject_id:1,subject_code:"LCL",subject_name:"Lengua CI",provenance:"released_transfer",review_status:"unreviewed",mime_type:"audio/mpeg",media_count:1,unique_hashes:1}]};
