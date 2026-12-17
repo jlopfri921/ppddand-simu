@@ -1,5 +1,6 @@
 {
   "candidate": "1.0.0",
+  "revision": "RC1",
   "application_version": "1.0.0",
   "schema": "0064",
   "scope": "synthetic internal validation only",
@@ -44,6 +45,14 @@
       "questions_per_part": 10,
       "listening": "collective",
       "publication": "manual"
+    },
+    "scheduling": {
+      "entry": "Programar simulacro",
+      "days": [1, 2, 3],
+      "parts_per_day": 2,
+      "parallel_languages": true,
+      "technical_examples": true,
+      "educational_requires_publication": true
     },
     "windows_launcher": "scripts/Start-Local.cmd"
   },

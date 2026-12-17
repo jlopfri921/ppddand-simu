@@ -25,7 +25,7 @@ cp kit/ppddand-simu/LICENSE "$stage/pkg/usr/share/doc/ppddand-simu/copyright"
 cp kit/LEEME-Linux.txt "$stage/pkg/usr/share/doc/ppddand-simu/"
 cat >"$stage/pkg/DEBIAN/control" <<'EOF'
 Package: ppddand-simu
-Version: 1.0.0-5
+Version: 1.0.0-6
 Architecture: all
 Section: education
 Priority: optional
@@ -51,7 +51,7 @@ Categories=Education;
 EOF
 done
 find "$stage/pkg" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
-dpkg-deb --root-owner-group -Zxz -z6 --build "$stage/pkg" "$out/ppddand-simu_1.0.0-5_all.deb"
+dpkg-deb --root-owner-group -Zxz -z6 --build "$stage/pkg" "$out/ppddand-simu_1.0.0-6_all.deb"
 payload=$stage/kit.tar.gz
 tar --sort=name --mtime=@$SOURCE_DATE_EPOCH --owner=0 --group=0 --numeric-owner -czf "$payload" -C kit .
 run=$out/ppddand-simu-1.0.0-linux.run
