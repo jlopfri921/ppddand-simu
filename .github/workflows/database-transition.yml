@@ -1,0 +1,63 @@
+name: Database transition
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - .github/workflows/database-transition.yml
+permissions:
+  contents: read
+jobs:
+  transition:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start isolated source and destination databases
+        run: |
+          set -eu
+          docker run -d --name source-db -e POSTGRES_PASSWORD=ci-only postgres:17
+          docker run -d --name target-db -e POSTGRES_PASSWORD=ci-only postgres:17-alpine
+          for db in source-db target-db; do
+            for i in $(seq 1 60); do
+              if docker exec "$db" pg_isready -h 127.0.0.1 -U postgres; then break; fi
+              sleep 2
+            done
+            docker exec "$db" pg_isready -h 127.0.0.1 -U postgres
+            docker exec "$db" psql -U postgres -v ON_ERROR_STOP=1 -c "SELECT version(); SELECT datname, datlocprovider, datcollate, datctype, datcollversion FROM pg_database WHERE datname=current_database();"
+          done
+      - name: Seed representative synthetic data and export
+        run: |
+          mkdir -p evidence
+          docker exec -i source-db psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE synthetic_students (id integer primary key, name text NOT NULL UNIQUE);
+          CREATE TABLE synthetic_answers (id integer primary key, student_id integer REFERENCES synthetic_students(id), answer jsonb NOT NULL, score numeric(6,2), created_at timestamptz NOT NULL);
+          INSERT INTO synthetic_students VALUES (1,'Álvaro Núñez'),(2,'María Muñoz'),(3,'Íñigo García'),(4,'Ana López');
+          INSERT INTO synthetic_answers VALUES (1,1,'{"respuesta":"España","válida":true}',1.25,'2026-01-01T10:00:00Z'),(2,2,'{"opciones":[1,2],"texto":"¿Qué ocurrió?"}',0.50,'2026-01-01T11:00:00Z');
+          CREATE INDEX synthetic_students_name_idx ON synthetic_students(name);
+          SQL
+          docker exec source-db pg_dump -U postgres -Fc postgres > evidence/source.dump
+          sha256sum evidence/source.dump > evidence/source.dump.sha256
+      - name: Restore into independent destination and compare
+        run: |
+          set -eu
+          docker exec -i target-db pg_restore -U postgres -d postgres --exit-on-error < evidence/source.dump
+          for db in source-db target-db; do
+            docker exec "$db" psql -U postgres -At -v ON_ERROR_STOP=1 -c "SELECT row_to_json(s) FROM synthetic_students s ORDER BY id; SELECT row_to_json(a) FROM synthetic_answers a ORDER BY id;" > "evidence/$db-data.txt"
+            docker exec "$db" psql -U postgres -At -v ON_ERROR_STOP=1 -c "SELECT name FROM synthetic_students ORDER BY name COLLATE \"C\";" > "evidence/$db-order.txt"
+            docker exec "$db" psql -U postgres -At -v ON_ERROR_STOP=1 -c "SELECT name FROM synthetic_students ORDER BY name;" > "evidence/$db-native-order.txt"
+          done
+          diff -u evidence/source-db-data.txt evidence/target-db-data.txt
+          diff -u evidence/source-db-order.txt evidence/target-db-order.txt
+          diff -u evidence/source-db-native-order.txt evidence/target-db-native-order.txt > evidence/native-order-diff.txt || test "$?" -eq 1
+          docker exec target-db psql -U postgres -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM synthetic_students; SELECT count(*) FROM synthetic_answers;"
+          echo "Logical data and explicit C ordering match."
+      - name: Cleanup isolated databases
+        if: always()
+        run: docker rm -f source-db target-db || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: database-transition
+          path: evidence/
+          retention-days: 30

@@ -1,0 +1,225 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify backend architecture and packaging
+        run: python3 tests/test_backend_architecture.py
+      - name: Verify individual timing and capacity policies
+        run: python3 tests/test_timing.py
+      - name: Released resource inventory security
+        run: python3 tests/test_released_inventory.py
+      - name: Install private resource pipeline test dependencies
+        run: |
+          python3 -m pip install pypdf==5.4.0 Pillow==11.3.0
+          # Only Ubuntu's signed distribution repositories are needed here.
+          # Avoid unrelated runner vendor repositories (Microsoft returned 403).
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends ffmpeg
+      - name: Verify private released resource pipeline
+        run: python3 tests/test_released_pipeline.py
+      - name: Build and start
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose up --build -d
+      - name: Verify private media rendering and tamper rejection
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose run --rm --no-deps -T backend python - < tests/test_private_preview.py
+      - name: Verify database configuration and redacted URL
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose run --rm --no-deps -T backend python - < tests/test_database_config.py
+      - name: Verify validation error privacy
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose run --rm --no-deps -T backend python - < tests/test_validation_privacy.py
+      - name: Verify teacher role policy matrix
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose run --rm --no-deps -T backend python - < tests/test_teacher_roles.py
+      - name: Verify concurrent teacher session revocation
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose run --rm --no-deps -T backend python - < tests/test_teacher_concurrency.py
+      - name: Verify concurrent administrative credential rotation
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose run --rm --no-deps -T backend python - < tests/test_admin_concurrency.py
+      - name: Verify hostile import package rejection
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose run --rm --no-deps -T backend python - < tests/test_import_boundaries.py
+      - name: Verify media normalization boundaries
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose run --rm --no-deps -T backend python - < tests/test_media_boundaries.py
+      - name: Verify positive import roundtrip and atomic rollback
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose run --rm --no-deps -T backend python - < tests/test_import_roundtrip.py
+      - name: Check application version consistency
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re
+          root=pathlib.Path(".")
+          expected=json.loads((root/".github/candidate-validation.json").read_text())["application_version"]
+          package=json.loads((root/"frontend/package.json").read_text())
+          lock=json.loads((root/"frontend/package-lock.json").read_text())
+          app=(root/"backend/app.py").read_text()
+          match=re.search(r'FastAPI\(title="PPDDAND-SIMU", version="([^"]+)"',app)
+          assert match and match.group(1)==expected
+          assert package["version"]==lock["version"]==lock["packages"][""]["version"]==expected
+          print("Application version:",expected)
+          PY
+      - name: Verify registered API and OpenAPI consistency
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose run --rm --no-deps -T backend python - < tests/test_api_architecture.py
+      - name: Verify packaged modules and scoring
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose run --rm --no-deps -T backend python - < tests/question_scoring.py
+      - name: Verify AI provider contracts without external inference
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose run --rm --no-deps -T backend python - < tests/ai_provider.py
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/api/health; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/api/health | python -c 'import json,sys; assert json.load(sys.stdin)["database"]=="postgresql"'
+          curl -fsS http://127.0.0.1:8080/api/spaces | python -c 'import json,sys; assert len(json.load(sys.stdin)["spaces"])==7'
+          curl -fsS http://127.0.0.1:8080/ | grep PPDDAND-SIMU
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Chromium browser test dependencies
+        run: |
+          npm install --prefix tests --no-save --package-lock=false playwright@1.58.2
+          tests/node_modules/.bin/playwright install --with-deps chromium
+      - name: Start isolated student portal and check ingress
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: |
+          set -eu
+          docker compose -f compose.yml -f compose.student.yml up -d --build student_gateway
+          for i in $(seq 1 60); do
+            if docker compose -f compose.yml -f compose.student.yml cp student_gateway:/data/caddy/pki/authorities/local/root.crt /tmp/ppdd-student-ca.crt && curl -fsS --cacert /tmp/ppdd-student-ca.crt https://localhost:8444/api/health; then break; fi
+            sleep 2
+          done
+          curl -fsS --cacert /tmp/ppdd-student-ca.crt https://localhost:8444/ | grep -q 'Acceso a la prueba'
+          for path in /admin /gestion /api/admin/status /api/teacher/me /api/spaces /openapi.json /index.html; do
+            test "$(curl -sS --cacert /tmp/ppdd-student-ca.crt -o /dev/null -w '%{http_code}' "https://localhost:8444$path")" = 404
+          done
+          test "$(curl -sS --cacert /tmp/ppdd-student-ca.crt -o /dev/null -w '%{http_code}' https://localhost:8444/api/student/me)" = 401
+          curl -fsS --cacert /tmp/ppdd-student-ca.crt https://localhost:8444/api/public/identity
+      - name: Verify the network wizard in Chromium
+        run: node tests/browser_network.mjs
+      - name: Verify teaching actions and five-step planner
+        run: node tests/browser_teaching.mjs
+      - name: Verify grouped rubric builder in Chromium
+        timeout-minutes: 5
+        env:
+          BROWSER_BASE_URL: http://127.0.0.1:8080
+        run: node tests/browser_grouped.mjs
+      - name: Verify interface recovery in Chromium
+        timeout-minutes: 3
+        env:
+          BROWSER_BASE_URL: http://127.0.0.1:8080
+        run: node tests/browser_recovery.mjs
+      - name: Verify migrations and seed
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: |
+          curl -fsS http://127.0.0.1:8080/api/catalog/subjects | python -c 'import json,sys; assert {x["code"] for x in json.load(sys.stdin)["subjects"]}=={"LEN","MAT","ENG","FRA"}'
+          docker compose exec -T db psql -U ppdd -d ppdd -v ON_ERROR_STOP=1 -c "SELECT * FROM alembic_version"
+          docker compose restart backend
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/api/catalog/subjects; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/api/catalog/subjects | python -c 'import json,sys; assert len(json.load(sys.stdin)["subjects"])==4'
+      - name: Check admin locked by default
+        run: |
+          curl -fsS http://127.0.0.1:8080/api/admin/status | python -c 'import json,sys; assert not json.load(sys.stdin)["configured"]'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin"}' http://127.0.0.1:8080/api/admin/login)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/admin/me)" = 401
+      - name: Check recovery primitives
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: |
+          docker compose exec -T backend python -c "from recovery import make_codes,write_pdf; from pathlib import Path; c=make_codes(); assert len(set(c))==25 and all(len(x)==32 for x in c); p=Path('/tmp/ci-recovery.pdf'); write_pdf(p,c); assert p.read_bytes().startswith(b'%PDF'); assert p.stat().st_mode & 0o777 == 0o600; p.unlink()"
+      - name: Verify protected institution routes
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/admin/institution)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"start_year":2026}' http://127.0.0.1:8080/api/admin/institution/years)" = 401
+      - name: Verify teacher enrollment protection
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/admin/teachers)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"code":"invalid-code-000000000000000000000000","password":"ci-test-password-2026"}' http://127.0.0.1:8080/api/teacher/activate)" = 400
+      - name: Check teacher access guards
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/teacher/me)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/teacher/spaces/manager)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"idea_id":"missing","password":"invalid"}' http://127.0.0.1:8080/api/teacher/login)" = 401
+      - name: Verify teacher administration write guards
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"idea_id":"test","email":"test@example.invalid","roles":["corrector"]}' http://127.0.0.1:8080/api/admin/teachers)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{"enabled":false,"roles":["corrector"]}' http://127.0.0.1:8080/api/admin/teachers/1/permissions)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/admin/teachers/1/activation)" = 401
+      - name: HTTPS and positive security flow
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+          CI_STUDENT_BROWSER: "1"
+        run: |
+          docker compose -f compose.yml -f compose.https.yml up -d --build
+          for i in $(seq 1 60); do
+            if docker compose -f compose.yml -f compose.https.yml cp gateway:/data/caddy/pki/authorities/local/root.crt /tmp/ppdd-ci-ca.crt && curl -fsS --cacert /tmp/ppdd-ci-ca.crt https://localhost:8443/api/health; then break; fi
+            sleep 2
+          done
+          curl -fsS --cacert /tmp/ppdd-ci-ca.crt https://localhost:8443/api/health
+          python3 tests/test_student_ingress.py https://localhost:8444 /tmp/ppdd-student-ca.crt https://localhost:8443 /tmp/ppdd-ci-ca.crt
+          # Seed an administrator only inside the disposable CI database.
+          CI_ADMIN_PASSWORD=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')
+          docker compose exec -T -e CI_ADMIN_PASSWORD="$CI_ADMIN_PASSWORD" backend python -c "import os,psycopg; from security import hasher; c=psycopg.connect(); c.execute('INSERT INTO admin_credentials(id,password_hash,configured) VALUES (1,%s,true)',(hasher.hash(os.environ['CI_ADMIN_PASSWORD']),)); c.commit(); c.close()"
+          python -m pip install pypdf==5.4.0
+          python tests/security_flow.py https://localhost:8443 /tmp/ppdd-ci-ca.crt "$CI_ADMIN_PASSWORD"
+      - name: Verify separate HTTPS hostnames for student and management
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+          PPDD_SITE: staff.ppdd.test
+          PPDD_STUDENT_SITE: student.ppdd.test
+        run: |
+          set -eu
+          docker compose -f compose.yml -f compose.https.yml -f compose.student.yml up -d --force-recreate gateway student_gateway
+          for i in $(seq 1 60); do
+            if curl -fsS --noproxy '*' --resolve staff.ppdd.test:8443:127.0.0.1 --cacert /tmp/ppdd-ci-ca.crt https://staff.ppdd.test:8443/api/health && curl -fsS --noproxy '*' --resolve student.ppdd.test:8444:127.0.0.1 --cacert /tmp/ppdd-student-ca.crt https://student.ppdd.test:8444/api/health; then break; fi
+            sleep 2
+          done
+          python3 tests/test_distinct_hosts.py /tmp/ppdd-ci-ca.crt /tmp/ppdd-student-ca.crt
+      - name: Verify AI persistence with deterministic inference
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: docker compose exec -T backend python - < tests/ai_persistence.py
+
+      - name: Verify private resource mount persistence
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+        run: sh tests/test_released_mount.sh
+
+      - name: Logs
+        if: always()
+        run: docker compose -f compose.yml -f compose.https.yml logs
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+      - name: Cleanup
+        if: always()
+        run: docker compose -f compose.yml -f compose.https.yml -f compose.student.yml down -v --remove-orphans
+        env:
+          POSTGRES_PASSWORD: ci-only-ephemeral-password

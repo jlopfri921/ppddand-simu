@@ -1,0 +1,47 @@
+name: Backend dependency lock
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - backend/requirements.txt
+      - backend/requirements.lock
+      - .github/workflows/backend-lock.yml
+permissions:
+  contents: read
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve and verify dependencies on Python 3.12
+        run: |
+          docker run --rm -v "$PWD/backend:/src:ro" -v "$RUNNER_TEMP:/out" python:3.12-slim sh -ec '
+            python -m venv /tmp/resolve
+            /tmp/resolve/bin/pip install --disable-pip-version-check -r /src/requirements.txt
+            if [ -f /src/requirements.lock ]; then
+              cp /src/requirements.lock /out/requirements.lock
+            else
+              /tmp/resolve/bin/pip freeze > /out/requirements.lock
+            fi
+            python -m venv /tmp/verify
+            /tmp/verify/bin/pip install --disable-pip-version-check -r /out/requirements.lock
+            /tmp/verify/bin/pip install --disable-pip-version-check --dry-run -r /src/requirements.txt -c /out/requirements.lock
+            /tmp/verify/bin/pip check
+            /tmp/verify/bin/pip freeze > /tmp/verified.lock
+            diff -u /out/requirements.lock /tmp/verified.lock
+            /tmp/verify/bin/python -c "import fastapi, uvicorn, psycopg, sqlalchemy, alembic, argon2, reportlab, PIL; print(\"Backend dependency imports OK\")"
+          '
+      - name: Record lockfile checksum and contents
+        run: |
+          sha256sum "$RUNNER_TEMP/requirements.lock"
+          echo LOCKFILE_BEGIN
+          cat "$RUNNER_TEMP/requirements.lock"
+          echo LOCKFILE_END
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-requirements-lock
+          path: ${{ runner.temp }}/requirements.lock
+          retention-days: 7
+          if-no-files-found: error

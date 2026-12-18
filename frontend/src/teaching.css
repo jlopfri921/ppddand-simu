@@ -1,0 +1,55 @@
+.admin.staff .planning [hidden],.admin.staff .planning[hidden]{display:none!important}
+.teaching-tools,.teaching-tools>div:first-child,.plan-buttons,.daily-next{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.teaching-tools{justify-content:space-between;margin:10px 0 16px}
+.admin.staff .teaching-tools button,.admin.staff .daily-next button,.admin.staff .plan-buttons button:first-child:not(:only-child){margin:0;padding:9px 14px;background:var(--panel);color:var(--accent);border:1px solid var(--line);font-size:.92rem}
+.admin.staff .teaching-tools button[aria-pressed=true],.admin.staff .teaching-tools button[aria-expanded=true]{background:var(--accent);color:var(--panel)}
+.daily-tip,.daily-next{background:var(--tint);padding:16px;border-radius:12px;flex-basis:100%;margin-bottom:10px;overflow-wrap:anywhere}
+.daily-tip p{margin:6px 0}
+.daily-next button{margin-left:auto!important}
+.admin.staff .daily-simple>p:first-child{font-size:clamp(1.25rem,2vw,1.65rem);font-weight:680;letter-spacing:-.025em}
+.daily-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:10px;margin:14px 0}
+.admin.staff .daily-actions button{margin:0;padding:16px;display:flex;gap:13px;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:14px;color:inherit;align-items:center;min-width:0}
+.admin.staff .daily-actions button:hover,.admin.staff .teaching-tools button:hover{border-color:var(--accent);box-shadow:0 3px 12px #163d4012}
+.daily-actions small{display:block;font-weight:400;color:var(--muted);margin-top:5px;font-size:.88rem}
+.admin.staff .daily-simple section,.admin.staff .daily-simple section:has(article:nth-child(3):last-child){display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0}
+.admin.staff .daily-simple section h2{font-size:.91rem;min-width:min(100%,260px)}
+.admin.staff .daily-simple section article{display:block;padding:0;margin:0;border:0;background:transparent;box-shadow:none}
+.admin.staff .daily-simple article :is(h3,p,svg){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0;padding:0}
+.admin.staff .daily-simple article button{background:transparent;color:var(--accent);margin:0;padding:9px 10px;border:1px solid var(--line)}
+.admin.staff .daily-simple article button:hover{background:var(--tint)}
+#plan-progress{scroll-margin:20px;margin-block:12px;color:var(--accent)}
+#plan-progress progress{display:block;width:100%;height:10px;margin-top:8px;accent-color:var(--accent)}
+.admin.staff .planning .plan-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));align-items:start;gap:12px}
+.planning .plan-fields>fieldset,.planning .plan-fields>aside{grid-column:1/-1}
+.admin.staff .planning .plan-fields>p{margin:0}
+.admin.staff .planning fieldset{min-width:0}
+.admin.staff .planning :is(select,input){max-width:100%;min-width:0}
+.admin.staff .planning .plan-buttons{justify-content:flex-end}
+.admin.staff .planning .plan-buttons button{margin:0}
+.admin.staff .planning .day-models>div{min-width:0}
+@media(max-width:600px){.admin.staff .daily-simple section h2{width:100%}.admin.staff .teaching-tools button{padding:9px;font-size:.85rem}.daily-actions{gap:7px}.admin.staff .daily-actions button{padding:12px}}
+.admin.staff .teaching-tools.teaching-compact{justify-content:flex-end;margin:6px 0}
+.teaching-compact>div:first-child{margin-right:auto}
+.admin.staff .planning fieldset{border:1px solid var(--line);border-radius:11px;padding:12px}
+.admin.staff .planning>fieldset{border:0;padding:0;margin:0}
+.admin.staff .planning>fieldset>legend{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+.admin.staff .planning fieldset legend{font-weight:650}
+.admin.staff .planning .day-models{gap:6px 18px;margin-block:8px}
+.admin.staff .planning .day-models :is(section,h4,label){margin-block:3px}
+.admin.staff .planning .day-models h4{font-size:.92rem;color:var(--muted)}
+.admin.staff .planning .plan-fields>fieldset{display:flex;flex-wrap:wrap;gap:8px 24px}
+.admin.staff .planning #plan-progress{margin-top:0}
+.admin.staff .planning [role=status]:empty{display:none}
+.admin.staff .work-page[data-page=plan] h2{margin-block:6px 12px}
+.admin.staff .work-page[data-page=plan] form.planning{padding:16px}
+.admin.staff .planning .plan-fields>fieldset label{margin:0}
+@media(min-width:950px){.admin.staff .planning.by-step>fieldset:has(.day-models:not([hidden])){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.admin.staff .planning.by-step>fieldset> :not(.day-models){grid-column:1/-1}
+.admin.staff .planning.by-step .day-models{grid-template-columns:minmax(0,1fr)!important;align-content:start}
+.admin.staff .work-page[data-page=bank] form>fieldset:first-of-type{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+}
+@media(min-width:950px){
+.admin.staff .planning.by-step[data-days="2"]>fieldset:has(.day-models:not([hidden])){grid-template-columns:repeat(2,minmax(0,1fr))}
+.admin.staff .planning.by-step[data-days="1"]>fieldset:has(.day-models:not([hidden])){grid-template-columns:minmax(0,1fr)}
+.admin.staff .planning.by-step[data-days="1"] .day-models{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+}

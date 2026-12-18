@@ -1,0 +1,238 @@
+name: Container inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - .github/candidate-validation.json
+      - deploy/Dockerfile.caddy
+      - deploy/Dockerfile.postgres
+      - backend/Dockerfile
+      - backend/.dockerignore
+      - frontend/Dockerfile
+      - frontend/Dockerfile.student
+      - compose.student.yml
+      - frontend/nginx.student.conf
+      - frontend/.dockerignore
+      - 'frontend/scripts/**'
+      - frontend/package.json
+      - frontend/tsconfig.json
+      - backend/requirements.lock
+      - frontend/package-lock.json
+      - compose.yml
+      - compose.https.yml
+      - compose.released.yml
+      - .github/workflows/container-inventory.yml
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      POSTGRES_PASSWORD: inventory-only-not-for-production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and resolve runtime images
+        run: |
+          mkdir -p container-evidence
+          docker compose -f compose.yml -f compose.https.yml -f compose.student.yml config --images > container-evidence/images.txt
+          docker compose -f compose.yml -f compose.https.yml -f compose.student.yml config --format json > "$RUNNER_TEMP/compose-inventory.json"
+          docker compose -f compose.yml -f compose.https.yml -f compose.student.yml build --pull db backend frontend gateway student_frontend
+      - name: Check runtime application paths for private resource files
+        run: |
+          set -euo pipefail
+          for service in db gateway backend frontend student_frontend; do
+            image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"][sys.argv[2]].get("image") or d["name"]+"-"+sys.argv[2])' "$RUNNER_TEMP/compose-inventory.json" "$service")
+            docker run --rm --user 0 --entrypoint sh "$image" -ec '
+              for d in /app /usr/share/nginx/html /srv /opt /data /backups /private-resources /resource-imports /released-private /var/lib/postgresql/data; do
+                if [ -d "$d" ]; then find "$d" -type f; fi
+              done
+            ' | sort -u > "$RUNNER_TEMP/$service-app-paths.txt"
+          done
+          python - <<'PY'
+          import json, pathlib, os
+          summary = []
+          private = {"released-private", "private-resources", "resource-imports", "backups"}
+          extensions = {".zip", ".pdf", ".mp3", ".wav", ".ogg", ".m4a", ".flac", ".aac", ".7z", ".rar", ".dump", ".sqlite", ".sqlite3", ".db", ".tar", ".gz", ".bz2", ".xz"}
+          for service in ("db", "gateway", "backend", "frontend", "student_frontend"):
+              paths = pathlib.Path(os.environ["RUNNER_TEMP"], f"{service}-app-paths.txt").read_text().splitlines()
+              findings = []
+              for path in paths:
+                  p = pathlib.PurePosixPath(path.lower())
+                  if private.intersection(p.parts) or p.suffix in extensions or path.startswith("/var/lib/postgresql/data/"):
+                      findings.append(path)
+              if service in ("backend", "frontend", "student_frontend"):
+                  assert paths, f"No application paths inspected for {service}"
+              record = {"service": service, "paths_checked": len(paths), "findings_count": len(findings)}
+              summary.append(record)
+              print("RESOURCE_IMAGE_REVIEW", json.dumps(record))
+          pathlib.Path("container-evidence/resource-image-review.json").write_text(json.dumps(summary, indent=2)+"\n")
+          if any(r["findings_count"] for r in summary):
+              raise SystemExit("Unexpected resource files in application paths; local inspection required")
+          PY
+      - name: Record actual images and package inventories
+        run: |
+          set -eu
+          for service in db gateway backend frontend student_frontend; do
+            image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"][sys.argv[2]].get("image") or d["name"]+"-"+sys.argv[2])' "$RUNNER_TEMP/compose-inventory.json" "$service")
+            echo "Inspecting $service: $image"
+            docker image inspect "$image" --format "{{.Id}} {{.Size}} {{.Os}}/{{.Architecture}} {{.Config.User}}"
+            docker image inspect "$image" --format '{{json .}}' > "container-evidence/$service-image.json"
+            docker run --rm --entrypoint sh "$image" -ec '
+              cat /etc/os-release
+              if command -v dpkg-query >/dev/null; then dpkg-query -W
+              elif command -v apk >/dev/null; then apk info -v
+              else echo "Unsupported package manager" >&2; exit 1; fi
+            ' > "container-evidence/$service-packages.txt"
+            docker run --rm --entrypoint sh "$image" -c '
+              for d in /usr/share/doc /usr/share/licenses /usr/local/lib/python3.12/site-packages; do
+                if [ -d "$d" ]; then find "$d" -type f \( -iname "copyright" -o -iname "license*" -o -iname "notice*" \); fi
+              done
+              true
+            ' > "container-evidence/$service-license-paths.txt"
+            echo "$service: $(wc -l < "container-evidence/$service-packages.txt") package inventory lines"
+          done
+      - name: Collect runtime package license metadata and original notices
+        run: |
+          set -eu
+          for service in db gateway backend frontend student_frontend; do
+            image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"][sys.argv[2]].get("image") or d["name"]+"-"+sys.argv[2])' "$RUNNER_TEMP/compose-inventory.json" "$service")
+            docker run --rm --entrypoint sh "$image" -ec 'cat /lib/apk/db/installed' > "container-evidence/$service-apk-installed.txt"
+            docker run --rm --entrypoint sh "$image" -ec '
+              for d in /usr/share/doc /usr/share/licenses /usr/local/share/doc /usr/local/share/licenses /usr/local/lib/python3.12/site-packages; do
+                if [ -d "$d" ]; then find "$d" -type f \( -iname "copyright*" -o -iname "license*" -o -iname "licence*" -o -iname "copying*" -o -iname "notice*" -o -iname "authors*" -o -ipath "*/licenses/*" \); fi
+              done
+            ' | sort -u > "container-evidence/$service-notice-paths.txt"
+            if [ -s "container-evidence/$service-notice-paths.txt" ]; then
+              docker run --rm -i --entrypoint sh "$image" -ec 'tar -cf - -T -' < "container-evidence/$service-notice-paths.txt" > "container-evidence/$service-notices.tar"
+            else
+              echo "$service: no original notice files found in searched runtime paths; review required"
+              tar -cf "container-evidence/$service-notices.tar" --files-from /dev/null
+            fi
+          done
+          python - <<'PY'
+          import json, pathlib, hashlib, tarfile
+          root = pathlib.Path("container-evidence")
+          summary = []
+          for service in ("db", "gateway", "backend", "frontend", "student_frontend"):
+              records = []
+              for block in (root / f"{service}-apk-installed.txt").read_text().split("\n\n"):
+                  fields = dict(line.split(":", 1) for line in block.splitlines() if ":" in line)
+                  if "P" in fields:
+                      records.append({"package": fields["P"], "version": fields.get("V"), "license": fields.get("L"), "origin": fields.get("o"), "architecture": fields.get("A")})
+              assert records, f"No APK metadata for {service}"
+              notices = []
+              with tarfile.open(root / f"{service}-notices.tar") as archive:
+                  for member in archive:
+                      if member.isfile():
+                          notices.append({"path": member.name, "sha256": hashlib.sha256(archive.extractfile(member).read()).hexdigest()})
+              missing = [r["package"] for r in records if not r["license"]]
+              (root / f"{service}-license-inventory.json").write_text(json.dumps({"packages": records, "notice_files": notices, "missing_license_metadata": missing}, indent=2)+"\n")
+              summary.append({"service": service, "packages": len(records), "notice_files": len(notices), "missing_license_metadata": missing})
+              print("LICENSE_INVENTORY", json.dumps(summary[-1]))
+          (root / "license-summary.json").write_text(json.dumps(summary, indent=2)+"\n")
+          PY
+      - name: Trace backend runtime dependencies
+        run: |
+          image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"]["backend"].get("image") or d["name"]+"-backend")' "$RUNNER_TEMP/compose-inventory.json")
+          docker run --rm --entrypoint sh "$image" -ec '
+            if command -v dpkg-query >/dev/null; then
+              for package in libmbedcrypto16 libxml2; do
+                dpkg-query -W "$package" || true
+                apt-cache rdepends --installed "$package" || true
+              done
+            else
+              apk info -v
+            fi
+            ldd "$(command -v ffmpeg)"
+            ldd "$(command -v pdftoppm)"
+          ' > container-evidence/backend-dependency-trace.txt
+          cat container-evidence/backend-dependency-trace.txt
+      - name: Record actual copyleft component build and linkage evidence
+        run: |
+          set -eu
+          image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"]["backend"].get("image") or d["name"]+"-backend")' "$RUNNER_TEMP/compose-inventory.json")
+          docker run --rm --entrypoint sh "$image" -ec '
+            ffmpeg -version
+            ffmpeg -buildconf
+            ffmpeg -L
+            pdftoppm -v 2>&1
+            python -c "import psycopg, psycopg.pq; print(psycopg.__version__, psycopg.pq.__impl__, psycopg.pq.version())"
+            find /usr/local/lib/python3.12/site-packages -path "*psycopg*" -name "*.so*" -type f -print
+          ' > container-evidence/backend-copyleft-build.txt
+      - name: Trace database critical components
+        run: |
+          image=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["services"]["db"]["image"])' "$RUNNER_TEMP/compose-inventory.json")
+          docker run --rm --entrypoint sh "$image" -ec '
+            if command -v dpkg-query >/dev/null; then
+              dpkg-query -W libxml2
+              apt-cache rdepends --installed libxml2
+            else
+              apk info -v
+            fi
+            ldd "$(command -v postgres)"
+            echo "=== Executable inventory ==="
+            for dir in /usr/local/bin /usr/lib/postgresql; do
+              if [ -d "$dir" ]; then find "$dir" -type f -executable; fi
+            done
+            command -v postgres
+            command -v gosu
+            if [ "$(readlink -f "$(command -v gosu)")" = "$(command -v su-exec || true)" ]; then
+              apk info -v su-exec
+              test "$(gosu postgres id -u)" = "$(id -u postgres)"
+              test "$(gosu postgres id -g)" = "$(id -g postgres)"
+            else
+              gosu --version
+            fi
+          ' > container-evidence/db-dependency-trace.txt
+          cat container-evidence/db-dependency-trace.txt
+
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.69.3
+      - name: Scan runtime images
+        run: |
+          set -eu
+          trivy --version > container-evidence/trivy-version.txt
+          for service in db gateway backend frontend student_frontend; do
+            image=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["services"][sys.argv[2]].get("image") or d["name"]+"-"+sys.argv[2])' "$RUNNER_TEMP/compose-inventory.json" "$service")
+            trivy image --image-src docker --scanners vuln --list-all-pkgs --format json --exit-code 0 --timeout 5m --output "container-evidence/$service-trivy.json" "$image"
+          done
+          python - <<'PY'
+          import json, pathlib, collections
+          failed = False
+          for service in ("db", "gateway", "backend", "frontend", "student_frontend"):
+              data = json.loads(pathlib.Path(f"container-evidence/{service}-trivy.json").read_text())
+              if not data.get("Results"):
+                  raise RuntimeError(f"No scan results for {service}")
+              os_packages = sum(len(result.get("Packages") or []) for result in data["Results"] if result.get("Class") == "os-pkgs")
+              if not os_packages:
+                  raise RuntimeError(f"No OS package coverage for {service}")
+              print(service, "OS package count:", os_packages)
+              findings = [v for result in data["Results"] for v in (result.get("Vulnerabilities") or [])]
+              counts = collections.Counter(v["Severity"] for v in findings)
+              print(service, "severity counts:", dict(counts))
+              for result in data["Results"]:
+                  for v in (result.get("Vulnerabilities") or []):
+                      print("FINDING_DETAIL", json.dumps({"service":service,"target":result.get("Target"),"type":result.get("Type"),"id":v["VulnerabilityID"],"package":v["PkgName"],"installed":v.get("InstalledVersion"),"fixed":v.get("FixedVersion"),"severity":v["Severity"],"status":v.get("Status"),"url":v.get("PrimaryURL")}, ensure_ascii=True))
+              for v in findings:
+                  if v["Severity"] in ("HIGH", "CRITICAL"):
+                      print(service, v["VulnerabilityID"], v["PkgName"], v["InstalledVersion"], "fixed:", v.get("FixedVersion",""), v["Severity"])
+                      failed = True
+          raise SystemExit(int(failed))
+          PY
+      - name: Record evidence integrity
+        if: always()
+        run: |
+          if [ -d container-evidence ]; then
+            (cd container-evidence && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: container-inventory
+          path: container-evidence/
+          retention-days: 30
+          if-no-files-found: error

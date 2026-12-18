@@ -1,0 +1,88 @@
+name: Two HTTPS subdomains
+on:
+  push:
+    paths:
+      - dominio/**
+      - .github/workflows/domain.yml
+      - deploy/**
+      - compose*.yml
+      - .github/candidate-validation.json
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  domain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      COMPOSE_PROJECT_NAME: ppdd-domain-ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build full local installation
+        run: |
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)" > .env
+          docker compose -f compose.yml -f compose.https.yml -f compose.student.yml up -d --build
+      - name: Route both hosts on port 443 and deny access across roles
+        run: |
+          set -eu
+          echo '127.0.0.1 gestion.centro.test prueba.centro.test' | sudo tee -a /etc/hosts
+          for i in {1..70}; do
+            if docker compose -f compose.yml -f compose.https.yml -f compose.student.yml cp gateway:/data/caddy/pki/authorities/local/root.crt /tmp/staff.crt && curl --cacert /tmp/staff.crt -fsS https://localhost:8443/api/health; then break; fi
+            sleep 2
+          done
+          cd dominio
+          python3 dominio.py configurar --gestion gestion.centro.test --alumnado prueba.centro.test --red-gestion 127.0.0.1 --red-alumnado 127.0.0.1 --tls interno
+          python3 dominio.py iniciar
+          python3 dominio.py certificado
+          ca="$HOME/.ppdd-dominio/autoridad-dominio.crt"
+          python3 comprobar.py gestion gestion.centro.test --ca "$ca"
+          python3 comprobar.py alumnado prueba.centro.test --ca "$ca"
+          test "$(curl -sS --cacert "$ca" -H 'Origin: https://prueba.centro.test' -o /dev/null -w '%{http_code}' https://gestion.centro.test/api/health)" = 403
+          test "$(curl -sS --cacert "$ca" --interface 127.0.0.2 -o /dev/null -w '%{http_code}' https://gestion.centro.test/)" = 403
+          python3 dominio.py detener
+          curl -fsS --cacert "$HOME/.ppdd-dominio/ca-8443.crt" https://localhost:8443/api/health
+          curl -fsS --cacert "$HOME/.ppdd-dominio/ca-8444.crt" https://localhost:8444/api/health
+          python3 dominio.py configurar --gestion gestion.centro.es --alumnado prueba.centro.es --red-gestion 192.0.2.1 --red-alumnado 192.0.2.2 --tls automatico
+          docker run --rm --network none -v "$HOME/.ppdd-dominio:/cfg:ro" -w /cfg ppddand-simu-gateway:local caddy validate --config Caddyfile
+      - name: Test profile wizard against local gateways
+        run: |
+          set -eu
+          cd dominio
+          python3 test_red.py
+          ip=$(hostname -I | cut -d' ' -f1)
+          printf '{"mode":"ip","ip":"%s","ra":"%s"}' "$ip" "$ip" > /tmp/lan.json
+          python3 red.py diagnostico /tmp/lan.json
+          printf 's\n' | python3 -u red.py aplicar /tmp/lan.json &
+          pid=$!
+          for i in {1..30}; do
+            test -f "$HOME/.ppdd-red/actual.json" && break
+            sleep 1
+          done
+          python3 red.py certificado
+          ca="$HOME/.ppdd-red/autoridad-red.crt"
+          curl --noproxy '*' -fsS --cacert "$ca" "https://$ip:9444/api/health"
+          test "$(curl --noproxy '*' -sS --cacert "$ca" -o /dev/null -w '%{http_code}' "https://$ip:9444/api/admin/status")" = 404
+          docker stop ppdd-red-run
+          wait "$pid" || true
+          printf 's\n' | python3 red.py anterior
+          grep -q local "$HOME/.ppdd-red/actual.json"
+          curl -fsS --cacert "$HOME/.ppdd-dominio/ca-8443.crt" https://localhost:8443/api/health
+      - if: failure()
+        run: docker logs ppdd-dominio-https || true
+  windows-menu:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate menu and address rules on Windows
+        shell: cmd
+        run: |
+          python dominio\test_red.py || exit /b 1
+          python dominio\test_config.py || exit /b 1
+          >choice.txt echo 5
+          call dominio\Dominio-Windows.bat <choice.txt >menu.txt
+          findstr /C:"Acceso por dominio" menu.txt || exit /b 1

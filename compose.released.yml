@@ -1,0 +1,11 @@
+services:
+  backend:
+    environment:
+      RELEASED_PRIVATE_ROOT: /srv/released-private
+    volumes:
+      - type: bind
+        source: ${RELEASED_HOST_DIRECTORY:?Set RELEASED_HOST_DIRECTORY to an existing private absolute directory}
+        target: /srv/released-private
+        read_only: true
+        bind:
+          create_host_path: false

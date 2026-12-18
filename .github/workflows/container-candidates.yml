@@ -1,0 +1,98 @@
+name: Container candidates
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - .github/workflows/container-candidates.yml
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: backend-alpine
+            base: python:3.12-alpine
+            dockerfile: backend/Dockerfile
+            context: backend
+          - service: db-alpine
+            base: postgres:17-alpine
+            dockerfile: deploy/Dockerfile.postgres
+            context: deploy
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build isolated candidate
+        env:
+          BASE: ${{ matrix.base }}
+          FILE: ${{ matrix.dockerfile }}
+          CONTEXT: ${{ matrix.context }}
+          SERVICE: ${{ matrix.service }}
+        run: |
+          mkdir -p evidence
+          sed "1s|^FROM .*|FROM $BASE|" "$FILE" > "$RUNNER_TEMP/Dockerfile.candidate"
+          if [ "$SERVICE" = backend-alpine ]; then
+            python - <<'PY'
+          import os, pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"Dockerfile.candidate"
+          s=p.read_text()
+          s=s.replace("apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends ffmpeg poppler-utils && rm -rf /var/lib/apt/lists/*","apk upgrade --no-cache && apk add --no-cache ffmpeg poppler-utils")
+          s=s.replace("useradd --system --uid 10001 app","adduser -S -D -u 10001 app")
+          assert "apt-get" not in s and "useradd" not in s
+          p.write_text(s)
+          PY
+          fi
+          if [ "$SERVICE" = db-alpine ]; then
+            sed -i 's|RUN apt-get update .*|RUN apk upgrade --no-cache|' "$RUNNER_TEMP/Dockerfile.candidate"
+          fi
+          docker build --pull -f "$RUNNER_TEMP/Dockerfile.candidate" -t ppdd-candidate:local "$CONTEXT"
+          docker image inspect ppdd-candidate:local > evidence/image.json
+          docker run --rm --entrypoint sh ppdd-candidate:local -ec 'cat /etc/os-release; if command -v dpkg-query >/dev/null; then dpkg-query -W; else apk info -v; fi' > evidence/packages.txt
+      - name: Backend capability smoke test
+        if: startsWith(matrix.service, 'backend')
+        run: |
+          docker run --rm --entrypoint sh ppdd-candidate:local -ec 'pip check; ffmpeg -version; pdftoppm -v; python -c "import fastapi, PIL, psycopg, reportlab"'
+          docker run --rm --entrypoint sh ppdd-candidate:local -ec 'ffmpeg -v error -f lavfi -i sine=frequency=440:duration=1 -y /tmp/sample.wav; ffmpeg -v error -i /tmp/sample.wav -y /tmp/sample.mp3; python -c "from reportlab.pdfgen import canvas; c=canvas.Canvas(\"/tmp/sample.pdf\"); c.drawString(10,10,\"test\"); c.save()"; pdftoppm -singlefile -png /tmp/sample.pdf /tmp/sample; test -s /tmp/sample.png; test -s /tmp/sample.mp3'
+      - name: Database capability smoke test
+        if: matrix.service == 'db-alpine'
+        run: |
+          docker run -d --name ppdd-candidate-db -e POSTGRES_PASSWORD=ci-only ppdd-candidate:local
+          trap 'docker rm -f ppdd-candidate-db' EXIT
+          for i in $(seq 1 60); do
+            if docker exec ppdd-candidate-db pg_isready -h 127.0.0.1 -U postgres; then break; fi
+            sleep 2
+          done
+          docker exec ppdd-candidate-db psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE TABLE candidate_check (id integer primary key); INSERT INTO candidate_check VALUES (1); SELECT * FROM candidate_check;"
+          docker exec ppdd-candidate-db pg_dump -U postgres -Fc postgres > evidence/sample.dump
+          docker exec ppdd-candidate-db createdb -U postgres restored
+          docker exec -i ppdd-candidate-db pg_restore -U postgres -d restored --exit-on-error < evidence/sample.dump
+          test "$(docker exec ppdd-candidate-db psql -U postgres -d restored -Atc 'SELECT id FROM candidate_check')" = 1
+          docker exec ppdd-candidate-db psql -U postgres -c "SHOW server_encoding; SELECT datname, datlocprovider, datcollate, datctype, datcollversion FROM pg_database WHERE datname=current_database();"
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
+        with:
+          version: v0.69.3
+      - name: Scan and summarize candidate
+        run: |
+          trivy image --image-src docker --scanners vuln --format json --exit-code 0 --timeout 5m --output evidence/trivy.json ppdd-candidate:local
+          python - <<'PY'
+          import json, collections
+          data=json.load(open("evidence/trivy.json"))
+          assert data.get("Results")
+          findings=[v for r in data["Results"] for v in (r.get("Vulnerabilities") or [])]
+          print("Candidate severity counts:", dict(collections.Counter(v["Severity"] for v in findings)))
+          for result in data["Results"]:
+              print("Scan target:", result.get("Target"), result.get("Type"))
+          for v in findings:
+              if v["Severity"] in ("HIGH","CRITICAL"):
+                  print(v["VulnerabilityID"],v["PkgName"],v["InstalledVersion"],"fixed:",v.get("FixedVersion",""),v["Severity"])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-${{ matrix.service }}
+          path: evidence/
+          retention-days: 30
+          if-no-files-found: error

@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "code": "DEMO-FRA-01",
+  "title": "Francés · ejemplo de importación",
+  "instructions": "Lea el estímulo y responda. Material sintético no oficial.",
+  "duration_minutes": 15,
+  "mode": "training",
+  "result_scale": 100,
+  "package": {
+    "schema_version": 2,
+    "subject_code": "FRA",
+    "rights_confirmed": true,
+    "stimuli": {},
+    "rubrics": {
+      "r1": {
+        "title": "Justificación de la respuesta",
+        "criteria": [
+          {
+            "title": "Precisión y explicación",
+            "levels": [
+              {
+                "label": "Insuficiente",
+                "descriptor": "No responde correctamente.",
+                "points": 0
+              },
+              {
+                "label": "Parcial",
+                "descriptor": "Respuesta parcialmente correcta o incompleta.",
+                "points": 1
+              },
+              {
+                "label": "Completa",
+                "descriptor": "Ils apportent un livre et discutent ensemble.",
+                "points": 2
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "questions": [
+      {
+        "question": {
+          "title": "Interpretación",
+          "prompt": "Quand se réunit le club ?",
+          "stimulus": "Le club de lecture se réunit le mercredi à seize heures. Les élèves apportent un livre et discutent ensemble.",
+          "type": "single_choice",
+          "options": [
+            "Le mercredi",
+            "Le lundi",
+            "Le vendredi"
+          ],
+          "correct_index": 0,
+          "points": 1,
+          "curriculum": {
+            "profile": "2.º ESO · ejemplo sintético",
+            "skill": "Comprensión escrita",
+            "mapping_basis": "teacher_estimate",
+            "assessment_criteria": [
+              "Interpretar información y justificar la respuesta"
+            ],
+            "cognitive_processes": [
+              "Comprensión",
+              "Aplicación"
+            ]
+          },
+          "difficulty": "basic",
+          "difficulty_basis": "teacher_estimate",
+          "source_note": "Ejemplo sintético original no oficial"
+        }
+      },
+      {
+        "question": {
+          "title": "Justificación",
+          "prompt": "Explique ce que font les élèves au club.",
+          "stimulus": "Le club de lecture se réunit le mercredi à seize heures. Les élèves apportent un livre et discutent ensemble.",
+          "type": "open_text",
+          "points": 2,
+          "curriculum": {
+            "profile": "2.º ESO · ejemplo sintético",
+            "skill": "Comprensión escrita",
+            "mapping_basis": "teacher_estimate",
+            "assessment_criteria": [
+              "Interpretar información y justificar la respuesta"
+            ],
+            "cognitive_processes": [
+              "Comprensión",
+              "Aplicación"
+            ]
+          },
+          "difficulty": "intermediate",
+          "difficulty_basis": "teacher_estimate",
+          "source_note": "Ejemplo sintético original no oficial"
+        },
+        "rubric_key": "r1"
+      }
+    ]
+  },
+  "units": [
+    {
+      "title": "Le club de lecture",
+      "question_positions": [
+        0,
+        1
+      ]
+    }
+  ]
+}

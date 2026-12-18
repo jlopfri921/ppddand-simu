@@ -1,0 +1,74 @@
+name: Configuration review
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - 'compose*.yml'
+      - .env.example
+      - .gitignore
+      - .github/workflows/configuration-review.yml
+permissions:
+  contents: read
+jobs:
+  configuration:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check secret and private-file defaults
+        run: |
+          set -euo pipefail
+          test ! -f .env
+          for path in .env .env.production backups/test.dump data/private.json tls.key tls.pem; do
+            git check-ignore -q "$path"
+          done
+          git ls-files --error-unmatch .env.example
+          if env -u POSTGRES_PASSWORD docker compose --env-file /dev/null config --quiet > "$RUNNER_TEMP/missing-secret.log" 2>&1; then
+            echo "Missing database secret unexpectedly accepted" >&2
+            exit 1
+          fi
+          grep -F 'POSTGRES_PASSWORD' "$RUNNER_TEMP/missing-secret.log"
+      - name: Review default and optional deployment profiles
+        env:
+          POSTGRES_PASSWORD: synthetic-ci-only
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          docker compose --env-file /dev/null config --format json > "$RUNNER_TEMP/base.json"
+          docker compose --env-file /dev/null -f compose.yml -f compose.https.yml -f compose.ai.yml config --format json > "$RUNNER_TEMP/optional.json"
+          RELEASED_HOST_DIRECTORY="$RUNNER_TEMP/private-resources" docker compose --env-file /dev/null -f compose.yml -f compose.released.yml config --format json > "$RUNNER_TEMP/released.json"
+          python - <<'PY' | tee evidence/configuration.txt
+          import os,json,pathlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          def services(name): return json.loads((root/(name+".json")).read_text())["services"]
+          base=services("base")
+          assert set(base)=={"db","backend","frontend"}
+          assert not base["db"].get("ports") and not base["backend"].get("ports")
+          assert base["frontend"]["ports"][0]["host_ip"]=="127.0.0.1"
+          assert base["db"]["environment"]["POSTGRES_PASSWORD"]==base["backend"]["environment"]["PGPASSWORD"]==os.environ["POSTGRES_PASSWORD"]
+          assert "SIMU_AI_ENABLED" not in base["backend"]["environment"]
+          opt=services("optional")
+          assert str(opt["backend"]["environment"]["SIMU_AI_ENABLED"]).lower()=="false"
+          assert not opt["frontend"].get("ports")
+          assert not opt["db"].get("ports") and not opt["backend"].get("ports")
+          assert opt["gateway"]["ports"][0]["host_ip"]=="127.0.0.1"
+          mount=next(v for v in opt["gateway"]["volumes"] if v["target"]=="/etc/caddy/Caddyfile")
+          assert mount["read_only"]
+          rel=services("released")
+          mount=next(v for v in rel["backend"]["volumes"] if v["target"]=="/srv/released-private")
+          assert mount["type"]=="bind" and mount["read_only"] and mount.get("bind",{}).get("create_host_path",False) is False
+          assert rel["backend"]["environment"]["RELEASED_PRIVATE_ROOT"]==mount["target"]
+          # Compose may omit false-valued properties in normalized JSON.
+          assert "create_host_path: false" in pathlib.Path("compose.released.yml").read_text().splitlines()[-1].strip()
+          print("Secret requirement, optional AI defaults, HTTPS configuration and private resource mount verified.")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: configuration-review
+          path: evidence/
+          retention-days: 30

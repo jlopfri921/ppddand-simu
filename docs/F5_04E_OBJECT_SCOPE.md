@@ -1,0 +1,9 @@
+# F5.04e — Alcance de objetos y recursos
+
+Base deffee640091d9b8d858899e6cad650c4a87af9a. Inspección estática de convocations.py, student.py, media.py y controles de titularidad documentados en F5.04b-d.
+
+Controles localizados: accessible/supervision_access para convocatoria; consultas de participantes por convocatoria y posición; resolve_incident por id y convocatoria; recover_listening comprueba reproducción e incidencia de la misma convocatoria, ámbito y orden temporal; finish_external delimita reproducción por convocatoria. Exportaciones de audio comprueban política de versión y unidad; hoja de reparto no incluye contraseñas ni diagnósticos. El banco multimedia es compartido por gestores. La API estudiantil usa sesión para determinar convocatoria y participante y construye una proyección de preguntas sin claves explícitas.
+
+Pendientes: OBJ01 verificar todas las delegaciones de autorización de audio y recursos estudiantiles; OBJ02 comprobar proyecciones anidadas de estímulos de unidades, imágenes, tablas y geometrías frente a contenido no permitido (F5.05); OBJ03 comprobar identificadores cruzados de participante, incidencia, reproducción, versión y unidad; OBJ04 distinguir banco compartido de borradores privados; OBJ05 comprobar límites de exportación y no-store; OBJ06 confirmar ausencia de efectos laterales en solicitudes denegadas. No se afirma explotación observada.
+
+Pruebas de aceptación: dos convocatorias sintéticas con participantes e incidencias distintos; aplicador asignado a una sola, corrector asignado a una sola y alumno de cada una. Verificar denegación de recursos ajenos, integridad de datos y éxito de recursos propios. Probar también rol múltiple y sesión revocada. Registrar SHA, estados HTTP y ausencia de modificaciones sin registrar credenciales. Mantener S02/S04 abiertos hasta validación. No modificar main ni publicar.

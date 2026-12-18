@@ -1,0 +1,19 @@
+name: Source package checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths: ['.github/candidate-validation.json', 'tools/build_source_package.py', 'tests/test_source_package.py', '.github/workflows/source-package.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python -m unittest discover -s tests -p test_source_package.py
+      - run: python tools/build_source_package.py --commit "$GITHUB_SHA" --output "$RUNNER_TEMP/ppdd-source-check"
+      - run: cd "$RUNNER_TEMP/ppdd-source-check" && sha256sum -c SHA256SUMS

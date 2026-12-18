@@ -1,0 +1,17 @@
+**
+!Dockerfile
+!requirements.txt
+!requirements.lock
+!*.py
+!alembic.ini
+!migrations/
+!migrations/**
+**/__pycache__/
+**/*.pyc
+**/.env*
+**/*.pdf
+**/*.zip
+**/*.dump
+**/*.pem
+**/*.key
+!starter_*.json

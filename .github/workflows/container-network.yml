@@ -1,0 +1,141 @@
+name: Container network policy
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - .github/candidate-validation.json
+      - 'compose*.yml'
+      - deploy/Dockerfile.postgres
+      - deploy/Dockerfile.caddy
+      - backend/Dockerfile
+      - frontend/Dockerfile
+      - frontend/Dockerfile.student
+      - frontend/.dockerignore
+      - 'frontend/scripts/**'
+      - frontend/package.json
+      - frontend/tsconfig.json
+      - .github/workflows/container-network.yml
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 25
+    env:
+      POSTGRES_PASSWORD: ci-only
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate normalized Compose topology
+        run: |
+          set -eu
+          unset BIND_HOST STUDENT_BIND_HOST HTTPS_PORT STUDENT_HTTPS_PORT HTTP_PORT
+          mkdir -p evidence
+          for mode in http https ai https-ai dual dual-ai; do
+            case "$mode" in
+              http) docker compose config --format json ;;
+              https) docker compose -f compose.yml -f compose.https.yml config --format json ;;
+              ai) docker compose -f compose.yml -f compose.ai.yml config --format json ;;
+              https-ai) docker compose -f compose.yml -f compose.https.yml -f compose.ai.yml config --format json ;;
+              dual) docker compose -f compose.yml -f compose.https.yml -f compose.student.yml config --format json ;;
+              dual-ai) docker compose -f compose.yml -f compose.https.yml -f compose.student.yml -f compose.ai.yml config --format json ;;
+            esac > "$RUNNER_TEMP/$mode.json"
+          done
+          python - <<'PY' | tee evidence/network-policy.txt
+          import os,json,pathlib
+          for mode in ("http","https","ai","https-ai","dual","dual-ai"):
+              d=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/f"{mode}.json").read_text())
+              services=d["services"]
+              dual=mode.startswith("dual")
+              expected="gateway" if "https" in mode or dual else "frontend"
+              expected_services={"db","backend","frontend"} | ({"gateway"} if expected=="gateway" else set()) | ({"student_frontend","student_gateway"} if dual else set())
+              assert set(services)==expected_services
+              published={expected:443 if expected=="gateway" else 80}
+              if dual: published["student_gateway"]=443
+              for name,s in services.items():
+                  assert not s.get("privileged"), (mode,name,"privileged")
+                  assert s.get("network_mode") != "host", (mode,name,"host network")
+                  assert s.get("pid") != "host", (mode,name,"host PID")
+                  assert s.get("ipc") != "host", (mode,name,"host IPC")
+                  assert not s.get("devices"), (mode,name,"unexpected device access")
+                  for mount in s.get("volumes",[]):
+                      source=str(mount.get("source",""))
+                      assert source not in ("/","/var/run/docker.sock","/run/docker.sock","/proc","/sys","/dev"), (mode,name,"sensitive host mount")
+                  ports=s.get("ports",[])
+                  if name in published:
+                      assert len(ports)==1 and ports[0].get("host_ip")=="127.0.0.1", (mode,name,ports)
+                      assert int(ports[0]["target"])==published[name]
+                      if dual: assert int(ports[0]["published"])==(8444 if name=="student_gateway" else 8443)
+                  else:
+                      assert not ports, (mode,name,"unexpected published ports")
+              backend=services["backend"]
+              assert "ALL" in backend.get("cap_drop",[]), (mode,"backend capabilities")
+              assert any(v in ("no-new-privileges:true","no-new-privileges=true") for v in backend.get("security_opt",[])), (mode,"backend privilege escalation")
+              if "ai" in mode:
+                  assert str(services["backend"]["environment"]["SIMU_AI_ENABLED"]).lower()=="false"
+              print(mode+": default port and privilege configuration verified")
+          PY
+      - name: Validate clean installation and effective backend privileges
+        run: |
+          set -eu
+          docker compose up --build -d
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8080/api/health > evidence/health.json; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/api/health > evidence/health.json
+          python -c 'import json; assert json.load(open("evidence/health.json"))["database"]=="postgresql"'
+          docker compose exec -T backend cat /proc/1/status > evidence/backend-process-status.txt
+          python - <<'PY'
+          from pathlib import Path
+          status=dict(line.split(":",1) for line in Path("evidence/backend-process-status.txt").read_text().splitlines() if ":" in line)
+          assert status["Uid"].split()==["10001"]*4
+          assert status["NoNewPrivs"].strip()=="1"
+          for key in ("CapEff","CapPrm","CapBnd","CapAmb"):
+              assert int(status[key].strip(),16)==0, key
+          print("Effective backend UID, capabilities and NoNewPrivs verified")
+          PY
+          docker compose exec -T db psql -U ppdd -d ppdd -v ON_ERROR_STOP=1 -c "SELECT version_num FROM alembic_version;" > evidence/migration-head.txt
+          docker compose exec -T backend python - <<'PY'
+          from alembic.config import Config
+          from alembic.script import ScriptDirectory
+          from alembic.runtime.migration import MigrationContext
+          from db import engine
+          expected=set(ScriptDirectory.from_config(Config("alembic.ini")).get_heads())
+          db_engine=engine()
+          with db_engine.connect() as conn:
+              actual=set(MigrationContext.configure(conn).get_current_heads())
+          db_engine.dispose()
+          assert expected and actual==expected, (actual,expected)
+          print("Database migration heads verified:", sorted(actual))
+          PY
+          docker compose exec -T db sh -ec 'test "$(awk "/^Uid:/{print \$2}" /proc/1/status)" = "$(id -u postgres)"'
+          docker compose exec -T db cat /proc/1/status > evidence/db-process-status.txt
+          docker compose exec -T db id -u postgres > evidence/db-expected-uid.txt
+          python - <<'PY'
+          from pathlib import Path
+          status=dict(line.split(":",1) for line in Path("evidence/db-process-status.txt").read_text().splitlines() if ":" in line)
+          uid=Path("evidence/db-expected-uid.txt").read_text().strip()
+          assert uid!="0" and status["Uid"].split()==[uid]*4
+          for key in ("CapEff","CapPrm","CapAmb"):
+              assert int(status[key].strip(),16)==0, key
+          print("Effective PostgreSQL UID and privileges verified")
+          PY
+          for service in db backend; do
+            cid=$(docker compose ps -q "$service")
+            test -n "$cid"
+            docker inspect "$cid" --format '{{json .HostConfig.PortBindings}}' | python -c 'import json,sys; assert not json.load(sys.stdin)'
+          done
+          curl -fsS http://127.0.0.1:8080/api/catalog/subjects | python -c 'import json,sys; assert {x["code"] for x in json.load(sys.stdin)["subjects"]}=={"LEN","MAT","ENG","FRA"}'
+      - name: Clean up disposable installation
+        if: always()
+        run: docker compose down -v --remove-orphans
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: container-network-policy
+          path: evidence/
+          retention-days: 30

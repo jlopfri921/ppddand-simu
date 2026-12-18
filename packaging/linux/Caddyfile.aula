@@ -1,0 +1,21 @@
+{
+    auto_https disable_redirects
+    default_sni {$PPDD_STUDENT_SITE}
+}
+https://{$PPDD_STUDENT_SITE} {
+    tls internal
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        X-Frame-Options DENY
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        -Server
+    }
+    @classroom remote_ip {$PPDD_CLASS_NETWORK}
+    handle @classroom {
+        reverse_proxy student_frontend:80
+    }
+    handle {
+        respond 403
+    }
+}

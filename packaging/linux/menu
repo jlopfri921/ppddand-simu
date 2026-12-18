@@ -1,0 +1,6 @@
+#!/bin/bash
+cd "$(dirname "$(readlink -f "$0")")" || exit 1
+./ppddand "$@"
+status=$?
+read -r -p "Pulsa Intro para cerrar la terminal. " _ || true
+exit "$status"

@@ -1,0 +1,26 @@
+# Add to compose.yml and compose.https.yml; separate student ingress.
+services:
+  student_frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.student
+    depends_on:
+      - backend
+  student_gateway:
+    image: ppddand-simu-gateway:local
+    build:
+      context: ./deploy
+      dockerfile: Dockerfile.caddy
+    environment:
+      PPDD_STUDENT_SITE: ${PPDD_STUDENT_SITE:-localhost}
+    ports:
+      - "${STUDENT_BIND_HOST:-127.0.0.1}:${STUDENT_HTTPS_PORT:-8444}:443"
+    volumes:
+      - ./deploy/Caddyfile.student:/etc/caddy/Caddyfile:ro
+      - student_caddy_data:/data
+      - student_caddy_config:/config
+    depends_on:
+      - student_frontend
+volumes:
+  student_caddy_data:
+  student_caddy_config:

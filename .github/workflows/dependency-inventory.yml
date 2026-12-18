@@ -1,0 +1,157 @@
+name: Dependency inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - .github/candidate-validation.json
+      - frontend/package.json
+      - frontend/package-lock.json
+      - backend/requirements.txt
+      - backend/requirements.lock
+      - .github/workflows/dependency-inventory.yml
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: mkdir -p inventory
+      - name: npm CycloneDX inventories
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm sbom --sbom-format=cyclonedx --package-lock-only > ../inventory/npm-all.cdx.json
+          npm sbom --sbom-format=cyclonedx --omit=dev --package-lock-only > ../inventory/npm-production.cdx.json
+      - name: Python installed dependency inventory
+        run: |
+          python -m venv "$RUNNER_TEMP/deps"
+          "$RUNNER_TEMP/deps/bin/pip" install -r backend/requirements.txt -c backend/requirements.lock
+          "$RUNNER_TEMP/deps/bin/pip" check
+          "$RUNNER_TEMP/deps/bin/pip" inspect --local > inventory/python-inspect.json
+          python -m venv "$RUNNER_TEMP/sbom"
+          "$RUNNER_TEMP/sbom/bin/pip" install cyclonedx-bom==9.0.2
+          "$RUNNER_TEMP/sbom/bin/cyclonedx-py" environment "$RUNNER_TEMP/deps/bin/python" --output-reproducible -o inventory/python.cdx.json
+      - name: Extract declared licenses and verify inventory coverage
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("inventory")
+          def load(name):
+              return json.loads((p / name).read_text())
+          records = []
+          for name in ("npm-all", "npm-production", "python"):
+              data = load(name + ".cdx.json")
+              assert data["bomFormat"] == "CycloneDX"
+              components = data["components"]
+              assert components
+              print(name, "components:", len(components))
+              for c in components:
+                  records.append({"inventory":name,"name":c["name"],"version":c.get("version"),"purl":c.get("purl"),"declared_licenses":c.get("licenses",[])})
+          lock = pathlib.Path("backend/requirements.lock").read_text().splitlines()
+          expected = {tuple(x.lower().replace("_","-").split("==")) for x in lock if x.strip()}
+          actual = {(c["name"].lower().replace("_","-"),str(c.get("version","")).lower()) for c in load("python.cdx.json")["components"]}
+          assert expected <= actual, expected - actual
+          (p / "declared-licenses.json").write_text(json.dumps(records,ensure_ascii=False,indent=2)+"\n")
+          missing = [r for r in records if not r["declared_licenses"]]
+          print("Entries lacking declared license metadata:",len(missing))
+          for r in records:
+              print("LICENSE", r["inventory"], r["name"], r["version"], json.dumps(r["declared_licenses"], ensure_ascii=False))
+          for r in missing:
+              print(r["inventory"],r["name"],r["version"])
+          PY
+          sha256sum frontend/package-lock.json backend/requirements.lock > inventory/input-sha256.txt
+          sha256sum inventory/*.json > inventory/output-sha256.txt
+      - name: Collect original dependency license and notice files
+        run: |
+          "$RUNNER_TEMP/deps/bin/python" - <<'PY'
+          import hashlib, importlib.metadata as md, json, pathlib, re
+          root = pathlib.Path("inventory/license-evidence")
+          root.mkdir(parents=True, exist_ok=True)
+          manifest = []
+          def is_notice(path):
+              return bool(re.match(r"^(licen[cs]e|copying|notice|copyright|authors)(?:$|[._-])", path.name, re.I))
+          def collect(ecosystem, name, version, base, paths):
+              base = base.resolve()
+              key = hashlib.sha256(f"{ecosystem}:{name}:{version}:{base.name}".encode()).hexdigest()[:20]
+              files = []
+              for path in sorted(set(paths)):
+                  if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(base):
+                      continue
+                  relative = path.resolve().relative_to(base)
+                  data = path.read_bytes()
+                  target = root / ecosystem / key / relative
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(data)
+                  files.append({"original": str(relative), "artifact": str(target.relative_to(root)), "sha256": hashlib.sha256(data).hexdigest()})
+              manifest.append({"ecosystem": ecosystem, "name": name, "version": version, "files": files})
+          frontend = pathlib.Path("frontend").resolve()
+          lock = json.loads((frontend / "package-lock.json").read_text())
+          for location, entry in sorted(lock["packages"].items()):
+              if not location or not location.startswith("node_modules/"):
+                  continue
+              base = frontend / location
+              if not base.is_dir() or not base.resolve().is_relative_to(frontend):
+                  continue
+              metadata = json.loads((base / "package.json").read_text())
+              collect("npm", metadata["name"], metadata["version"], base, [p for p in base.iterdir() if is_notice(p)])
+          for dist in md.distributions():
+              base = pathlib.Path(dist.locate_file("")).resolve()
+              paths = [pathlib.Path(dist.locate_file(p)) for p in (dist.files or []) if is_notice(p) or "licenses" in p.parts]
+              collect("python", dist.metadata["Name"], dist.version, base, paths)
+          (root / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+"\n")
+          missing = [f'{r["ecosystem"]}: {r["name"]} {r["version"]}' for r in manifest if not r["files"]]
+          (root / "missing-notices.json").write_text(json.dumps(missing, indent=2)+"\n")
+          assert manifest and any(r["files"] for r in manifest), "No license evidence collected"
+          print("License evidence:", len(manifest), "installed entries;", len(missing), "without matching notice files (review required)")
+          for entry in missing:
+              print("MISSING_NOTICE", entry)
+          PY
+      - name: Validate notice evidence and prepare portable review index
+        run: |
+          python - <<'PY'
+          import hashlib, json, pathlib
+          root = pathlib.Path("inventory/license-evidence").resolve()
+          manifest = json.loads((root / "manifest.json").read_text())
+          declared = json.loads(pathlib.Path("inventory/declared-licenses.json").read_text())
+          def norm(s):
+              return s.lower().replace("_", "-")
+          production = {(norm(r["name"]), r["version"]) for r in declared if r["inventory"] == "npm-production"}
+          entries = []
+          for record in manifest:
+              key = (norm(record["name"]), record["version"])
+              scope = "python-inventory" if record["ecosystem"] == "python" else "npm-production" if key in production else "npm-build-or-optional"
+              for file in record["files"]:
+                  path = (root / file["artifact"]).resolve()
+                  assert path.is_relative_to(root) and path.is_file(), "Missing or invalid notice path"
+                  assert hashlib.sha256(path.read_bytes()).hexdigest() == file["sha256"], "Notice integrity mismatch"
+              entries.append({"name": record["name"], "version": record["version"], "ecosystem": record["ecosystem"], "scope": scope, "files": record["files"], "review_required": not bool(record["files"])})
+          covered = {(norm(r["name"]), r["version"]) for r in entries if r["scope"] == "npm-production" and r["files"]}
+          missing = sorted(production - covered)
+          result = {"status": "provisional_evidence_not_distribution_approval", "entries": entries, "missing_npm_production_evidence": missing}
+          (root / "review-index.json").write_text(json.dumps(result, ensure_ascii=False, indent=2)+"\n")
+          print("Verified notice files:", sum(len(r["files"]) for r in entries))
+          print("Production npm entries missing evidence:", len(missing))
+          assert not missing, "Production npm notice evidence missing"
+          PY
+          (cd inventory && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Bind evidence to exact revision and verify hashes
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf '%s\n' "$GITHUB_SHA" > inventory/commit.txt
+          (cd inventory && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-inventory
+          path: inventory/
+          retention-days: 30
+          if-no-files-found: error

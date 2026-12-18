@@ -1,0 +1,20 @@
+# Preserve the audited upstream PostgreSQL 17 runtime while removing the
+# superseded Gosu binary from inherited filesystem layers.
+FROM postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67 AS replacement
+RUN apk upgrade --no-cache && apk add --no-cache su-exec && test -x /usr/local/bin/gosu && rm /usr/local/bin/gosu && ln -s "$(command -v su-exec)" /usr/local/bin/gosu
+
+FROM scratch
+COPY --from=replacement / /
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    GOSU_VERSION=1.20 \
+    LANG=en_US.utf8 \
+    PG_MAJOR=17 \
+    PG_VERSION=17.12 \
+    PG_SHA256=9cf136a703d8ee2f83465c43be4e9e8e7930c82b0bfba13be7e2537be769ac55 \
+    PGDATA=/var/lib/postgresql/data
+ENV DOCKER_PG_LLVM_DEPS="llvm22-dev 		clang22"
+VOLUME ["/var/lib/postgresql/data"]
+EXPOSE 5432
+STOPSIGNAL SIGINT
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["postgres"]

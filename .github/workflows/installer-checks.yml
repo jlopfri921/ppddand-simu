@@ -1,0 +1,78 @@
+name: Installer checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/initial-architecture]
+    paths:
+      - 'scripts/**'
+      - tests/preview_install.py
+      - tests/launcher.ps1
+      - tests/windows_launcher.py
+      - backend/exams.py
+      - '*.bat'
+      - .env.example
+      - .github/workflows/installer-checks.yml
+      - .github/candidate-validation.json
+permissions:
+  contents: read
+jobs:
+  syntax:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse PowerShell launcher
+        shell: pwsh
+        run: |
+          $tokens=$null
+          $errors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'scripts/Start-Local.ps1'),[ref]$tokens,[ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) { $errors | Write-Error; exit 1 }
+          foreach ($action in @('Start','Stop','Status')) {
+            $name=@{Start='Iniciar';Stop='Detener';Status='Estado'}[$action]
+            $content=Get-Content "$name-Simulador.bat" -Raw
+            if ($content -notmatch ('-Action '+$action) -or $content -match 'powershell|[.]ps1|ExecutionPolicy|down -v') { throw "Invalid launcher: $name" }
+          }
+          foreach ($sample in @('Probar','Detener-Prueba')) {
+            $expected = if ($sample -eq 'Probar') { 'Preview' } else { 'StopPreview' }
+            $bat=Get-Content "$sample.bat" -Raw
+            if ($bat -notmatch ("-Action "+$expected) -or $bat -match 'powershell|[.]ps1|ExecutionPolicy|down -v') { throw "Invalid sample launcher" }
+          }
+      - name: Exercise local launcher with simulated Docker
+        shell: pwsh
+        run: ./tests/launcher.ps1
+      - name: Exercise optional legacy Windows PowerShell launcher
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./tests/launcher.ps1
+      - name: Exercise all five native BAT files with simulated Docker
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: python tests/windows_launcher.py
+      - name: Check shell syntax
+        if: runner.os == 'Linux'
+        run: sh -n scripts/start-local.sh
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: ppdd-preview-ci
+      POSTGRES_PASSWORD: ci-only-isolated-sample
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Load the local sample twice and verify its boundaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "$(docker volume ls -q --filter label=com.docker.compose.project=ppdd-preview-ci)"
+          docker compose up --wait --build db
+          docker compose build backend
+          docker compose run --rm --no-deps -T backend alembic upgrade head
+          docker compose run --rm --no-deps -T -v "$PWD/scripts/preview.py:/tmp/preview.py:ro" -e PREVIEW_SCRIPT=/tmp/preview.py backend python - < tests/preview_install.py
+      - name: Remove synthetic preview
+        if: always()
+        run: docker compose down -v
