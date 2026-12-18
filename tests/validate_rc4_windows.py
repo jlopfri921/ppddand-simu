@@ -1,5 +1,5 @@
 """Prueba del parche distribuido. Solo escribe en directorios temporales."""
-import hashlib
+import hashlib, os
 from pathlib import Path
 import tempfile
 import subprocess as sp
@@ -9,10 +9,10 @@ new = "8cfdae3c07d6baa843cdcf6a15f1bc754a3ab681"
 def read(rev, path):
     return sp.check_output(["git","show",rev+":"+path])
 bat = read("HEAD","tests/fixtures/Actualizar-RC4.bat")
-assert hashlib.sha256(bat).hexdigest()=="7450662bb75030bc813bbdd9790166f72bd858bfb0bf09f25dd306e2404f57e9"
+assert hashlib.sha256(bat).hexdigest()=="ddec04e328e8128c2180cf96dff8832d80a20d777daac771099817eb5af4a88e"
 files = ["frontend/src/Admin.tsx","frontend/vite.student.config.mjs","frontend/public/red.html","Red-y-acceso.bat","dominio/dominio.py","dominio/comprobar.py","dominio/red.py","dominio/RED.md"]
 def run(folder, command, answer):
-    result = sp.run(["cmd.exe","/d","/c",command],cwd=folder,input=answer,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=60)
+    result = sp.run(["cmd.exe","/d","/c",command],cwd=folder,env={**os.environ,"RANDOM":"212"} if scenario=="repeat" else os.environ,input=answer,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=60)
     print(result.stdout.decode("cp850",errors="replace"),flush=True)
     return result.returncode
 for scenario in ["normal","cancel","edited","damaged","rollback","repeat","legacy"]:
@@ -48,6 +48,9 @@ for scenario in ["normal","cancel","edited","damaged","rollback","repeat","legac
             if scenario=="repeat":
                 assert run(folder,"Actualizar-RC4.bat",b"S\r\n")==0
                 assert state()=={f:read(new,f) for f in files}
+                assert len(list(folder.glob("respaldo-RC4-*")))==2
+                for f,data in before.items():
+                    assert (backup/Path(f).name).read_bytes()==data
             assert run(folder,"Red-y-acceso.bat",b"9\r\n")==0
             sp.run(["python","dominio/red.py","--help"],cwd=folder,check=True)
         else:

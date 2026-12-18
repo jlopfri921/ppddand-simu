@@ -7,7 +7,15 @@ echo Deten el simulador y las pasarelas antes de continuar.
 choice /c SN /m "Actualizar RC3 a RC4"
 if errorlevel 2 goto stop
 if not errorlevel 1 goto stop
-set "backup=respaldo-RC4-%RANDOM%-%RANDOM%"
+set "prefix=respaldo-RC4-%RANDOM%-%RANDOM%"
+set "backup=%prefix%"
+set /a serial=0 >nul
+:unique
+if not exist "%backup%" goto available
+set /a serial+=1 >nul
+set "backup=%prefix%-%serial%"
+goto unique
+:available
 call :verify "parche-RC4\Admin.tsx" 7612c9bac1b2deac5a6b9e8845570c8408e8ecb92d91c4c1820ee47c4d4a4deb
 if errorlevel 1 goto invalid
 call :verify "frontend\src\Admin.tsx" 0625f6fec38433eae2ff5f324634fe2f6768bb9ff144416756e0b7ec0f08d700
