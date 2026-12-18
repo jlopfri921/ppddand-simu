@@ -10,7 +10,7 @@ new = "a8bb27fa407b1bb209e064fef28f7c2817b265dd"
 def read(rev, path):
     return sp.check_output(["git","show",rev+":"+path])
 bat = read("HEAD","tests/fixtures/Actualizar-1.0.0.bat")
-assert hashlib.sha256(bat).hexdigest()=="b0e5fc7879c43f14b5d6ad9c5912dde6ad854e63b19cc105035e2c04d6c53aea"
+assert hashlib.sha256(bat).hexdigest()=="027c1d11a43c147317baf3b40e4d9921a7e5314da0302481c3d76aa53d59b974"
 files = ['frontend/src/Admin.tsx', 'frontend/vite.student.config.mjs', 'frontend/public/red.html', 'Red-y-acceso.bat', 'dominio/dominio.py', 'dominio/comprobar.py', 'dominio/red.py', 'dominio/RED.md', 'frontend/src/Campaigns.tsx', 'frontend/src/Teacher.tsx', 'frontend/src/TaskBar.tsx', 'frontend/src/QuestionBank.tsx', 'frontend/src/Supervision.tsx', 'frontend/src/TeachingHelp.tsx', 'frontend/src/teaching.css']
 def run(folder, command, answer):
     result = sp.run(["cmd.exe","/d","/c",command],cwd=folder,env={**os.environ,"RANDOM":"212"} if scenario=="repeat" else os.environ,input=answer,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=60)

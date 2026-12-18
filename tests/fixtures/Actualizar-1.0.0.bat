@@ -83,12 +83,16 @@ call :verify "dominio\red.py" 981f7bb451cbcc9a9d22ebf3cad25d0196efc3a033374008a1
 if not errorlevel 1 goto ok6
 goto invalid
 :ok6
-call :verify "parche-1.0.0\RED.md" d7d5a7e98bdd6b1e31c13013c75dad3e445773be2915bd38523ffb0450bdcbb7
+call :verify "parche-1.0.0\RED.md" 4bd0c84799b14107368f03eb4c7d151994752c595083def5e45883330be09542
 if errorlevel 1 goto invalid
 if not exist "dominio\RED.md" goto ok7
 call :verify "dominio\RED.md" 31af773ecc105d17c2a1672644d878bffde2b887bdef9fa69fe0179902b2c30f
 if not errorlevel 1 goto ok7
 call :verify "dominio\RED.md" 6cebb205b1a885ab96082f3b9efa4c226480ce748c65265f715914c96069ed2c
+if not errorlevel 1 goto ok7
+call :verify "dominio\RED.md" 4bd0c84799b14107368f03eb4c7d151994752c595083def5e45883330be09542
+if not errorlevel 1 goto ok7
+call :verify "dominio\RED.md" 8900de0baec22bdf1398850891e59d1bdfb7e82b958464893998a53e5bc2af4f
 if not errorlevel 1 goto ok7
 call :verify "dominio\RED.md" d7d5a7e98bdd6b1e31c13013c75dad3e445773be2915bd38523ffb0450bdcbb7
 if not errorlevel 1 goto ok7
