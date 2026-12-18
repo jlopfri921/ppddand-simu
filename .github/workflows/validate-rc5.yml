@@ -1,0 +1,16 @@
+name: Validar actualización Windows RC3 y RC4 a RC5
+on:
+  push:
+    branches: [validation/windows-rc5]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 15
+          persist-credentials: false
+      - run: python tests/validate_rc5_windows.py
