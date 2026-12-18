@@ -1,6 +1,6 @@
 {
   "candidate": "1.0.0",
-  "revision": "RC4",
+  "revision": "RC5",
   "application_version": "1.0.0",
   "schema": "0064",
   "scope": "synthetic internal validation only",
@@ -17,7 +17,9 @@
     "Dependency security audit",
     "Installer checks",
     "Frontend dependency lock",
-    "Two HTTPS subdomains"
+    "Two HTTPS subdomains",
+    "Linux installers",
+    "Source package checks"
   ],
   "open_manual_checks": [
     "manual visual and accessibility review",

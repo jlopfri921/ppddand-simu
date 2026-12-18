@@ -9,6 +9,10 @@ Paquete fuente para aceptación interna. Simulador educativo independiente de la
 - Simulacro completo de 2.º ESO con Lengua, Matemáticas e Inglés o Francés. Las clases mixtas comparten las materias comunes. Cada alumno realiza seis partes de 30 minutos con posibilidad de adaptación individual.
 - Corrección automática y docente, seguimiento e informes. [Ollama](AI_SETUP.md) está en beta, apagado de forma predeterminada. Se conservan las preferencias del centro. La prueba con un modelo real queda pendiente.
 
+## Revisión RC5
+
+El escritorio presenta tareas según los permisos y señala la próxima prueba. El modo sencillo guía la planificación en cinco pasos. El avanzado mantiene la vista completa. La ayuda explica la tarea actual. Las adaptaciones se confirman por puesto antes de repartir las tarjetas. No cambia el esquema de datos.
+
 ## Revisión RC4
 
 El asistente de [red y acceso](../dominio/RED.md) prepara perfiles para las instalaciones de Windows y Linux. Conserva los portales locales y separa el cambio de red de los datos educativos. Los servicios externos y los permisos de red requieren validación en destino.

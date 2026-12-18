@@ -1,3 +1,4 @@
+import {TeachingHelp,Actions,type Direct} from "./TeachingHelp"
 const SessionPlan=lazy(()=>import("./SessionPlan"));
 import {TaskBar,type Shortcut} from "./TaskBar"
 import {Desk,Assemble} from "./Workbench";
@@ -37,6 +38,7 @@ export default function Teacher(){
  const [contextReady,setContextReady]=useState(false),[availableYears,setAvailableYears]=useState<number[]>([]);
  const [selectedDraft,selectDraft]=useState<number>();
 
+ const [advanced,setAdvanced]=useState(false),[activity,setActivity]=useState(false)
  const [shortcut,setShortcut]=useState<Shortcut>()
  const [managerOpen,setManagerOpen]=useState(false);
  const [draftList,showList]=useState(false);
@@ -50,7 +52,7 @@ export default function Teacher(){
  useEffect(()=>{if(user&&contextReady)try{sessionStorage.setItem(contextKey,JSON.stringify({uid:user.id,year:academicYear,grade}))}catch{}},[user,contextReady,academicYear,grade]);
  async function act(fn:()=>Promise<void>){setBusy(true);setMessage("");try{await fn()}catch(e){setMessage(e instanceof Error?e.message:"Error")}finally{setBusy(false);setPassword("");setCode("")}}
  function go(page:ManagerPage,draft?:number){
-  setShortcut(undefined)
+  setActivity(false);setShortcut(undefined)
   selectDraft(draft)
   showList(page==="builder"&&draft===0)
   setManagerPage(page)
@@ -59,7 +61,9 @@ export default function Teacher(){
  }
  return <div className={user?"admin staff":"admin staff-login"}>
  <p role="status">{message|| (busy?"Procesando solicitud…":"")}</p>
- {user?<><div className="staff-session"><h1 tabIndex={-1}>{managerOpen?"Gestión de pruebas":applicatorOpen?"Aplicación":correctorOpen?"Corrección":analysisOpen?"Análisis":reportsOpen?"Perfil de informes":"Mis perfiles"}</h1><p>Usuario: {user.idea_id}</p><button disabled={busy} onClick={()=>void act(async()=>{await api("logout",{});setUser(null);setContextReady(false);setAvailableYears([]);try{sessionStorage.removeItem(contextKey)}catch{}setAcademicYear("all");setGrade("");setManagerOpen(false);setManagerPage("home");setApplicatorOpen(false);setCorrectorOpen(false);setAnalysisOpen(false);setReportsOpen(false)})}>Cerrar sesión</button></div>{managerOpen&&user.roles.includes("manager")?<><div className="staff-tools"><button onClick={()=>setManagerOpen(false)}>Volver al escritorio</button>
+ {user?<><div className="staff-session"><h1 tabIndex={-1}>{managerOpen?"Gestión de pruebas":applicatorOpen?"Aplicación":correctorOpen?"Corrección":analysisOpen?"Análisis":reportsOpen?"Perfil de informes":"Mis perfiles"}</h1><p>Usuario: {user.idea_id}</p><button disabled={busy} onClick={()=>void act(async()=>{await api("logout",{});setUser(null);setAdvanced(false);setActivity(false);setShortcut(undefined);selectDraft(undefined);showList(false);setContextReady(false);setAvailableYears([]);try{sessionStorage.removeItem(contextKey)}catch{}setAcademicYear("all");setGrade("");setManagerOpen(false);setManagerPage("home");setApplicatorOpen(false);setCorrectorOpen(false);setAnalysisOpen(false);setReportsOpen(false)})}>Cerrar sesión</button></div>
+ <TeachingHelp compact={managerOpen||applicatorOpen||correctorOpen||analysisOpen||reportsOpen} topic={managerOpen?(managerPage==="home"?"manager":managerPage):applicatorOpen?"applicator":correctorOpen?"corrector":analysisOpen?"analysis":reportsOpen?"results":"home"} advanced={advanced} toggle={()=>setAdvanced(!advanced)}/>
+ {managerOpen&&user.roles.includes("manager")?<><div className="staff-tools"><button onClick={()=>setManagerOpen(false)}>Volver al escritorio</button>
  {managerOpen&&user.roles.includes("manager")&&<details className="staff-context"><summary>Curso y nivel · {academicYear==="all"?"Todos los cursos":academicYear+"-"+(Number(academicYear)+1)} · {gradeOptions.find(g=>g.code===grade)?.label??"Todos los niveles"}</summary><fieldset className="admin-filters" aria-label="Contexto de trabajo docente"><legend>Contexto de trabajo</legend><label>Curso académico global<select value={academicYear} onChange={e=>setAcademicYear(e.target.value)}><option value="all">Todos los cursos</option>{Array.from(new Set([...availableYears,...(academicYear!=="all"?[Number(academicYear)]:[])])).sort((a,b)=>b-a).map(y=><option key={y} value={String(y)}>{y}-{y+1}</option>)}</select></label><label>Nivel educativo global<select value={grade} onChange={e=>setGrade(e.target.value)}><option value="">Todos los niveles</option>{gradeOptions.map(g=><option key={g.code} value={g.code}>{g.label}</option>)}</select></label><small>Filtra convocatorias y aplicación; el constructor utiliza el nivel al abrirse. Otros módulos conservan sus propios filtros.</small></fieldset></details>}</div>
  <ManagementNav page={managerPage} go={go}/>
  <div className="work-page" id="staff-work" tabIndex={-1} data-page={managerPage}>
@@ -75,12 +79,12 @@ export default function Teacher(){
 
 
 
- :managerPage==="assemble"?<Assemble open={()=>go("builder",0)}/>:managerPage==="plan"?<Campaigns next={()=>{setAcademicYear("all");setGrade("");setManagerPage("convocations")}}/>:managerPage==="guide"?<GuidedExam full={()=>go("full")} open={()=>go("builder",0)}/>:managerPage==="inventory"?<ContentInventory/>:managerPage==="profiles"?<EvaluationProfiles userId={user.id}/>:managerPage==="released"?<ReleasedReview/>:(managerPage==="builder"||managerPage==="import")?<CompositeBuilder initialId={selectedDraft} initialDrafts={draftList} key={managerPage} initialImport={managerPage==="import"} initialGrade={grade}/>:managerPage==="media"?<MediaLibrary/>:managerPage==="stimuli"?<Stimuli/>:managerPage==="bank"?<QuestionBank/>:managerPage==="rubrics"?<Rubrics/>:managerPage==="model"?<OpenModel/>:<Convocations initialStatus={shortcut} userId={user.id} academicYear={academicYear} setAcademicYear={setAcademicYear} grade={grade} setGrade={setGrade}/>}</div></>:applicatorOpen&&user.roles.includes("applicator")?<><button onClick={()=>setApplicatorOpen(false)}>Volver al escritorio</button><ApplicatorDashboard academicYear={academicYear} setAcademicYear={setAcademicYear} grade={grade} setGrade={setGrade}/></>:correctorOpen&&user.roles.includes("corrector")?<><button onClick={()=>setCorrectorOpen(false)}>Volver al escritorio</button><CorrectionDashboard pendingOnly={shortcut==="pending"}/></>:analysisOpen&&user.roles.some(r=>r==="analysis"||r==="leadership")?<><button onClick={()=>setAnalysisOpen(false)}>Volver al escritorio</button><AnalysisDashboard canWriteReferences={user.roles.includes("leadership")}/></>:reportsOpen&&user.roles.some(r=>r==="results"||r==="leadership")?<><button onClick={()=>setReportsOpen(false)}>Volver al escritorio</button><ReportsDashboard/></>:<ProfileMenu owner={user.id} roles={user.roles} busy={busy} open={(r,task)=>void act(async()=>{
+ :managerPage==="assemble"?<Assemble open={()=>go("builder",0)}/>:managerPage==="plan"?<Campaigns advanced={advanced} next={()=>{setAcademicYear("all");setGrade("");setManagerPage("convocations")}}/>:managerPage==="guide"?<GuidedExam full={()=>go("full")} open={()=>go("builder",0)}/>:managerPage==="inventory"?<ContentInventory/>:managerPage==="profiles"?<EvaluationProfiles userId={user.id}/>:managerPage==="released"?<ReleasedReview/>:(managerPage==="builder"||managerPage==="import")?<CompositeBuilder initialId={selectedDraft} initialDrafts={draftList} key={managerPage} initialImport={managerPage==="import"} initialGrade={grade}/>:managerPage==="media"?<MediaLibrary/>:managerPage==="stimuli"?<Stimuli/>:managerPage==="bank"?<QuestionBank initialCreate={activity}/>:managerPage==="rubrics"?<Rubrics/>:managerPage==="model"?<OpenModel/>:<Convocations initialStatus={shortcut} userId={user.id} academicYear={academicYear} setAcademicYear={setAcademicYear} grade={grade} setGrade={setGrade}/>}</div></>:applicatorOpen&&user.roles.includes("applicator")?<><button onClick={()=>setApplicatorOpen(false)}>Volver al escritorio</button><ApplicatorDashboard academicYear={academicYear} setAcademicYear={setAcademicYear} grade={grade} setGrade={setGrade}/></>:correctorOpen&&user.roles.includes("corrector")?<><button onClick={()=>setCorrectorOpen(false)}>Volver al escritorio</button><CorrectionDashboard pendingOnly={shortcut==="pending"}/></>:analysisOpen&&user.roles.some(r=>r==="analysis"||r==="leadership")?<><button onClick={()=>setAnalysisOpen(false)}>Volver al escritorio</button><AnalysisDashboard canWriteReferences={user.roles.includes("leadership")}/></>:reportsOpen&&user.roles.some(r=>r==="results"||r==="leadership")?<><button onClick={()=>setReportsOpen(false)}>Volver al escritorio</button><ReportsDashboard/></>:<ProfileMenu advanced={advanced} owner={user.id} roles={user.roles} busy={busy} open={(r,task)=>void act(async()=>{
    await api("spaces/"+r);
    document.querySelector<HTMLElement>(".staff-session h1")?.focus();
-   setShortcut(task)
+   setShortcut(task==="activity"||task==="guide"||task==="plan"?undefined:task)
    if(task==="active"||task==="draft"||task==="open"){setAcademicYear("all");setGrade("")}
-   if(r==="manager"){setManagerOpen(true);setManagerPage(task==="full"?"full":task?"convocations":"home")}
+   if(r==="manager"){setActivity(task==="activity");showList(false);selectDraft(undefined);setManagerOpen(true);setManagerPage(task==="activity"?"bank":task==="guide"||task==="plan"||task==="full"?task:task?"convocations":"home")}
    else if(r==="applicator")setApplicatorOpen(true)
    else if(r==="corrector")setCorrectorOpen(true)
    else if(r==="analysis")setAnalysisOpen(true)
@@ -90,7 +94,7 @@ export default function Teacher(){
 
 const profileGroups = [
  {title:"Profesorado de gestión", items:[
-   ["manager","Gestor","Diseñar pruebas y organizar convocatorias."],
+   ["manager","Gestor","Diseñar exámenes y organizar pruebas programadas."],
    ["analysis","Análisis","Interpretar los resultados por competencia."],
    ["results","Informes","Preparar informes para el centro."]
  ]},
@@ -100,7 +104,7 @@ const profileGroups = [
  ]}
 ] as const;
 
-function ProfileMenu({owner,roles,busy,open}:{owner:number,roles:string[],busy:boolean,open:(role:string,task?:Shortcut)=>void}){
+function ProfileMenu({owner,roles,busy,open,advanced}:{advanced:boolean,owner:number,roles:string[],busy:boolean,open:(role:string,task?:Shortcut|Direct)=>void}){
  const allowed = new Set(roles);
  if(allowed.has("leadership")){
    allowed.add("analysis");
@@ -109,9 +113,10 @@ function ProfileMenu({owner,roles,busy,open}:{owner:number,roles:string[],busy:b
  const groups = profileGroups.map(group=>({
    title:group.title, items:group.items.filter(([id])=>allowed.has(id))
  })).filter(group=>group.items.length);
- return <nav className="profile-menu" aria-label="Escritorio docente">
+ return <nav className={"profile-menu"+(advanced?"":" daily-simple")} aria-label="Escritorio docente">
    {!groups.length ? <p>No tienes perfiles habilitados. Consulta con la administración del centro.</p> : <>
-     <p>{roles.includes("leadership")?"Dirección · ":""}Elige el espacio en el que quieres trabajar.</p>
+     <p>{roles.includes("leadership")?"Dirección · ":""}{advanced?"Elige tu perfil de trabajo.":"¿Qué quieres hacer hoy?"}</p>
+     {!advanced&&<Actions allowed={allowed} busy={busy} open={open}/>}
      <TaskBar owner={owner} roles={roles} busy={busy} open={open}/>
      {groups.map(group=><section key={group.title} aria-label={group.title}>
        <h2>{group.title}</h2>
@@ -122,6 +127,7 @@ function ProfileMenu({owner,roles,busy,open}:{owner:number,roles:string[],busy:b
        </article>)}
      </section>)}
      <details><summary>Formación y ayuda</summary>
+       <ol><li>Elige tu tarea. Para practicar sin alumnado, usa un ensayo técnico con datos ficticios.</li><li>Abre Ayuda rápida en la pantalla donde tengas dudas. El modo Avanzado reúne la planificación en una sola página.</li><li>Una convocatoria es una prueba programada. Cada plaza corresponde a un puesto numerado y cada parte tiene su propia tarjeta.</li></ol>
        <p>Usa «Volver al escritorio» para cambiar de perfil. Si falta un acceso, solicita la asignación del perfil a la administración del centro.</p>
      </details>
    </>}
