@@ -1,4 +1,4 @@
-# Red y acceso · 1.0.0 RC5
+# Red y acceso · 1.0.0
 
 Elige una modalidad. El servidor de la instalación completa mantiene ambos portales en localhost y conserva PostgreSQL. La muestra es independiente. No actives simultáneamente el antiguo complemento de dominio, el modo aula y el asistente. Si usabas el complemento anterior, detén Caddy o ejecuta `python3 dominio.py detener` en Linux desde la carpeta dominio. Para volver del modo aula usa `ppddand local --completa`.
 

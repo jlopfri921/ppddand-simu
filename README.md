@@ -4,7 +4,7 @@
 
 Aplicación para preparar, realizar y analizar simulacros digitales de evaluación de diagnóstico en centros educativos. Identifica el centro configurado y permite seleccionar una plantilla clásica o moderna antes de abrir cada convocatoria.
 
-> **1.0.0 RC5 · esquema 0064**. Paquete para aceptación interna con datos ficticios. La distribución pública y el uso institucional requieren decisiones independientes. Ollama está en **beta**, desactivado por defecto.
+> **1.0.0 estable · esquema 0064**. Edición para presentación y simulación local con datos ficticios. [Notas de la versión](VERSION.md). La distribución pública y el uso institucional requieren decisiones independientes. Ollama está en **beta**, desactivado por defecto.
 
 
 **Autor de la aplicación y del manual docente** · Jorge López Frías

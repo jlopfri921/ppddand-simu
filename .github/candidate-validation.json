@@ -1,9 +1,9 @@
 {
   "candidate": "1.0.0",
-  "revision": "RC5",
+  "revision": "1.0.0",
   "application_version": "1.0.0",
   "schema": "0064",
-  "scope": "synthetic internal validation only",
+  "scope": "Stable software package for presentation and local simulation with synthetic participants",
   "required_workflows": [
     "CI",
     "Candidate clean installation",
@@ -51,7 +51,11 @@
     },
     "scheduling": {
       "entry": "Programar simulacro",
-      "days": [1, 2, 3],
+      "days": [
+        1,
+        2,
+        3
+      ],
       "parts_per_day": 2,
       "parallel_languages": true,
       "technical_examples": true,
@@ -68,5 +72,8 @@
     "status": "beta",
     "default_enabled": false,
     "requires_center_approval": true
-  }
+  },
+  "channel": "stable",
+  "public_release_pending": true,
+  "source_baseline": "918ae853867e8b4ae713f6812433c20f48631a3a"
 }

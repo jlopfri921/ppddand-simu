@@ -1,6 +1,6 @@
 # Instalación y primer arranque
 
-Guía de la candidata interna, identificada como 1.0.0, pendiente de aceptación. No es autorización de publicación ni de tratamiento de datos reales. Utilizar únicamente datos ficticios en un equipo autorizado.
+Guía de la versión estable 1.0.0 para presentación y simulación local. No es autorización de publicación ni de tratamiento de datos reales. Utilizar únicamente datos ficticios en un equipo autorizado.
 
 ## 1. Requisitos
 
